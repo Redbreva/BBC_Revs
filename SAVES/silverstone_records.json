@@ -1,0 +1,9 @@
+{
+  "driver_name": "Mark_Bright",
+  "front_wing": 22,
+  "rear_wing": 20,
+  "assisted_steering": true,
+  "best_lap_time": 999.9,
+  "qualifying_best": 999.9,
+  "race_laps": 5
+}

@@ -2,7 +2,7 @@
 
 A standalone native macOS port of **Geoffrey J. Crammond's pioneering 1985 Acornsoft Formula 3 simulation *REVS*** for the BBC Micro Model B, built using **Mark Moxon's fully documented 6502 disassembly** ([revs.bbcelite.com](https://revs.bbcelite.com/)).
 
-This root folder holds the shared documentation, Silverstone circuit guide, and keyboard/controller reference for both the **Python** implementation ([`PYTHON/`](PYTHON/)) and any subsequent ports (such as Rust or C++).
+This root folder holds the shared documentation, Silverstone circuit guide, and keyboard/controller reference for both the **Python** implementation ([`PYTHON/`](PYTHON/)) and RUST ports
 
 ---
 

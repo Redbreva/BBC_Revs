@@ -1,8 +1,8 @@
-# Acornsoft REVS (1985 BBC Model B Edition) — Native macOS Port
+# Acornsoft REVS (1985 BBC Model B Edition) — Native macOS Python & Rust Ports
 
-A standalone native macOS port of **Geoffrey J. Crammond's pioneering 1985 Acornsoft Formula 3 simulation *REVS*** for the BBC Micro Model B, built using **Mark Moxon's fully documented 6502 disassembly** ([revs.bbcelite.com](https://revs.bbcelite.com/)).
+A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's pioneering 1985 Acornsoft Formula 3 simulation *REVS*** for the BBC Micro Model B, built from **Mark Moxon's fully documented 6502 disassembly and source code breakdown** ([revs.bbcelite.com](https://revs.bbcelite.com/)).
 
-This root folder holds the shared documentation, Silverstone circuit guide, and keyboard/controller reference for both the **Python** implementation ([`PYTHON/`](PYTHON/)) and RUST ports
+This repository provides complete, standalone ports in both **Python** ([`PYTHON/`](PYTHON/)) and **Rust** ([`RUST/`](RUST/)) with 100% feature parity.
 
 ---
 

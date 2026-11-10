@@ -1,0 +1,22 @@
+{
+ "Absolute16Bit": 14,
+ "Absolute8Bit": 10,
+ "DefineEnvelope": 236,
+ "Delay": 11282,
+ "FlushSoundBuffer": 20,
+ "FlushSoundBuffers": 131,
+ "GetAngleInRadians": 280,
+ "MakeSound": 265,
+ "MakeSound-3": 269,
+ "Multiply16x16": 469,
+ "Multiply8x16": 242,
+ "Multiply8x8": 108,
+ "MultiplyBy1Point5": 39,
+ "Negate16Bit": 24,
+ "Negate16Bit+2": 21,
+ "ResetBestLapTime": 25,
+ "Scale16Bit": 78,
+ "ScaleWingSettings": 331,
+ "ScanKeyboard": 104,
+ "ZeroTimer": 23
+}

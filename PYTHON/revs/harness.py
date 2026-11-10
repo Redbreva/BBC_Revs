@@ -1,0 +1,368 @@
+"""
+The conversion harness.
+
+Every converted routine is a Python function with the same name as the 6502
+routine it replaces, registered with @routine. It receives one argument, `g`,
+which carries what the 6502 routine could see:
+
+    g.m             the 64K memory map (bytearray), same addresses as the BBC
+    g.a g.x g.y     the registers on entry, and the values to return in them
+    g.c g.z g.n g.v the flags (0 or 1), same meaning
+    g.osbyte() ...  the handful of MOS calls and hardware reads Revs makes
+
+Two ways of running:
+
+  * install(machine)          each converted routine replaces the 6502 code
+                              when the original program calls it
+  * install(machine, verify)  each call runs BOTH: first the original 6502
+                              code, then the Python routine from the same
+                              starting state. Any difference in memory,
+                              registers or flags is recorded as a failure.
+                              The game then carries on from the 6502 result.
+
+That second mode is how a conversion is proved correct.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import symbols
+from .oracle.cpu6502 import TRAP_OPCODE
+
+ROUTINES: dict[int, "Entry"] = {}
+
+# Average 6502 cycles each routine takes, measured by tools/verify.py. Charged
+# when a Python routine stands in, so the game keeps the BBC's pacing.
+_COSTS_FILE = Path(__file__).with_name("cycle_costs.json")
+COSTS: dict[str, int] = json.loads(_COSTS_FILE.read_text()) if _COSTS_FILE.exists() else {}
+NAMES = {v: k for k, v in sorted(vars(symbols).items(), reverse=True)
+         if isinstance(v, int) and not k.startswith("_")}
+
+
+class Entry:
+    def __init__(self, fn, name: str, offset: int, ignore: str):
+        self.fn = fn
+        self.name = name + (f"{offset:+d}" if offset else "")
+        self.addr = getattr(symbols, name) + offset
+        self.ignore = set(ignore.split())
+        self.calls = 0
+        self.failures: list[str] = []
+        self.cycles = COSTS.get(self.name, 0)
+        self.measured = 0
+
+
+def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
+    """Register a converted routine. `offset` selects an alternative entry
+    point (e.g. MakeSound-3). `ignore` lists registers/flags (from "a x y c z
+    n v") whose exit values are scratch in the original and not reproduced."""
+    def deco(fn):
+        e = Entry(fn, name or fn.__name__, offset, ignore)
+        ROUTINES[e.addr] = e
+        return fn
+    return deco
+
+
+class Mismatch(Exception):
+    pass
+
+
+class G:
+    """What a converted routine sees: registers, flags, memory, the machine."""
+
+    __slots__ = ("m", "a", "x", "y", "c", "z", "n", "v", "mc", "replay", "io_log")
+
+    def __init__(self, mc):
+        self.mc = mc
+        self.m = mc.mem
+        self.a = self.x = self.y = 0
+        self.c = self.z = self.n = self.v = 0
+        self.replay = None          # in verify mode: the original's MOS/IO calls
+        self.io_log = None
+
+    # -- flag helpers ------------------------------------------------------
+
+    def nz(self, value: int) -> int:
+        """Set N and Z as a load or transfer of `value` would."""
+        self.z = 1 if value & 0xFF == 0 else 0
+        self.n = (value >> 7) & 1
+        return value
+
+    def cmp(self, reg: int, value: int):
+        """Set C, Z and N as CMP/CPX/CPY reg, value would."""
+        t = reg - value
+        self.c = 0 if t < 0 else 1
+        self.nz(t & 0xFF)
+
+    # -- 6502 arithmetic, with the flags it leaves ---------------------------
+
+    def adc(self, a: int, value: int) -> int:
+        """a + value + C (binary mode), setting C, V, N and Z."""
+        t = a + value + self.c
+        self.v = 1 if (~(a ^ value) & (a ^ t) & 0x80) else 0
+        self.c = t >> 8
+        return self.nz(t & 0xFF)
+
+    def sbc(self, a: int, value: int) -> int:
+        """a - value - (1 - C) (binary mode), setting C, V, N and Z."""
+        return self.adc(a, value ^ 0xFF)
+
+    def adc_decimal(self, a: int, value: int) -> int:
+        """a + value + C in decimal mode, with the NMOS 6502's flag behaviour."""
+        lo = (a & 15) + (value & 15) + self.c
+        if lo > 9:
+            lo += 6
+        t = (a & 0xF0) + (value & 0xF0) + (0x10 if lo > 15 else 0) + (lo & 15)
+        self.z = 1 if (a + value + self.c) & 0xFF == 0 else 0
+        self.n = (t >> 7) & 1
+        self.v = 1 if (~(a ^ value) & (a ^ t) & 0x80) else 0
+        if t > 0x9F:
+            t += 0x60
+        self.c = 1 if t > 0xFF else 0
+        return t & 0xFF
+
+    def asl(self, value: int) -> int:
+        self.c = value >> 7
+        return self.nz((value << 1) & 0xFF)
+
+    def lsr(self, value: int) -> int:
+        self.c = value & 1
+        return self.nz(value >> 1)
+
+    def rol(self, value: int) -> int:
+        t = (value << 1) | self.c
+        self.c = t >> 8
+        return self.nz(t & 0xFF)
+
+    def ror(self, value: int) -> int:
+        t = value | (self.c << 8)
+        self.c = t & 1
+        return self.nz(t >> 1)
+
+    def bit(self, a: int, value: int):
+        self.n = value >> 7
+        self.v = (value >> 6) & 1
+        self.z = 0 if a & value else 1
+
+    def inc(self, value: int) -> int:
+        return self.nz((value + 1) & 0xFF)
+
+    def dec(self, value: int) -> int:
+        return self.nz((value - 1) & 0xFF)
+
+    # -- registers <-> CPU -------------------------------------------------
+
+    def load(self, r: dict):
+        self.a, self.x, self.y = r["a"], r["x"], r["y"]
+        p = r["p"]
+        self.c, self.z, self.v, self.n = p & 1, (p >> 1) & 1, (p >> 6) & 1, (p >> 7) & 1
+
+    def flags(self, p: int) -> int:
+        return (p & 0x3C) | self.c | (self.z << 1) | (self.v << 6) | (self.n << 7)
+
+    # -- MOS and hardware --------------------------------------------------
+
+    def _os(self, kind: str, args: tuple, do):
+        if self.replay is not None:
+            if not self.replay:
+                raise Mismatch(f"extra {kind}{args} (original made no such call)")
+            k, a, result = self.replay.pop(0)
+            if (k, a) != (kind, args):
+                raise Mismatch(f"{kind}{args} but original did {k}{a}")
+            return result
+        result = do()
+        if self.io_log is not None:
+            self.io_log.append((kind, args, result))
+        return result
+
+    def osbyte(self):
+        """OSBYTE with A, X, Y; results come back in X, Y and C."""
+        def do():
+            cpu = self.mc.cpu
+            cpu.set(a=self.a, x=self.x, y=self.y, c=self.c)
+            self.mc._osbyte(self.a, self.x, self.y)
+            r = cpu.get()
+            return r["x"], r["y"], r["p"] & 1
+        self.x, self.y, self.c = self._os("osbyte", (self.a, self.x, self.y), do)
+
+    def osword(self):
+        """OSWORD with A and the parameter block at (Y X)."""
+        block = self.x | (self.y << 8)
+        n = {7: 8, 8: 14, 10: 1}.get(self.a, 0)
+        args = (self.a, block, bytes(self.m[block:block + n]))
+
+        def do():
+            self.mc._osword(self.a, block)
+            return bytes(self.m[block:block + 9]) if self.a == 10 else None
+        result = self._os("osword", args, do)
+        if result is not None:
+            self.m[block:block + 9] = result
+
+    def oswrch(self):
+        self._os("oswrch", (self.a,), lambda: self.mc.vdu(self.a))
+
+    def sheila(self, reg: int) -> int:
+        """Read a hardware register at SHEILA+reg."""
+        return self._os("sheila", (reg,), lambda: self.mc.io_read(0xFE00 + reg))
+
+
+def _describe(addr: int) -> str:
+    for back in range(0, 64):
+        if addr - back in NAMES:
+            return f"&{addr:04X} ({NAMES[addr - back]}{'+' + str(back) if back else ''})"
+    return f"&{addr:04X}"
+
+
+class Harness:
+    def __init__(self, mc, verify: bool = False):
+        self.mc = mc
+        self.verify = verify
+        self.saved: dict[int, int] = {}
+        self.g = G(mc)
+
+    def install(self):
+        mem = self.mc.mem
+        for addr, e in ROUTINES.items():
+            self.saved[addr] = mem[addr]
+            mem[addr] = TRAP_OPCODE
+            self.mc.hooks[addr] = self._verify if self.verify else self._run
+
+    def _set_traps(self, on: bool):
+        mem = self.mc.mem
+        for addr, byte in self.saved.items():
+            mem[addr] = TRAP_OPCODE if on else byte
+
+    # -- normal running: Python replaces the 6502 routine -------------------
+
+    def _run(self, addr: int):
+        e, g, cpu = ROUTINES[addr], self.g, self.mc.cpu
+        r = cpu.get()
+        g.load(r)
+        e.fn(g)
+        e.calls += 1
+        cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]))
+        if e.cycles > 150:
+            self.mc.spend(e.cycles)                 # stays interruptible
+        else:
+            cpu.set(cyc=r["cyc"] + e.cycles)
+            cpu.rts()
+
+    # -- verification: run both and compare ---------------------------------
+
+    def _verify(self, addr: int):
+        e, mc, cpu, mem = ROUTINES[addr], self.mc, self.mc.cpu, self.mc.mem
+        r0 = cpu.get()
+        before = bytes(mem)
+        s0 = r0["s"]
+        ret = (mem[0x101 + s0] | (mem[0x102 + s0] << 8)) + 1
+
+        # 1. The original, single-stepped, with its MOS and hardware calls logged
+        self._set_traps(False)
+        g = G(mc)
+        log: list = []
+        real_trap, real_io = mc.trap, mc.io_read
+        self._record(mc, log)
+        cpu.set(pc=addr)
+        steps = 0
+        try:
+            while True:
+                cpu.step()
+                steps += 1
+                r = cpu.get()
+                if r["pc"] == ret and r["s"] == (s0 + 2) & 0xFF:
+                    break
+                if steps > 2_000_000:
+                    raise RuntimeError(f"{e.name}: original did not return")
+        finally:
+            mc.trap, mc.io_read = real_trap, real_io
+            self._set_traps(True)
+        r1 = cpu.get()
+        after = bytes(mem)
+
+        # 2. The Python routine from the same starting state
+        mem[:] = before
+        g.load(r0)
+        g.replay = list(log)
+        problems: list[str] = []
+        try:
+            e.fn(g)
+            if g.replay:
+                problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
+        except Mismatch as ex:
+            problems.append(str(ex))
+        want = G(mc)
+        want.load(r1)
+        for name in ("a", "x", "y", "c", "z", "n", "v"):
+            if name not in e.ignore and getattr(g, name) != getattr(want, name):
+                problems.append(f"{name.upper()}={getattr(g, name)} but original {getattr(want, name)}")
+        if bytes(mem) != after:
+            diffs = [i for i in range(0x10000)
+                     if mem[i] != after[i] and not 0x100 <= i < 0x200 and i not in self.saved]
+            for i in diffs[:6]:
+                problems.append(f"{_describe(i)} = &{mem[i]:02X} but original &{after[i]:02X}")
+            if len(diffs) > 6:
+                problems.append(f"... and {len(diffs) - 6} more bytes")
+        e.calls += 1
+        e.measured += r1["cyc"] - r0["cyc"]
+        e.cycles = e.measured // e.calls
+        if problems and len(e.failures) < 5:
+            e.failures.append(f"call {e.calls} (A={r0['a']} X={r0['x']} Y={r0['y']}): "
+                              + "; ".join(problems))
+
+        # 3. Carry on from the original's result. The original was stepped with
+        # interrupts held off, so wind the clock back and spend that time
+        # again in the normal, interruptible way.
+        mem[:] = after
+        self._set_traps(True)
+        elapsed = r1["cyc"] - r0["cyc"]
+        if elapsed > 150:
+            cpu.set(cyc=r0["cyc"])
+            m_ret = ret - 1
+            s = r1["s"]
+            mem[0x100 + s] = m_ret >> 8             # put the return address back
+            mem[0x100 + ((s - 1) & 0xFF)] = m_ret & 0xFF
+            cpu.set(s=s - 2)
+            self.mc.spend(elapsed)
+
+    def _record(self, mc, log: list):
+        """While the original runs, note every MOS call and hardware read."""
+        real_trap, real_io = mc.trap, mc.io_read
+        from .oracle import machine as M
+
+        def trap(addr: int):
+            r = mc.cpu.get()
+            m = mc.mem
+            if addr == M.OSBYTE:
+                real_trap(addr)
+                r2 = mc.cpu.get()
+                log.append(("osbyte", (r["a"], r["x"], r["y"]), (r2["x"], r2["y"], r2["p"] & 1)))
+            elif addr == M.OSWORD:
+                block = r["x"] | (r["y"] << 8)
+                n = {7: 8, 8: 14, 10: 1}.get(r["a"], 0)
+                args = (r["a"], block, bytes(m[block:block + n]))
+                real_trap(addr)
+                log.append(("osword", args, bytes(m[block:block + 9]) if r["a"] == 10 else None))
+            elif addr == M.OSWRCH:
+                real_trap(addr)
+                log.append(("oswrch", (r["a"],), None))
+            else:
+                real_trap(addr)
+
+        def io_read(addr: int) -> int:
+            v = real_io(addr)
+            if addr < 0xFF00:
+                log.append(("sheila", (addr & 0xFF,), v))
+            return v
+
+        mc.trap, mc.io_read = trap, io_read
+
+    # -- reporting ----------------------------------------------------------
+
+    def report(self) -> str:
+        lines = []
+        for e in sorted(ROUTINES.values(), key=lambda e: e.name):
+            status = "FAIL" if e.failures else ("ok  " if e.calls else "----")
+            lines.append(f"{status} {e.name:<24} {e.calls:>7} calls  ~{e.cycles} cycles")
+            lines.extend("       " + f for f in e.failures)
+        return "\n".join(lines)

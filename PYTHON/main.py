@@ -1,21 +1,113 @@
-#!/usr/bin/env python3
 """
-Entry point for Acornsoft REVS (1985 BBC Model B Edition - Silverstone) on macOS.
-Originally written by Geoffrey J. Crammond (1985), based on Mark Moxon's annotated
-6502 disassembly (https://revs.bbcelite.com/).
+Acornsoft REVS (BBC Model B, 1985) - Python conversion, work in progress.
+
+At this stage the window shows the ORIGINAL game binary running in the 6502
+reference oracle, with any routines that have already been converted to
+Python swapped in (see revs/harness.py). As the conversion proceeds, more and
+more of what you see is produced by Python code, checked against the 6502.
+
+    ../.venv/bin/python main.py
+
+Keys are the original ones (see CONTROLS.md): S throttle, A brake, L and ;
+steer, Q and TAB change gear, T start engine, SPACE amplify steering.
+The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
 """
+
+from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
-from revs.game import RevsGame
+import pygame
+
+from revs.oracle import video
+from revs.oracle.machine import boot_revs
+from revs.bbc_sound import BBCSound
+from revs import game  # noqa: F401  (registers the converted routines)
+from revs.harness import Harness, ROUTINES
+
+HERE = Path(__file__).resolve().parent
+REFERENCE = HERE.parent / "REFERENCE" / "revs-source-code-bbc-micro"
+FONT_FILE = HERE.parent / "REFERENCE" / "fonts" / "mos_font.bin"
+
+K = pygame
+# pygame key -> BBC INKEY number (the positive form of the negative INKEY value)
+INKEY = {
+    K.K_SPACE: 99, K.K_RETURN: 74, K.K_TAB: 97, K.K_ESCAPE: 113, K.K_DELETE: 90,
+    K.K_BACKSPACE: 90, K.K_LSHIFT: 1, K.K_RSHIFT: 1, K.K_LCTRL: 2, K.K_RCTRL: 2,
+    K.K_1: 49, K.K_2: 50, K.K_3: 18, K.K_4: 19, K.K_5: 20, K.K_6: 53, K.K_7: 37,
+    K.K_8: 22, K.K_9: 39, K.K_0: 40,
+    K.K_a: 66, K.K_b: 101, K.K_c: 83, K.K_d: 51, K.K_e: 35, K.K_f: 68, K.K_g: 84,
+    K.K_h: 85, K.K_i: 38, K.K_j: 70, K.K_k: 71, K.K_l: 87, K.K_m: 102, K.K_n: 86,
+    K.K_o: 55, K.K_p: 56, K.K_q: 17, K.K_r: 52, K.K_s: 82, K.K_t: 36, K.K_u: 54,
+    K.K_v: 100, K.K_w: 34, K.K_x: 67, K.K_y: 69, K.K_z: 98,
+    K.K_SEMICOLON: 88, K.K_QUOTE: 73, K.K_COMMA: 103, K.K_PERIOD: 104, K.K_SLASH: 105,
+    K.K_F10: 33,                                    # f0 on the BBC
+    K.K_F1: 114, K.K_F2: 115, K.K_F3: 116, K.K_F4: 21, K.K_F5: 117, K.K_F6: 118,
+    K.K_F7: 23, K.K_END: 106,                       # COPY
+    # Modern alternatives
+    K.K_UP: 82, K.K_DOWN: 66, K.K_LEFT: 87, K.K_RIGHT: 88,
+}
+# The BBC's own right-arrow key (used with SHIFT by the game) is on Page Down
+INKEY[K.K_PAGEDOWN] = 122
+
+SCALE = 3
+WIN = (video.W * SCALE, video.H * SCALE)
 
 
-def main() -> None:
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    game = RevsGame(base_dir=base_dir)
-    game.run()
+def main():
+    pygame.mixer.pre_init(22050, -16, 1, 512)
+    pygame.init()
+    screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
+    clock = pygame.time.Clock()
+
+    font = FONT_FILE.read_bytes() if FONT_FILE.exists() else bytes(768)
+    mc = boot_revs(REFERENCE, font=font)
+    mc.on_sound = BBCSound()
+    tt_font = FONT_FILE.with_name("teletext_font.bin")
+    teletext = video.Teletext(tt_font.read_bytes() if tt_font.exists() else None)
+    frame = {}
+    mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
+
+    for _ in range(60):                             # let the binary unpack itself
+        mc.run_frame()
+    Harness(mc).install()                           # swap in the converted routines
+    pygame.display.set_caption(
+        f"Acornsoft REVS - {len(ROUTINES)} routine entry points running as Python, rest as 6502")
+
+    limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
+    held: dict[int, int] = {}
+    while True:
+        if limit and mc.frames >= limit:
+            return
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                return
+            if e.type == pygame.KEYDOWN:
+                if e.key == pygame.K_q and e.mod & pygame.KMOD_META:
+                    return
+                code = INKEY.get(e.key)
+                if code:
+                    held[e.key] = code
+                if e.unicode and (e.unicode.isprintable() or e.unicode in "\r\x7f\x08"):
+                    ch = ord(e.unicode.upper())
+                    mc.key_buffer.append(127 if ch == 8 else ch)
+                    del mc.key_buffer[:-8]
+            elif e.type == pygame.KEYUP:
+                held.pop(e.key, None)
+        mc.keys_down = set(held.values())
+
+        mc.run_frame()                              # one 50 Hz BBC frame
+        surf = video.render(mc, frame["start"], frame["log"], teletext)
+        w, h = screen.get_size()
+        s = min(w / 4, h / 3)
+        tw, th = int(4 * s), int(3 * s)
+        screen.fill((0, 0, 0))
+        screen.blit(pygame.transform.scale(surf, (tw, th)), ((w - tw) // 2, (h - th) // 2))
+        pygame.display.flip()
+        clock.tick(50)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

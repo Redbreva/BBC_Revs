@@ -16,3 +16,6 @@ build/
 target/
 **/*.rs.bk
 Cargo.lock.orig
+
+# Reference material (Mark Moxon source, original binaries) - never commit
+REFERENCE/

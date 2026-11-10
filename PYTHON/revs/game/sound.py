@@ -1,6 +1,7 @@
 """Category: Sound."""
 
 from ..harness import routine
+from .. import symbols as S
 from ..symbols import envelopeData, soundBuffer, soundData, volumeLevel, xStoreSound
 
 
@@ -81,3 +82,59 @@ def FlushSoundBuffers(g):
         g.x = x
         FlushSoundBuffer(g)
     g.x = g.nz(0xFF)                        # the loop counter ends at -1
+
+
+@routine()
+def MakeDrivingSounds(g):
+    """Make the engine and tyre sounds. The engine note moves one step at a
+    time towards soundRevTarget: below 92 it is the noise channel pitched by
+    a silent tone 1, above that it is tones 1 and 2."""
+    m = g.m
+    g.a = g.nz(m[S.tyreSqueal] | m[S.tyreSqueal + 1])
+    if g.n:                                 # tyres are squealing
+        a = g.a = g.sheila(0x68)
+        g.cmp(a, 63)
+        if not g.c:                         # one time in four, at a random pitch
+            g.c = 0
+            m[soundData + 28] = g.adc(a & 3, 130)
+            g.a, g.y = 3, 1
+            MakeSound(g)
+
+    x = m[S.soundRevCount]
+    g.cmp(x, m[S.soundRevTarget])
+    if g.z:
+        g.x = x
+        return
+    x = g.dec(x) if g.c else g.inc(x)
+    g.x = m[S.soundRevCount] = x
+    g.cmp(x, 28)
+    if not g.c:
+        return FlushSoundBuffers(g)         # too slow to make a sound
+
+    g.c = 1
+    a = g.sbc(x, 92)
+    if not g.c:
+        g.a = 0
+        MakeSound_minus3(g)                 # sound #0: the noise channel
+        g.c = 0
+        a = g.adc(a, 187)
+        g.y = g.nz(0)                       # tone 1 silent, just setting the pitch
+    else:
+        g.a = a
+        g.x = 0
+        FlushSoundBuffer(g)                 # stop the noise channel
+        g.y = m[volumeLevel]
+    m[soundData + 12] = a
+    g.a = 1
+    MakeSound(g)                            # sound #1: tone 1
+
+    g.y = g.nz(m[volumeLevel])
+    if g.y:
+        g.c = 1
+        a = g.sbc(m[S.soundRevCount], 64)
+        if g.c:
+            m[soundData + 20] = a
+        else:
+            g.y = g.nz(0)                   # tone 2 is silent below 64
+    g.a = 2
+    MakeSound(g)                            # sound #2: tone 2

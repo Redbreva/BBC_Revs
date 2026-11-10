@@ -494,3 +494,188 @@ def ScaleTyreForces(g):
         m[S.G] = (m[S.G] - 1) & 0xFF
     g.x = 0xFE
     g.a = m[S.zTyreForceBoth] = g.nz(m[S.zPlayerAccelHi])
+
+
+@routine()
+def ApplyEngine(g):
+    """Model the engine: work out the rev count from the road speed and gear
+    (or from the throttle when the clutch is not engaged), handle the clutch
+    after a gear change and at the race start, and look up the engine torque
+    from the power curve."""
+    m = g.m
+    g.a = g.nz(m[S.engineStatus])
+    if g.z:
+        return ProcessEngineStart(g)        # the engine is off
+    g.a = g.nz(m[S.heightAboveTrack])
+    if not g.z:
+        return CalcRevsNoTorque(g)          # wheels off the ground
+    g.a = g.nz(m[S.gearChangeKey])
+    if g.n:
+        return CalcRevsNoTorque_minus2(g)   # a gear change key is held: clutch out
+    g.y = g.dec(m[S.gearNumber])
+    if g.z:
+        return CalcRevsNoTorque(g)          # neutral
+
+    # revs = speed * gear ratio, keeping as much precision as will fit
+    m[T] = m[S.playerSpeedLo]
+    m[T] = g.asl(m[T])
+    a = g.rol(m[S.playerSpeedHi])
+    saved = g.php()
+    if not g.n:
+        m[T] = g.asl(m[T])
+        a = g.rol(a)
+    m[U] = a
+    g.x = m[S.gearNumber]
+    g.a = m[S.trackGearRatio + g.x]
+    Multiply8x8(g)
+    m[T] = g.asl(m[T])
+    a = g.rol(g.a)
+    g.plp(saved)
+    if g.n:
+        m[T] = g.asl(m[T])
+        a = g.rol(a)
+
+    g.bit(a, m[S.clutchEngaged])
+    if g.n:
+        # The clutch is not yet engaged. It stays out while pulling away
+        # (throttle on, speed < 22) until the road revs reach the engine revs,
+        # and on the grid until just before the green light.
+        slipping = False
+        g.y = g.dec(m[S.throttleBrakeState])
+        if g.z:
+            g.y = m[S.playerSpeedHi]
+            g.cmp(g.y, 22)
+            if not g.c:
+                g.y = g.nz(m[S.raceStarting])
+                if not g.n:
+                    compare = True
+                else:
+                    g.cmp(g.y, 160)
+                    compare = False
+                    if g.z:
+                        g.cmp(m[S.mainLoopCounterLo] & 63, 53)
+                        g.nz(a)                             # (PLA)
+                        compare = bool(g.c)
+                if compare:
+                    g.cmp(a, m[S.revsOnGearChange])
+                    slipping = not g.c
+        if slipping:
+            a = m[S.revsOnGearChange]       # engine revs, falling by 2 a time
+            g.cmp(a, 108)
+            if g.c:
+                a = g.sbc(a, 2)
+                m[S.revsOnGearChange] = a
+        else:
+            g.y = g.nz(0)
+            m[S.clutchEngaged] = 0          # engage the clutch
+
+    m[revCount] = a
+    g.cmp(a, 170)
+    if g.c:
+        a = 170
+    g.cmp(a, 3)
+    if not g.c:                             # the engine has stalled
+        m[S.engineStatus] = g.inc(m[S.engineStatus])
+        g.a = a
+        return ZeroEngineTorque(g)
+
+    # The power curve, in four straight-line pieces over the rev range
+    g.c = 1
+    a = g.sbc(a, 66)
+    if not g.n:
+        g.cmp(a, 17)
+    if g.n or not g.c:
+        a = g.asl(a)                        # below peak: rising
+        g.c = 0
+        a = g.adc(a, 152)
+    else:
+        done = False
+        g.c = 1
+        a = g.sbc(a, 17)
+        g.cmp(a, 4)
+        if not g.c:
+            g.c = 0
+            a = g.adc(a ^ 0xFF, 187)        # the peak
+            done = bool(g.c)
+        if not done:
+            g.c = 1
+            a = g.sbc(a, 4)
+            g.cmp(a, 5)
+            if not g.c:
+                a = g.asl(g.asl(a)) ^ 0xFF
+                g.c = 0
+                a = g.adc(a, 183)           # falling quickly
+                done = bool(g.c)
+        if not done:
+            g.c = 1
+            a = g.sbc(a, 5)
+            a = g.asl(a) ^ 0xFF
+            g.c = 0
+            a = g.adc(a, 163)               # falling away to the red line
+    m[U] = a
+    g.a = m[S.trackGearPower + g.x]
+    Multiply8x8(g)
+    SetEngineTorque(g)                      # (the 6502 code falls through)
+
+
+@routine()
+def ApplyGrassOrTrack(g):
+    """Work out the downforce and braking grip of each end of the car for the
+    surface it is on, and make the car bump when it is on grass:
+    wingForce = wingSetting * min(53, speed) * sign(zVelocity)
+                + wingForceTrack + brakeForce   (on the track)
+    wingForce = wingForceGrass + brakeForce     (on grass)
+    wingForce95 = wingForce * 243 / 256."""
+    m = g.m
+    a = g.nz(0)
+    g.y = m[S.throttleBrakeState]
+    if g.y == 0:                            # braking: weight moves forwards
+        a = g.nz(m[S.zTyreForceBoth])
+        saved = g.php()
+        a = g.lsr(g.lsr(g.lsr(a)))
+        g.plp(saved)
+        if g.n:
+            a = g.nz(a | 0xE0)              # keep the sign
+    m[S.H] = a                              # brake force on the front ...
+    g.c = 0
+    m[S.G] = g.adc(a ^ 0xFF, 1)             # ... and its negative on the rear
+    m[U] = m[S.playerSpeedHi]
+    x = 0
+    m[S.W] = m[S.leftSurface] & m[S.rightSurface]
+    if m[S.leftSurface] == 0xFF or m[S.rightSurface] == 0xFF:
+        # At least one side is on grass: a random bump height of 1 to 7,
+        # scaled by speed
+        g.a = g.sheila(0x68)
+        Multiply8x8(g)
+        x = g.a & 7
+        if x == 0:
+            x = 1
+        if m[S.bumpyGrassHeight] == 0 and m[S.heightAboveTrack] == 0:
+            g.bit(0, m[S.playerDrift])
+            if g.n:                         # just hit the verge while drifting
+                g.x = x
+                ApplyVergeJump(g)
+    m[S.bumpyGrassHeight] = x
+
+    for x in (1, 0):                        # rear wing, then front wing
+        g.x = x
+        a = m[S.playerSpeedHi]
+        g.cmp(a, 53)
+        if g.c:
+            a = 53
+        m[U] = a
+        g.a = m[wingSetting + x]
+        Multiply8x8(g)
+        g.bit(g.a, m[S.zVelocityHi])
+        Absolute8Bit(g)
+        g.c = 0
+        a = g.adc(g.a, m[S.wingForceTrack + x])
+        m[U] = 243
+        g.y = m[S.W]
+        if g.y == 0xFF:                     # both sides on grass
+            a = m[S.wingForceGrass + x]
+        g.c = 0
+        g.a = m[S.wingForce + x] = g.adc(a, m[S.G + x])
+        Multiply8x8(g)
+        m[S.wingForce95 + x] = g.a
+    g.x = g.nz(0xFF)

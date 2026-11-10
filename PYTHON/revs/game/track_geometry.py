@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .maths import Absolute8Bit, Multiply8x8
 from ..symbols import (directionFacing, frontSegmentIndex, playerSegmentIndex,
                        sectionListPointer, sectionListStart, sectionListValid,
                        thisVectorNumber, trackVectorCount, xSegmentCoordIHi, xSegmentCoordILo,
@@ -149,3 +150,160 @@ def AddScaledVector(g):
     g.c = 1
     m[S.xRoadSignCoordLo + y] = g.sbc(m[S.xPlayerCoordHi + y], m[S.T])
     g.a = m[S.xRoadSignCoordHi + y] = g.sbc(m[S.xPlayerCoordTop + y], m[S.U])
+
+
+@routine()
+def GetSegmentVector(g):
+    """Fetch segment vector Y as three signed 16-bit numbers in (SS T),
+    (TT U), (UU V), negated if we are facing backwards."""
+    m = g.m
+    for i, table in enumerate((S.xTrackSegmentI, S.yTrackSegmentI, S.zTrackSegmentI)):
+        a = m[table + g.y]
+        m[S.T + i] = a
+        m[S.SS + i] = 0xFF if a & 0x80 else 0
+    g.a = g.nz(m[directionFacing])
+    if g.a:
+        for x in (2, 1, 0):
+            g.c = 1
+            m[S.T + x] = g.sbc(0, m[S.T + x])
+            g.a = m[S.SS + x] = g.sbc(0, m[S.SS + x])
+        g.x = g.nz(0xFF)
+
+
+@routine()
+def MultiplyHeight(g):
+    """Set A = A * yTrackSegmentI for segment vector Y, with the sign
+    flipped if we are facing backwards."""
+    m = g.m
+    m[S.U] = g.a
+    height = m[S.yTrackSegmentI + g.y]
+    g.nz(height ^ m[directionFacing])
+    saved = g.php()                         # N = the sign of the result
+    g.a = g.nz(height)
+    Absolute8Bit(g)
+    Multiply8x8(g)
+    g.plp(saved)
+    Absolute8Bit(g)
+
+
+@routine()
+def ShuffleSectionList(g):
+    """Move the six-entry track section list (and its left-verge twin at
+    offset 40) along by one, to make room for a new section at the start."""
+    m = g.m
+    x = 44
+    while x >= 0:
+        m[S.xVergeRightLo + 1 + x] = m[S.xVergeRightLo + x]
+        m[S.xVergeRightHi + 1 + x] = m[S.xVergeRightHi + x]
+        m[S.yVergeRight + 1 + x] = m[S.yVergeRight + x]
+        if x == 40:
+            x = 5
+        x -= 1
+    g.c = 1
+    g.a = m[sectionListStart] = g.sbc(6, m[S.sectionListSize])
+    IncSectionPointers(g)
+
+
+@routine()
+def GetFirstSegment(g):
+    """We have moved into a new track section: fill the new front track
+    segment from the start of that section."""
+    m = g.m
+    x = g.x = m[frontSegmentIndex]
+    m[S.newSectionFetched] = 6
+    if m[S.resetSectionList]:
+        m[sectionListValid] = 6
+    g.nz(m[directionFacing])
+    if not g.n:
+        g.y = m[S.objTrackSection + 23]
+        GetSectionCoords(g)
+        a = m[S.trackSectionData + g.y]
+    else:
+        g.y = m[S.sectionBehind]
+        GetSectionCoords(g)
+        UpdateVectorNumber(g)
+        a = 2
+    m[S.sectionListSize] = a & 7
+    g.y = m[S.objTrackSection + 23]
+    m[S.thisSectionFlags] = m[S.trackSectionFlag + g.y]
+    g.a = g.nz(0)
+    m[S.segmentFlags + x] = 0
+
+
+@routine()
+def SpinTrackSection(g):
+    """Turn entry Y of the track section list by the amount the car has
+    spun and pitched, and note it if it is the highest point so far (the
+    horizon)."""
+    m = g.m
+    y = g.y
+    m[S.vergeDataRight + y] = 0
+    g.c = 1
+    m[S.xVergeRightLo + y] = g.sbc(m[S.xVergeRightLo + y], m[S.spinYawAngleHi])
+    m[S.xVergeRightHi + y] = g.sbc(m[S.xVergeRightHi + y], m[S.spinYawAngleTop])
+    g.c = 1
+    g.a = m[S.yVergeRight + y] = g.sbc(m[S.yVergeRight + y], m[S.spinPitchAngle])
+    g.cmp(g.a, m[S.horizonLine])
+    if g.c:
+        m[S.horizonLine] = g.a
+        m[S.horizonListIndex] = y
+
+
+@routine()
+def GetSegmentDetails(g):
+    """For verge A (bit 7: 0 = right, 1 = left), work out which side of the
+    track segment data to use given the way we are facing. Returns X = the
+    front segment index (+120 for the outer verge), with segmentOffset 0 or
+    120 and segmentDirection 0 or 1."""
+    m = g.m
+    x = m[frontSegmentIndex]
+    g.nz(g.a ^ m[directionFacing])
+    if g.n:
+        g.c = 0
+        x = g.adc(x, 120)
+        a = 120
+        g.c = 1
+    else:
+        a = 0
+        g.c = 0
+    m[S.segmentOffset] = a
+    g.a = m[S.segmentDirection] = g.rol(0)
+    g.x = x
+
+
+@routine()
+def MoveObjectBack(g):
+    """Move object X back one segment, into the previous track section if
+    need be (C is returned set if so), and back a lap if it is the player
+    crossing the start line backwards."""
+    m = g.m
+    x = g.x
+    y = m[S.objTrackSection + x]
+    a = g.nz(m[S.objSectionSegmt + x])
+    g.c = 0
+    if a == 0:                              # at the start of its section
+        a = g.nz(y)
+        if a == 0:
+            a = m[S.trackSectionCount]
+        g.c = 1
+        y = m[S.objTrackSection + x] = g.sbc(a, 8)
+        a = g.nz(m[S.trackSectionSize + y])
+        g.c = 1
+    saved = g.php()
+    g.c = 1
+    m[S.objSectionSegmt + x] = g.sbc(a, 1)
+    while True:
+        a = m[S.objectSegmentLo + x]
+        if a:
+            break
+        m[S.objectSegmentHi + x] = g.dec(m[S.objectSegmentHi + x])
+        if not g.n:
+            break
+        # Gone back past segment 0: wrap round to the end of the track
+        m[S.objectSegmentLo + x] = m[S.trackLength]
+        m[S.objectSegmentHi + x] = m[S.trackLength + 1]
+        if x == m[S.currentPlayer] and m[S.driverLapNumber + x]:
+            m[S.driverLapNumber + x] -= 1
+    m[S.objectSegmentLo + x] = (m[S.objectSegmentLo + x] - 1) & 0xFF
+    g.plp(saved)
+    g.a, g.y = a, y

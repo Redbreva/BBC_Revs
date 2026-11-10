@@ -203,3 +203,25 @@ def Multiply8x16Signed(g):
     g.a = m[U]
     g.plp(saved)
     Absolute16Bit(g)                        # put the sign back
+
+
+@routine()
+def Divide16x16(g):
+    """Calculate T = (A T) / (V 0) by shift-and-subtract: the top eight bits
+    of the quotient of two unsigned numbers."""
+    m = g.m
+    a, v = g.a, m[V]
+    m[T] = g.asl(m[T])
+    for _ in range(7):
+        a = g.rol(a)
+        if not g.c:
+            g.cmp(a, v)
+        if g.c:                             # the divisor fits: subtract it
+            a = g.sbc(a, v)
+            g.c = 1
+        m[T] = g.rol(m[T])                  # shift the result bit into T
+    a = g.rol(a)
+    if not g.c:
+        g.cmp(a, v)
+    m[T] = g.rol(m[T])
+    g.a = a

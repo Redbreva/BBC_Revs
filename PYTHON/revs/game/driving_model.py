@@ -3,7 +3,8 @@
 from ..harness import routine
 from .. import symbols as S
 from .keyboard import ScanKeyboard
-from .maths import Absolute16Bit, Multiply16x16, Negate16Bit_plus2
+from .maths import (Absolute8Bit, Absolute16Bit, Multiply8x16, Multiply8x16Signed, Multiply16x16,
+                    MultiplyBy1Point5, Negate16Bit_plus2, Scale16Bit)
 from .sound import MakeSound_minus3
 from ..symbols import (T, U, engineTorque, frontWingSetting, rearWingSetting, revCount,
                        revsOnGearChange, soundRevTarget, wingBalance, wingScaleFactor,
@@ -296,3 +297,200 @@ def ApplyDeltas(g):
     g.c = 0
     m[S.playerYawAngleLo] = g.adc(m[S.playerYawAngleLo], m[S.spinYawAngleHi])
     g.a = m[S.playerYawAngleHi] = g.adc(m[S.playerYawAngleHi], m[S.spinYawAngleTop])
+
+
+@routine()
+def ApplySteeringSpeed(g):
+    """Rotate the car's velocity by the steering angle:
+    zVelocity += xVelocity * steering, xVelocity -= zVelocity * steering."""
+    m = g.m
+    g.x, g.y, m[S.H], g.a = 2, 9, 0x80, 14
+    MultiplyCoords_plus7(g)
+    g.x, g.y, m[S.H], g.a = 2, 8, 0x40, 9
+    MultiplyCoords_plus7(g)
+    g.x = 8
+    AddSteeringForce(g)
+
+
+@routine()
+def ApplySteeringForce(g):
+    """Rotate the front tyre forces by the steering angle:
+    xTyreForceNose += zTyreForceNose * steering,
+    zTyreForceNose -= xTyreForceNose * steering."""
+    m = g.m
+    g.x, g.y, m[S.H], g.a = 2, 12, 0x00, 14
+    MultiplyCoords_plus7(g)
+    g.x, g.y, m[S.H], g.a = 2, 10, 0xC0, 12
+    MultiplyCoords_plus7(g)
+    g.x = 10
+    AddSteeringForce(g)
+
+
+@routine()
+def ApplySpinYaw(g):
+    """xVelocity -= spinYawAngle * 0.34, xSpinVelocity = spinYawAngle * 0.52."""
+    m = g.m
+    m[T] = m[S.spinYawAngleHi]
+    g.y = 88
+    g.a = g.nz(m[S.spinYawAngleTop])
+    Multiply8x16Signed(g)                   # (A T) = spinYawAngle * 88 / 256
+    m[U] = g.a
+    g.c = 1
+    m[S.xVelocityLo] = g.sbc(m[S.xVelocityLo], m[T])
+    m[S.xVelocityHi] = g.sbc(m[S.xVelocityHi], m[U])
+    MultiplyBy1Point5(g)
+    m[S.xSpinVelocityHi] = g.a
+    g.a = m[S.xSpinVelocityLo] = g.nz(m[T])
+
+
+@routine()
+def RotateCoordToCar(g):
+    """Rotate the player's speed from world coordinates into the car's
+    frame: xVelocity, zVelocity = rotation of xPlayerSpeed, zPlayerSpeed."""
+    g.y, g.a, g.x = 0, 8, 0xC0
+    RotateVector(g)
+
+
+@routine()
+def RotateCarToCoord(g):
+    """Rotate the player's acceleration from the car's frame into world
+    coordinates: xAcceleration, zAcceleration from xPlayerAccel, zPlayerAccel."""
+    g.y, g.a, g.x = 6, 3, 0x40
+    RotateVector(g)
+
+
+@routine()
+def RotateVector(g):
+    """Rotate the two-axis variable at offset Y by the player's yaw angle
+    and store it at offset A; bit 7 of X gives the direction of rotation."""
+    m = g.m
+    m[S.N], m[S.K], m[S.GG] = g.y, g.a, g.x
+    g.x, g.a = 1, 0x00
+    MultiplyCoords(g)                       # variableA = variableY * cos
+    g.x = 0
+    m[S.N] = (m[S.N] + 1) & 0xFF
+    g.a = m[S.GG]
+    MultiplyCoords(g)                       #           +/- variableY+1 * sin
+    g.x = 1
+    m[S.K] = (m[S.K] + 1) & 0xFF
+    g.a = 0x00
+    MultiplyCoords(g)                       # variableA+1 = variableY+1 * cos
+    g.x = 0
+    m[S.N] = (m[S.N] - 1) & 0xFF
+    g.a = m[S.GG] ^ 0x80
+    MultiplyCoords(g)                       #             -/+ variableY * sin
+
+
+@routine()
+def ApplyWingBalance(g):
+    """Apply the aerodynamic drag of the wings:
+    xPlayerAccel -= scaledSpeed * xPrevVelocityHi,
+    zPlayerAccel -= scaledSpeed * (wingBalance * playerSpeedHi + 2048),
+    where scaledSpeed is the speed, doubled on bumpy grass."""
+    m = g.m
+    g.a = g.nz(m[S.xPrevVelocityHi])
+    Absolute8Bit(g)
+    m[U] = g.a
+    g.cmp(g.a, m[S.playerSpeedHi])
+    if not g.c:
+        g.a = m[S.playerSpeedHi]
+    g.y = m[S.bumpyGrassHeight]
+    if g.y:
+        g.a = g.asl(g.a)
+    m[S.W] = g.a
+    Multiply8x8(g)
+    m[U] = g.a
+    g.y = 6
+    g.a = g.nz(m[S.xPrevVelocityHi])
+    SubtractCoords(g)                       # xPlayerAccel -= (U T) * sign
+
+    m[U] = m[S.playerSpeedHi]
+    g.a = m[wingBalance]
+    Multiply8x8(g)
+    g.c = 0
+    m[S.V] = g.adc(g.a, 8)
+    m[U] = m[S.W]
+    Multiply8x16(g)
+    g.y = 7
+    g.a = g.nz(m[S.zVelocityHi])
+    SubtractCoords(g)                       # zPlayerAccel -= (U T) * sign
+
+
+@routine()
+def GetTyreForces(g):
+    """Work out the driving or braking force for the front (X = 0) or rear
+    (X = 1) tyres, in (A T), with its sign in H and a limit in (NN MM).
+    Returns C set if there is no force (throttle on, front tyres)."""
+    m = g.m
+    x = g.x
+    g.c = 0
+    g.a = m[S.G] = g.adc(x, 2)
+    g.y = g.dec(m[S.throttleBrakeState])
+    if not g.z:                             # braking, or coasting
+        g.y = 9
+        Scale16Bit(g)                       # (NN MM) = |zVelocity| * 2^5
+        m[S.H] = m[S.zVelocityHi] ^ 0x80    # the force opposes the motion
+        a = m[S.wingForce + x]
+        g.cmp(x, 1)
+        if not g.z:                         # front tyres: wingForce * 3 / 4
+            a = g.lsr(a)
+            g.c = 0
+            a = g.lsr(g.adc(a, m[S.wingForce + x]))
+    else:                                   # throttle
+        g.cmp(x, 1)
+        if not g.z:
+            g.c = 1                         # the front tyres are not driven
+            return
+        m[S.H] = g.sbc(m[S.gearNumber], 1)  # negative in reverse gear
+        a = m[engineTorque]
+    m[U] = a
+    g.a = m[S.throttleBrake]
+    Multiply8x8(g)                          # (A T) = throttleBrake * U
+    g.y = g.dec(m[S.throttleBrakeState])
+    if g.z:
+        g.a = g.lsr(g.a)                    # halve the driving force
+        m[T] = g.ror(m[T])
+    g.c = 0
+
+
+@routine()
+def ScaleTyreForces(g):
+    """Turn the four tyre forces into the car's acceleration and spin:
+    spinYawDelta = (xTyreForceNose - xTyreForceRear) * 0.3, all four forces
+    are divided by 4, and xPlayerAccel, zPlayerAccel =
+    (rear force * 1.5 + nose force) * 1.6."""
+    m = g.m
+    g.y = 78
+    g.c = 1
+    m[T] = g.sbc(m[S.xTyreForceNoseLo], m[S.xTyreForceRearLo])
+    g.a = g.sbc(m[S.xTyreForceNoseHi], m[S.xTyreForceRearHi])
+    Multiply8x16Signed(g)
+    m[S.spinYawDeltaHi] = g.a
+    m[S.spinYawDeltaLo] = m[T]
+
+    for _ in range(2):                      # all four forces >> 2, keeping the sign
+        for x in (3, 2, 1, 0):
+            g.c = m[S.xTyreForceNoseHi + x] >> 7
+            m[S.xTyreForceNoseHi + x] = g.ror(m[S.xTyreForceNoseHi + x])
+            m[S.xTyreForceNoseLo + x] = g.ror(m[S.xTyreForceNoseLo + x])
+
+    m[S.G] = 1
+    for x in (2, 0):                        # z-axis, then x-axis
+        g.x = x
+        m[T] = m[S.xTyreForceRearLo + x]
+        m[U] = m[S.xTyreForceRearHi + x]
+        MultiplyBy1Point5(g)
+        m[U] = g.a
+        g.c = 0
+        m[T] = g.adc(m[T], m[S.xTyreForceNoseLo + x])
+        g.y = 205
+        g.a = g.adc(m[U], m[S.xTyreForceNoseHi + x])
+        Multiply8x16Signed(g)               # * 205 / 256 ...
+        m[T] = g.asl(m[T])                  # ... * 2 = * 1.6
+        g.a = g.rol(g.a)
+        g.y = m[S.G]
+        m[S.xPlayerAccelHi + g.y] = g.a
+        m[S.xPlayerAccelLo + g.y] = m[T]
+        m[S.G] = (m[S.G] - 1) & 0xFF
+    g.x = 0xFE
+    g.a = m[S.zTyreForceBoth] = g.nz(m[S.zPlayerAccelHi])

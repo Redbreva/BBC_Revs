@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .maths import Absolute8Bit, Absolute16Bit
 from ..symbols import (T, bestLapMinutes, bestLapSeconds, bestLapTenths, clockMinutes,
                        clockSeconds, clockTenths, driverLapNumber, driverNames1, driversInOrder, numberOfLaps,
                        objectStatus, totalRaceMinutes)
@@ -117,3 +118,55 @@ def AddTimeToTimer(g):
         g.a = 0x80
         m[S.totalRaceMinutes + g.y] = 0x80
     g.plp(saved)
+
+
+@routine()
+def CompareCarSegments(g):
+    """As CompareSegments, but rounding by the two cars' progress within
+    their segments."""
+    g.c = 1
+    g.sbc(g.m[S.carProgress + g.y], g.m[S.carProgress + g.x])     # only the borrow matters
+    CompareSegments(g)
+
+
+@routine()
+def CompareSegments(g):
+    """Work out how far apart objects X and Y are, in segments.
+
+    Returns:    A, T    the distance: negative if X is ahead, positive if Y is
+                C       set if they are 128 or more segments apart
+                H       bit 7 set if they are close but on opposite sides of
+                        the starting line
+    """
+    m = g.m
+    x, y = g.x, g.y
+    m[T] = g.sbc(m[S.objectSegmentLo + y], m[S.objectSegmentLo + x])
+    g.a = g.sbc(m[S.objectSegmentHi + y], m[S.objectSegmentHi + x])
+    saved = g.php()                         # N = which object is ahead
+    if g.n:
+        Absolute16Bit(g)                    # (A T) = |A T|
+    m[S.U] = g.a
+    g.c = 1
+    if not g.z:
+        # The distance is 256 or more, so measure it the other way round the
+        # track instead, which swaps which object is "ahead"
+        saved = (1, 0, 1 - saved[2], g.v)   # (PLA : EOR #&80 : PHP)
+        m[T] = g.sbc(m[S.trackLength], m[T])
+        g.a = g.sbc(m[S.trackLength + 1], m[S.U])
+        if not g.z:
+            g.plp(saved)
+            g.c = 1
+            return
+        g.c = 0
+    m[S.H] = g.ror(m[S.H])                  # bit 7 of H = same side of the line
+    g.a = g.nz(m[T])
+    g.cmp(g.a, 128)
+    if g.c:
+        g.plp(saved)
+        g.c = 1
+        return
+    g.plp(saved)
+    Absolute8Bit(g)                         # give the distance its sign
+    m[T] = g.a
+    g.nz(g.a)
+    g.c = 0

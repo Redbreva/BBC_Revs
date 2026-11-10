@@ -10,6 +10,8 @@ compares memory, registers and flags.
 
 With --hybrid the same session is played with the Python routines swapped in
 (no comparison), as a check that the mixed game still drives.
+By default the first 400 calls of each routine are checked and then one in 25;
+--full checks every call.
 """
 import json
 import os
@@ -25,11 +27,15 @@ from revs import game  # noqa: E402,F401  (registers the converted routines)
 from revs.harness import Harness, ROUTINES  # noqa: E402
 from revs.oracle.machine import boot_revs  # noqa: E402
 
+from revs import symbols as sym  # noqa: E402
+
 FONT = ROOT.parent / "REFERENCE" / "fonts" / "mos_font.bin"
-mc = boot_revs(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
-               font=FONT.read_bytes() if FONT.exists() else bytes(768))
+HYBRID = "--hybrid" in sys.argv
+FULL = "--full" in sys.argv       # check every single call (slow)
+SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
 
-
+mc = None
+h = None
 last_frame = None
 
 
@@ -38,7 +44,16 @@ def _keep(m, start, log):
     last_frame = (start, log)
 
 
-mc.on_frame = _keep
+def boot():
+    """Start the original game and switch the harness on at the first menu."""
+    global mc, h
+    mc = boot_revs(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
+                   font=FONT.read_bytes() if FONT.exists() else bytes(768))
+    mc.on_frame = _keep
+    run(60)                     # the binary unpacks itself and shows the menu
+    h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25)
+    h.install()
+    run(40)
 
 
 def run(n):
@@ -53,53 +68,114 @@ def press(key, frames=8):
     run(8)
 
 
+def choose(key):
+    """Pick a menu option, then SPACE to continue."""
+    press(key); run(50)
+    press(SPACE); run(60)
+
+
 def type_in(text):
     for ch in text:
+        for _ in range(600):            # wait until the game is asking for a key
+            if mc.waiting_for_key:
+                break
+            run(1)
         mc.key_buffer.append(ord(ch))
-        run(10)
+        run(6)
+    run(30)
 
 
-SPACE, KEY_1, T, S, A, Q, TAB, L, SEMI = 99, 49, 36, 82, 66, 17, 97, 87, 88
-
-run(60)                         # the binary unpacks itself and shows the menu
-HYBRID = "--hybrid" in sys.argv
-h = Harness(mc, verify=not HYBRID)
-h.install()
-run(40)
-press(KEY_1); run(50)           # practice
-press(SPACE); run(60)
-type_in("20\r"); run(30)        # rear wing
-type_in("20\r"); run(60)        # front wing
-press(SPACE); run(200)          # out onto the track
-mc.keys_down.add(T); run(60); mc.keys_down.discard(T)
-mc.keys_down.add(S); run(40)
-press(Q, 6)
-for i in range(12):
+def drive(seconds_of_steering=True):
+    """Start the engine, pull away through the gears, steer and brake."""
+    mc.keys_down.add(T); run(60); mc.keys_down.discard(T)
+    mc.keys_down.add(S); run(40)
+    press(Q, 6)
+    for i in range(12):
+        run(50)
+        if i in (1, 3, 5):
+            press(Q, 6)
+        if i == 6:
+            press(L, 20)
+        if i == 8:
+            press(SEMI, 30)
+    mc.keys_down.discard(S)
+    mc.keys_down.add(A); run(150); mc.keys_down.discard(A)
+    press(TAB, 6)
     run(50)
-    if i in (1, 3, 5):
-        press(Q, 6)
-    if i == 6:
-        press(L, 20)
-    if i == 8:
-        press(SEMI, 30)
-mc.keys_down.discard(S)
-mc.keys_down.add(A); run(150); mc.keys_down.discard(A)
-press(TAB, 6)
-run(50)
 
-from revs import symbols as sym  # noqa: E402
 
-if "--png" in sys.argv:                 # save the last frame, to check the picture
-    import pygame
-    from revs.oracle import video
-    pygame.init()
-    pygame.display.set_mode((8, 8))
-    fonts = ROOT.parent / "REFERENCE" / "fonts" / "teletext_font.bin"
-    surf = video.render(mc, *last_frame, video.Teletext(fonts.read_bytes() if fonts.exists() else None))
-    pygame.image.save(pygame.transform.scale(surf, (640, 512)), sys.argv[sys.argv.index("--png") + 1])
+def wait_for(condition, frames=6000):
+    for _ in range(frames):
+        if condition():
+            return True
+        run(1)
+    return False
+
+
+def leave_track():
+    """Set the game's own leave-the-track countdown, and wait for the menus."""
+    mc.mem[sym.leaveTrackTimer] = 2
+    wait_for(lambda: mc.ula_ctrl & 2)
+    run(50)
+
+
+def space_until(text):
+    """Press SPACE through the tables until a screen containing `text`."""
+    for _ in range(12):
+        if text in mc.mode7_text():
+            return
+        press(SPACE); run(100)
+
+
+def state(tag):
+    print(f"{tag}: speed {mc.mem[sym.playerSpeedHi]}, gear {mc.mem[sym.gearNumber]}, "
+          f"engine {'on' if mc.mem[sym.engineStatus] else 'off'}, "
+          f"{'on track' if not mc.ula_ctrl & 2 else 'in menus'}")
+    if "--screens" in sys.argv and mc.ula_ctrl & 2:
+        print("\n".join("    | " + row for row in mc.mode7_text().split("\n") if row.strip()))
+
+
+# Session 1: practice
+boot()
+choose(KEY_1)
+type_in("20\r")                 # rear wing
+type_in("20\r")                 # front wing
+press(SPACE); run(200)          # out onto the track
+drive()
+state("practice")
+
+# Session 2: a Novice competition - qualifying, the grid, then the race
+boot()
+choose(KEY_2)
+choose(KEY_1)                   # Novice
+choose(KEY_1)                   # 5 minutes of qualifying
+type_in("MARK\r")               # driver name
+type_in("12\r")
+type_in("30\r")
+press(SPACE); run(200)
+drive()
+leave_track()                   # test shortcut: call time on qualifying now
+space_until("START RACE")
+state("after qualifying")
+choose(KEY_2)                   # start race
+space_until("NUMBER OF LAPS")   # past the grid positions
+choose(KEY_1)                   # 5 laps
+space_until("WING SETTINGS")    # past the "DRIVER: name" screen
+type_in("20\r")
+type_in("20\r")
+press(SPACE)
+wait_for(lambda: not mc.ula_ctrl & 2)
+run(500)                        # on the grid, waiting for the lights
+state("on grid")
+drive()
+run(300)
+state("race")
+leave_track()                   # test shortcut: end the race early
+for _ in range(6):              # results tables
+    press(SPACE); run(150)
+state("after race")
+
 print(h.report())
-print(f"\nend of session: speed {mc.mem[sym.playerSpeedHi]}, gear {mc.mem[sym.gearNumber]}, "
-      f"engine {'on' if mc.mem[sym.engineStatus] else 'off'}")
 if HYBRID:
     sys.exit(0)
 total = len(ROUTINES)

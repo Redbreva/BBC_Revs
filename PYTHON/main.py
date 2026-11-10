@@ -11,6 +11,7 @@ more of what you see is produced by Python code, checked against the 6502.
 Keys are the original ones (see CONTROLS.md): S throttle, A brake, L and ;
 steer, Q and TAB change gear, T start engine, SPACE amplify steering.
 The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
+A game controller is used automatically if one is connected (see revs/pad.py).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from revs.oracle.machine import boot_revs
 from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness, ROUTINES
+from revs.pad import Pad
 
 HERE = Path(__file__).resolve().parent
 REFERENCE = HERE.parent / "REFERENCE" / "revs-source-code-bbc-micro"
@@ -76,6 +78,7 @@ def main():
     pygame.display.set_caption(
         f"Acornsoft REVS - {len(ROUTINES)} routine entry points running as Python, rest as 6502")
 
+    pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
     held: dict[int, int] = {}
     while True:
@@ -84,6 +87,7 @@ def main():
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 return
+            pad.handle_event(e)
             if e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_q and e.mod & pygame.KMOD_META:
                     return
@@ -96,7 +100,7 @@ def main():
                     del mc.key_buffer[:-8]
             elif e.type == pygame.KEYUP:
                 held.pop(e.key, None)
-        mc.keys_down = set(held.values())
+        mc.keys_down = set(held.values()) | pad.update(mc)
 
         mc.run_frame()                              # one 50 Hz BBC frame
         surf = video.render(mc, frame["start"], frame["log"], teletext)

@@ -1,0 +1,119 @@
+"""
+Game controller support (PS5 DualSense, Xbox and other SDL controllers).
+
+Revs has its own analogue joystick mode (SHIFT+f2 on the BBC): the joystick's
+x-axis steers, its y-axis is throttle (up) and brake (down), and the fire
+button changes gear - up if the throttle is nearly flat out, otherwise down.
+
+The controller is presented to the game as exactly that BBC joystick, so the
+steering feel is the original's own joystick code:
+
+    Left stick left/right   joystick x-axis (steering)
+    R2 / L2 triggers        joystick y-axis (throttle / brake)
+    R1 / L1                 gear up / gear down
+    Cross (A)               the fire button, as on the BBC; SPACE in the menus
+    Triangle (Y)            T, the starter
+    Options (Start)         SPACE
+
+The game only changes up on the fire button at full throttle, and down
+otherwise. R1 and L1 do what a BBC player did by hand: press fire while
+holding the throttle flat (R1) or lifted (L1) for a moment.
+"""
+
+from __future__ import annotations
+
+import pygame
+import pygame._sdl2.controller as sdl_controller
+
+from . import symbols
+
+SHIFT, F1, F2, SPACE, KEY_T = 1, 114, 115, 99, 36
+GEAR_FRAMES = 12                    # how long a gear-change press is held (50 Hz frames)
+
+
+class Pad:
+    def __init__(self):
+        sdl_controller.init()
+        self.ctrl = None
+        self.name = ""
+        self.gear = 0               # +1 or -1 while a gear change is being pressed
+        self.gear_frames = 0
+        self.prev_r1 = self.prev_l1 = False
+        self.mode_frames = 0        # frames left of holding SHIFT+f1/f2
+        self.mode_key = F2
+        self.find()
+
+    def find(self):
+        """Use the first connected controller, if any."""
+        self.ctrl = None
+        for i in range(pygame.joystick.get_count()):
+            if sdl_controller.is_controller(i):
+                self.ctrl = sdl_controller.Controller(i)
+                self.name = self.ctrl.name or "controller"
+                break
+
+    def handle_event(self, e):
+        if e.type in (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED,
+                      pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+            self.find()
+
+    def read(self) -> dict:
+        """The controller's state in plain terms (overridden in tests)."""
+        c = self.ctrl
+        if c is None or not c.attached():
+            return {}
+        B = pygame
+        return dict(
+            steer=c.get_axis(B.CONTROLLER_AXIS_LEFTX) / 32767,
+            throttle=c.get_axis(B.CONTROLLER_AXIS_TRIGGERRIGHT) / 32767,
+            brake=c.get_axis(B.CONTROLLER_AXIS_TRIGGERLEFT) / 32767,
+            fire=bool(c.get_button(B.CONTROLLER_BUTTON_A)),
+            starter=bool(c.get_button(B.CONTROLLER_BUTTON_Y)),
+            start=bool(c.get_button(B.CONTROLLER_BUTTON_START)),
+            r1=bool(c.get_button(B.CONTROLLER_BUTTON_RIGHTSHOULDER)),
+            l1=bool(c.get_button(B.CONTROLLER_BUTTON_LEFTSHOULDER)),
+        )
+
+    def update(self, mc) -> set[int]:
+        """Feed the controller to the BBC's joystick port for this frame.
+        Returns the BBC keys (INKEY numbers) the controller is holding down."""
+        s = self.read()
+        keys: set[int] = set()
+        on_track = not mc.ula_ctrl & 2
+        joystick_mode = bool(mc.mem[symbols.configJoystick] & 0x80)
+
+        if not s:                                   # no controller: back to keyboard
+            mc.adc[1] = mc.adc[2] = 0x8000
+            mc.fire_buttons = 0
+            if on_track and joystick_mode:
+                keys |= {SHIFT, F1}
+            return keys
+
+        if on_track and not joystick_mode:          # switch the game to joystick mode
+            keys |= {SHIFT, F2}
+
+        steer = max(-1.0, min(1.0, s["steer"]))
+        power = max(0.0, s["throttle"]) - max(0.0, s["brake"])
+
+        # R1 / L1: press fire with the throttle held where the game wants it
+        if s["r1"] and not self.prev_r1 and not self.gear_frames:
+            self.gear, self.gear_frames = 1, GEAR_FRAMES
+        elif s["l1"] and not self.prev_l1 and not self.gear_frames:
+            self.gear, self.gear_frames = -1, GEAR_FRAMES
+        self.prev_r1, self.prev_l1 = s["r1"], s["l1"]
+        fire = s["fire"] and on_track
+        if self.gear_frames:
+            self.gear_frames -= 1
+            fire = True
+            power = 1.0 if self.gear > 0 else min(power, 0.0)
+
+        # The BBC's ADC reads high for left and for up, low for right and down
+        mc.adc[1] = int(0x8000 - steer * 0x7FFF)
+        mc.adc[2] = int(0x8000 + power * 0x7FFF)
+        mc.fire_buttons = 1 if fire else 0
+
+        if s["starter"]:
+            keys.add(KEY_T)
+        if s["start"] or (s["fire"] and not on_track):
+            keys.add(SPACE)
+        return keys

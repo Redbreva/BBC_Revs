@@ -1,8 +1,9 @@
 """Category: Driving model."""
 
 from ..harness import routine
-from ..symbols import (U, frontWingSetting, rearWingSetting, wingBalance, wingScaleFactor,
-                       wingSetting)
+from ..symbols import (T, U, engineTorque, frontWingSetting, rearWingSetting, revCount,
+                       revsOnGearChange, soundRevTarget, wingBalance, wingScaleFactor,
+                       wingSetting, xPlayerSpeedHi, xPlayerSpeedTop)
 from .maths import Multiply8x8
 
 
@@ -25,3 +26,48 @@ def ScaleWingSettings(g):
     a = g.adc(a, m[frontWingSetting])
     a = g.lsr(a)
     g.a = m[wingBalance] = g.adc(a, 60)
+
+
+@routine()
+def ThrobRevsNoTorque(g):
+    """Set the rev counter to A plus a random 0 to 7 (the needle throbs), and
+    zero the engine torque."""
+    m = g.m
+    m[T] = g.a
+    g.c = 0
+    g.a = g.adc(g.sheila(0x68) & 7, m[T])   # User VIA timer 2 as a random number
+    SetRevsNoTorque(g)
+
+
+@routine()
+def SetRevsNoTorque(g):
+    """Set revCount and revsOnGearChange to A, and zero the engine torque."""
+    m = g.m
+    m[revCount] = g.a
+    m[revsOnGearChange] = g.a
+    ZeroEngineTorque(g)
+
+
+@routine()
+def ZeroEngineTorque(g):
+    """Zero the engine torque."""
+    g.a = 0
+    SetEngineTorque(g)
+
+
+@routine()
+def SetEngineTorque(g):
+    """Set engineTorque = A and soundRevTarget = revCount + 25."""
+    m = g.m
+    m[engineTorque] = g.a
+    g.c = 0
+    g.a = m[soundRevTarget] = g.adc(m[revCount], 25)
+
+
+@routine()
+def AddCoords(g):
+    """Add (U T) to the 16-bit variable (xPlayerSpeedTop xPlayerSpeedHi),Y."""
+    m = g.m
+    g.c = 0
+    m[xPlayerSpeedHi + g.y] = g.adc(m[xPlayerSpeedHi + g.y], m[T])
+    g.a = m[xPlayerSpeedTop + g.y] = g.adc(m[xPlayerSpeedTop + g.y], m[U])

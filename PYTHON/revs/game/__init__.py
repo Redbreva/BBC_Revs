@@ -2,4 +2,5 @@
 modules by the categories used in Mark Moxon's commentary. Importing this
 package registers every converted routine with the harness."""
 
+from . import car_geometry, track_geometry  # noqa: F401
 from . import drivers, driving_model, keyboard, main_loop, maths, sound  # noqa: F401

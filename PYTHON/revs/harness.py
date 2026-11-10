@@ -51,6 +51,7 @@ class Entry:
         self.failures: list[str] = []
         self.cycles = COSTS.get(self.name, 0)
         self.measured = 0
+        self.skipped = 0
 
 
 def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
@@ -215,9 +216,12 @@ def _describe(addr: int) -> str:
 
 
 class Harness:
-    def __init__(self, mc, verify: bool = False):
+    def __init__(self, mc, verify: bool = False, sample: int = 1):
         self.mc = mc
         self.verify = verify
+        # In verify mode, check the first 400 calls of each routine and then
+        # one call in every `sample`; the rest just run the Python routine
+        self.sample = sample
         self.saved: dict[int, int] = {}
         self.g = G(mc)
 
@@ -252,6 +256,11 @@ class Harness:
 
     def _verify(self, addr: int):
         e, mc, cpu, mem = ROUTINES[addr], self.mc, self.mc.cpu, self.mc.mem
+        if e.calls >= 400 and (e.calls + e.skipped) % self.sample:
+            e.skipped += 1
+            e.calls -= 1                        # _run counts it; keep 'calls' = checked
+            self._run(addr)
+            return
         r0 = cpu.get()
         before = bytes(mem)
         s0 = r0["s"]

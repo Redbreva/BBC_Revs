@@ -3,9 +3,11 @@
 from ..harness import routine
 from .. import symbols as S
 from .keyboard import ScanKeyboard
-from .maths import (Absolute8Bit, Absolute16Bit, Multiply8x16, Multiply8x16Signed, Multiply16x16,
+from .maths import (Absolute8Bit, Absolute16Bit, GetRotationMatrix, Multiply8x16, Multiply8x16Signed, Multiply16x16,
                     MultiplyBy1Point5, Negate16Bit, Negate16Bit_plus2, Scale16Bit)
-from .sound import MakeSound_minus3
+from .sound import FlushSoundBuffer, MakeSound, MakeSound_minus3
+from .track_geometry import MultiplyHeight
+from ..symbols import playerSegmentIndex
 from ..symbols import (T, U, engineTorque, frontWingSetting, rearWingSetting, revCount,
                        revsOnGearChange, soundRevTarget, wingBalance, wingScaleFactor,
                        wingSetting, xPlayerSpeedHi, xPlayerSpeedTop)
@@ -788,3 +790,222 @@ def ScaleCarInSegment(g):
     else:
         g.c = 0
         g.a = g.adc(a, 190)
+
+
+@routine()
+def ApplyTyresAndSkids(g):
+    """Work out the forces from the tyres X (0 = front, 1 = rear), with the
+    skid forces and squeal if they have lost grip."""
+    m = g.m
+    g.a = m[S.heightAboveTrack]
+    g.cmp(g.a, 2)
+    if not g.c:                             # the wheels are on the ground
+        ApplyTyreForces(g)
+        g.a = g.nz(m[S.tyreSqueal + g.x] & 0xC0)
+        if g.a:                             # skidding for two iterations running
+            ApplySkidForces(g)
+            g.a = g.nz(m[S.soundBuffer + 3])
+            if g.a == 0:
+                g.y, g.a = 1, 3
+                MakeSound(g)                # sound #3: tyre squeal
+            return
+        g.a = g.nz(m[S.mainLoopCounterLo] & 2)
+        if g.a:
+            return
+    g.x = 3
+    FlushSoundBuffer(g)                     # stop the squeal
+
+
+@routine()
+def ApplyElevation(g):
+    """Set the car's height and pitch: the nose lifts under power and dips
+    under braking, the car follows the slope of the track across and along
+    its segment, bumps on grass, and falls back to the track after a jump."""
+    m = g.m
+
+    # Part 1: nose lift from engine torque (-5 to +3)
+    g.nz(m[S.heightAboveTrack])
+    if not g.z:
+        m[S.yJumpHeight] = g.dec(g.dec(m[S.yJumpHeight]))
+    else:
+        m[S.yJumpHeight] = 0
+        m[S.yGravityDelta] = 0
+        y = m[S.liftFromTorque]
+        if g.nz(m[S.gearNumber]) == 0:
+            go = "settle"
+        else:
+            g.nz(m[S.throttleBrakeState])
+            if g.n:
+                go = "settle"
+            elif g.z:
+                go = "dip" if g.nz(m[S.playerSpeedHi]) else "settle"
+            else:
+                go = "lift" if g.nz(m[engineTorque]) else "settle"
+        if go == "settle":                  # move back towards level
+            g.nz(y)
+            if g.z:
+                go = None
+            elif not g.n:
+                go = "dip"
+            else:
+                y = g.inc(y)
+                go = "lift"
+        if go == "lift":
+            y = g.inc(y)
+            if not g.n:
+                g.cmp(y, 4)
+                if g.c:
+                    y = g.nz(3)
+        elif go == "dip":
+            y = g.dec(y)
+            if g.n:
+                g.cmp(y, 0xFB)
+                if not g.c:
+                    y = g.nz(0xFB)
+        if go:
+            m[S.liftFromTorque] = y
+
+    # Part 2: the car's heading relative to the track segment
+    x = m[playerSegmentIndex]
+    y = g.y = m[S.segmentVector + x]
+    m[S.V] = m[S.playerPitchAngle]
+    g.nz(m[S.xTrackSegmentI + y] ^ m[S.zTrackSegmentI + y])
+    p1 = g.php()
+    g.a = g.nz(m[S.zTrackSegmentI + y])
+    p2 = g.php()
+    Absolute8Bit(g)
+    g.cmp(g.a, 60)
+    p3 = g.php()
+    if g.c:
+        g.a = g.nz(m[S.xTrackSegmentI + y])
+        Absolute8Bit(g)
+    m[T] = g.a
+    a = g.lsr(g.a)
+    g.c = 0
+    a = g.lsr(g.lsr(g.adc(a, m[T])))
+    g.plp(p3)
+    if not g.c:
+        a = g.nz(a ^ 0x3F)
+    g.plp(p2)
+    if g.n:
+        a = g.nz(a ^ 0x80)
+    g.plp(p1)
+    g.a = a
+    Absolute8Bit(g)
+    g.c = 1
+    a = m[S.playerHeading] = g.sbc(g.a, m[S.playerYawAngleHi])
+    if g.n:
+        a = g.nz(a ^ 0xFF)
+    g.cmp(a, 64)
+    if g.c:
+        a = g.nz(a ^ 0x7F)
+    m[S.playerSideways] = a
+
+    # Part 3: pitch = average of the old pitch and the slope under the car
+    a = g.nz(a ^ 0x3F)
+    m[T] = a
+    a = g.lsr(a)
+    g.c = 0
+    g.a = g.adc(a, m[T])
+    MultiplyHeight(g)
+    for extra in (S.bumpyGrassHeight, S.liftFromTorque, S.yJumpHeight, S.playerPitchAngle):
+        g.c = 0
+        g.a = g.adc(g.a, m[extra])
+    g.c = g.n                               # halve, keeping the sign
+    a = m[S.playerPitchAngle] = g.ror(g.a)
+    g.c = 1
+    m[S.spinPitchAngle] = g.sbc(a, m[S.V])
+
+    # Part 4: gravity
+    m[S.W] = 0
+    g.c = 1
+    a = g.sbc(m[S.yGravityDelta], 4)
+    if g.v:
+        a = g.nz(0xC8)
+    m[S.yGravityDelta] = a
+    g.c = 0
+    a = g.adc(a, m[S.heightAboveTrack])
+    if not g.z and g.v:
+        a = g.nz(127)
+    elif g.z or g.n:                        # back down on the track
+        g.a = g.nz(m[S.yGravityDelta])
+        Absolute8Bit(g)
+        g.cmp(g.a, 5)
+        if g.c:
+            ApplyBounce(g)                  # landed hard
+            a = g.nz(1)
+        else:
+            a = g.nz(0)
+    m[S.heightAboveTrack] = a
+
+    # Part 5: the player's y-coordinate, and speed as the other cars see it
+    for _ in range(2):
+        a = g.asl(a)
+        m[S.W] = g.rol(m[S.W])
+    m[S.V] = a
+    x = g.x = m[S.currentPlayer]
+    g.a = g.nz(m[S.carProgress + x])
+    MultiplyHeight(g)
+    if g.n:
+        m[S.W] = g.dec(m[S.W])
+    y = g.y = m[playerSegmentIndex]
+    g.c = 0
+    a = g.adc(g.a, m[S.ySegmentCoordILo + y])
+    p1 = g.php()
+    g.c = 0
+    a = g.adc(a, 172)
+    p2 = g.php()
+    g.c = 0
+    m[S.yPlayerCoordHi] = g.adc(a, m[S.V])
+    a = g.adc(m[S.ySegmentCoordIHi + y], m[S.W])
+    g.plp(p2)
+    a = g.adc(a, 0)
+    g.plp(p1)
+    m[S.yPlayerCoordTop] = g.adc(a, 0)
+    m[U] = m[S.playerSpeedHi]
+    g.a = 33
+    Multiply8x8(g)
+    m[U] = g.asl(m[U])
+    g.c = 0
+    g.a = m[S.carSpeedHi + x] = g.adc(g.a, m[U])
+
+
+@routine()
+def ApplyDrivingModel(g):
+    """The core driving model, run once per main loop iteration: rotate the
+    car's motion into its own frame, apply spin, surface, engine, tyres,
+    steering and wings, rotate the result back, and move the car."""
+    m = g.m
+    g.a, g.x = m[S.playerYawAngleHi], m[S.playerYawAngleLo]
+    GetRotationMatrix(g)
+    RotateCoordToCar(g)
+    m[S.xPrevVelocityLo] = m[S.xVelocityLo]
+    m[S.xPrevVelocityHi] = m[S.xVelocityHi]
+    m[T] = m[S.zVelocityLo]
+    g.a = g.nz(m[S.zVelocityHi])
+    Absolute16Bit(g)
+    m[S.playerSpeedHi] = g.a                # speed = |zVelocity|
+    m[S.playerSpeedLo] = m[T]
+    m[S.playerMoving] = m[S.playerSpeedHi] or (m[T] & 0xF0)
+    ApplySpinYaw(g)
+    ApplyGrassOrTrack(g)
+    ApplyEngine(g)
+    g.x = 1
+    ApplyTyresAndSkids(g)                   # rear tyres
+    g.c = 0
+    m[S.xVelocityLo] = g.adc(m[S.xPrevVelocityLo], m[S.xSpinVelocityLo])
+    m[S.xVelocityHi] = g.adc(m[S.xPrevVelocityHi], m[S.xSpinVelocityHi])
+    ApplySteeringSpeed(g)
+    g.x = 0
+    ApplyTyresAndSkids(g)                   # front tyres
+    ApplySteeringForce(g)
+    ScaleTyreForces(g)
+    if m[S.heightAboveTrack] >= 2:          # in the air: nothing can turn the car
+        for x in (2, 1, 0):
+            m[S.spinYawDeltaLo + x] = 0
+            m[S.spinYawDeltaHi + x] = 0
+    ApplyWingBalance(g)
+    RotateCarToCoord(g)
+    UpdateVelocity(g)
+    ApplyDeltas(g)
+    ApplyElevation(g)

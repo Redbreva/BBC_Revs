@@ -170,3 +170,152 @@ def CompareSegments(g):
     m[T] = g.a
     g.nz(g.a)
     g.c = 0
+
+
+@routine()
+def UpdateLaps(g):
+    """Driver X has crossed the start line: count the lap, work out the lap
+    time (clock time minus the time at the last crossing, in BCD) and keep
+    it if it is the driver's best. Does nothing for the player unless they
+    have been past the halfway point."""
+    m = g.m
+    x = g.x
+    g.bit(g.a, m[S.updateLapTimes])
+    if g.n:
+        return
+    g.cmp(x, 20)
+    if g.c:
+        return
+    g.a = g.asl(m[S.objectStatus + x])
+    if g.n:
+        return                              # the driver is no longer racing
+    g.cmp(x, m[S.currentPlayer])
+    if g.z:
+        m[S.pastHalfway] = g.dec(m[S.pastHalfway])
+        if not g.z:
+            m[S.pastHalfway] = g.inc(m[S.pastHalfway])
+            return
+        g.a = 0x80
+        m[S.updateDrivingInfo] = 0x80
+    g.a = g.nz(m[S.driverLapNumber + x])
+    if not g.n:
+        m[S.driverLapNumber + x] = g.inc(m[S.driverLapNumber + x])
+    g.bit(g.a, m[S.raceStarted])
+    if g.n:                                 # in a race
+        g.cmp(g.a, m[S.numberOfLaps])
+        if g.c:
+            if not g.z:
+                return                      # already finished
+            g.cmp(x, m[S.currentPlayer])
+            if g.z:
+                g.a = 80                    # the player has finished the race
+                m[S.leaveTrackTimer] = 80
+    else:                                   # practice or qualifying
+        g.cmp(x, m[S.currentPlayer])
+        if g.c and not g.z:
+            return
+
+    g.c = 1                                 # lap time = clock - time at last crossing
+    m[T] = g.sbc_decimal(m[S.clockTenths], m[S.totalRaceTenths + x])
+    a = g.sbc_decimal(m[S.clockSeconds], m[S.totalRaceSeconds + x])
+    if not g.c:
+        a = g.adc_decimal(a, 0x60)
+        g.c = 0
+    m[S.U] = a
+    g.a = m[S.H] = g.sbc_decimal(m[S.clockMinutes], m[S.totalRaceMinutes + x])
+    if g.c:
+        g.c = 1                             # is it quicker than the best lap?
+        g.sbc_decimal(m[T], m[S.bestLapTenths + x])
+        g.sbc_decimal(m[S.U], m[S.bestLapSeconds + x])
+        g.sbc_decimal(m[S.H], m[S.bestLapMinutes + x])
+        if not g.c:
+            m[S.bestLapTenths + x] = m[T] & 0xF0
+            m[S.bestLapSeconds + x] = m[S.U]
+            m[S.bestLapMinutes + x] = m[S.H]
+    m[S.totalRaceTenths + x] = m[S.clockTenths]
+    m[S.totalRaceSeconds + x] = m[S.clockSeconds]
+    g.a = m[S.totalRaceMinutes + x] = g.nz(m[S.clockMinutes])
+
+
+@routine()
+def SetPlayerPositions(g):
+    """Find the player's position in the race order, and the positions
+    behind and ahead."""
+    m = g.m
+    g.a = m[S.currentPlayer]
+    x = 19
+    while True:
+        g.cmp(g.a, m[S.driversInOrder + x])
+        if g.z:
+            break
+        x = g.dec(x)
+        if g.n:
+            break
+    g.x = m[S.currentPosition] = x
+    GetPositionBehind(g)
+    m[S.positionBehind] = g.x
+    g.x = m[S.currentPosition]
+    GetPositionAhead(g)
+    m[S.positionAhead] = g.x
+
+
+@routine()
+def AddRacePoints(g):
+    """Add the points for race position X to driver Y's total (BCD)."""
+    m = g.m
+    x, y = g.x, g.y
+    g.c = 0
+    m[S.totalPointsLo + y] = g.adc_decimal(m[S.totalPointsLo + y], m[S.racePointsLo + x])
+    m[S.totalPointsHi + y] = g.adc_decimal(m[S.totalPointsHi + y], m[S.racePointsHi + x])
+    g.a = m[S.totalPointsTop + y] = g.adc_decimal(m[S.totalPointsTop + y], 0)
+
+
+@routine()
+def SetDriverSpeed(g):
+    """Give driver setSpeedForDriver a new speed: the track's base speed,
+    plus a random amount (bunched around zero), less a penalty for their
+    grid row, scaled by the race class. Then move on to the driver ahead."""
+    m = g.m
+    x = m[S.setSpeedForDriver]
+    a = g.nz(g.sheila(0x68))
+    saved = g.php()                         # N = a random sign
+    a = g.nz(a & 0x7F)
+    y = 16
+    reduced = False
+    while True:                             # squash the random number down
+        g.cmp(a, 4)
+        if not g.c:
+            reduced = True
+            break
+        a = g.sbc(a, 4)
+        y = g.dec(y)
+        if y == 0:
+            break
+    if not reduced:
+        y = 9
+        while True:
+            g.cmp(a, 7)
+            if not g.c:
+                break
+            a = g.sbc(a, 7)
+            y = g.dec(y)
+            if y == 0:
+                break
+    g.plp(saved)
+    g.a = a
+    Absolute8Bit(g)
+    a = g.asl(g.a)
+    g.c = 1
+    a = m[T] = g.sbc(a, m[S.driverGridRow + x])
+    g.y = g.dec(m[S.raceClass])
+    if not g.z:
+        if not g.n:                         # Professional: halve the variation
+            m[T] = g.rol(m[T])
+            a = g.ror(a)
+        else:                               # Novice: double it
+            a = g.asl(a)
+    g.c = 0
+    g.a = m[S.driverSpeed + x] = g.adc(a, m[S.baseSpeed])
+    g.x = x
+    GetPositionAhead(g)
+    m[S.setSpeedForDriver] = g.x

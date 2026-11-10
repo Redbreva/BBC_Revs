@@ -307,3 +307,58 @@ def MoveObjectBack(g):
     m[S.objectSegmentLo + x] = (m[S.objectSegmentLo + x] - 1) & 0xFF
     g.plp(saved)
     g.a, g.y = a, y
+
+
+@routine()
+def GetSegmentSteering(g):
+    """Set the steering the computer drivers should apply in the new front
+    track segment: the section's optimum line normally, and through a turn
+    the previous steering, eased off (and finally reversed) as the turn
+    counter runs down."""
+    m = g.m
+    y = m[S.objTrackSection + 23]
+    x = g.lsr(g.lsr(g.lsr(y)))
+    go = None
+    a = g.nz(m[S.turnCounter])
+    if a:
+        m[S.turnCounter] = g.dec(m[S.turnCounter])
+        m[S.T] = g.lsr(g.lsr(g.lsr(m[S.turnCounter])))
+        g.c = 1
+        a = g.sbc(m[S.turnCounter], m[S.prevDriverSpeed06])
+        if not g.c:
+            g.adc(a, m[S.T])
+            a = g.nz(0)
+            if not g.c:
+                a = g.nz(m[S.previousSteering] ^ 0x80)
+        else:
+            a = g.nz(m[S.previousSteering])
+    else:
+        a = g.lsr(m[S.thisSectionFlags])
+        if g.c:
+            a = g.nz(m[S.prevDriverSpeed7])
+            go = "this" if g.n else "next"
+        else:
+            a = m[S.objSectionSegmt + 23]
+            g.cmp(a, m[S.trackSectionTurn + y])
+            go = "next" if g.c else "line"
+        if go == "next":                    # look at the next track section
+            g.c = 0
+            y = g.adc(y, 8)
+            x = g.inc(x)
+        if go != "line":
+            a = g.nz(m[S.trackSectionFlag + y] & 1)
+            if g.z:
+                go = "line"
+            else:
+                a = m[S.turnCounter] = g.nz(m[S.trackSectionTurn + y])
+                if g.z:
+                    go = "line"
+        if go == "line":
+            a = g.nz(m[S.sectionSteering + x] | 0x40)
+        else:                               # entering a turn
+            m[S.prevDriverSpeed7] = m[S.trackDriverSpeed + y]
+            m[S.prevDriverSpeed06] = m[S.trackDriverSpeed + y] & 0x7F
+            a = m[S.previousSteering] = g.nz(m[S.sectionSteering + x])
+    g.x = x
+    g.y = g.nz(m[frontSegmentIndex])
+    g.a = m[S.segmentSteering + g.y] = a

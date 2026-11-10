@@ -131,6 +131,20 @@ class G:
         self.c = 1 if t > 0xFF else 0
         return t & 0xFF
 
+    def sbc_decimal(self, a: int, value: int) -> int:
+        """a - value - (1 - C) in decimal mode, with the NMOS 6502's flags
+        (which are those of the binary subtraction)."""
+        carry = self.c
+        self.sbc(a, value)                  # sets C, V, N, Z as the NMOS does
+        lo = (a & 15) - (value & 15) - 1 + carry
+        hi = (a >> 4) - (value >> 4)
+        if lo < 0:
+            lo -= 6
+            hi -= 1
+        if hi < 0:
+            hi -= 6
+        return ((hi << 4) | (lo & 15)) & 0xFF
+
     def asl(self, value: int) -> int:
         self.c = value >> 7
         return self.nz((value << 1) & 0xFF)

@@ -1,6 +1,7 @@
 """Categories: Maths (Arithmetic) and Maths (Geometry)."""
 
 from ..harness import routine
+from .. import symbols as S
 from ..symbols import (G, H, MM, NN, PP, QQ, RR, SS, T, U, V, W, xPlayerSpeedHi,
                        xPlayerSpeedTop)
 
@@ -225,3 +226,106 @@ def Divide16x16(g):
         g.cmp(a, v)
     m[T] = g.rol(m[T])
     g.a = a
+
+
+@routine()
+def GetRotationMatrix(g):
+    """Set sinYawAngle and cosYawAngle for the yaw angle (A X), as
+    sign-magnitude numbers with the sign in bit 0 of the low byte. Small
+    angles use sin(x) = x - x^3 / 6, large ones cos(x) = 1 - x^2 / 2."""
+    m = g.m
+    m[S.J] = g.a
+    m[T] = g.x
+    GetAngleInRadians(g)                    # (U A) = the angle within a quarter circle
+    m[G] = g.a
+    a = m[H] = m[U]
+    x = 0                                   # 0 = sin first, then 1 = cos ...
+    m[S.secondAxis] = 1
+    g.bit(a, m[S.J])
+    if g.v:                                 # ... or the other way round
+        x = 1
+        m[S.secondAxis] = 0
+    while True:
+        g.x = x
+        g.cmp(a, 122)
+        if not g.c:
+            # (H G) < PI/4: sin = x - x^3 / 6
+            g.a = 171
+            Multiply8x8(g)
+            Multiply8x8(g)
+            m[V] = g.a
+            Multiply8x16(g)
+            g.c = 1
+            m[T] = g.sbc(m[G], m[T])
+            a = g.sbc(m[H], m[U])
+            m[T] = g.asl(m[T])
+            a = g.rol(a)
+            m[S.sinYawAngleHi + x] = a
+            a = g.nz(m[T] & 0xFE)
+            m[S.sinYawAngleLo + x] = a
+        else:
+            # otherwise use the complementary angle: 1 - x^2 / 2
+            g.c = 1
+            m[T] = g.sbc(0, m[G])
+            a = g.sbc(201, m[H])
+            m[U] = m[V] = a
+            Multiply8x16(g)
+            m[T] = g.asl(m[T])
+            m[U] = g.rol(m[U])
+            g.c = 1
+            a = g.sbc(0, m[T]) & 0xFE
+            m[S.sinYawAngleLo + x] = a
+            a = g.sbc(0, m[U])
+            if g.c:                         # the result is 1: use the largest value
+                m[S.sinYawAngleLo + x] = 0xFE
+                a = g.nz(0xFF)
+            m[S.sinYawAngleHi + x] = a
+        g.cmp(x, m[S.secondAxis])
+        if g.z:
+            break
+        x = m[S.secondAxis]                 # now the other one, from PI/2 - angle
+        g.c = 1
+        m[G] = g.sbc(0, m[G])
+        a = m[H] = m[U] = g.sbc(201, m[H])
+    # The signs, from which quadrant the angle is in
+    a = g.nz(m[S.J])
+    if g.n:
+        a = m[S.sinYawAngleLo] = g.nz(1 | m[S.sinYawAngleLo])
+    a = g.asl(m[S.J])
+    a = g.nz(a ^ m[S.J])
+    if g.n:
+        a = m[S.sinYawAngleLo + 1] = g.nz(1 | m[S.sinYawAngleLo + 1])
+    g.a = a
+
+
+@routine()
+def GetObjectDistance(g):
+    """Approximate the distance to an object from its larger axis delta
+    (J I) and smaller one (H G), by "alpha max plus beta min": max + min / 8
+    for a yaw angle M under 18.2 degrees, otherwise max * 7/8 + min / 2.
+    The result is in (L K), with the high byte also in A."""
+    m = g.m
+    g.cmp(m[S.M], 103)
+    if not g.c:
+        a = m[G]
+        for _ in range(3):
+            m[H] = g.lsr(m[H])
+            a = g.ror(a)
+        g.c = 0
+        m[S.K] = g.adc(a, m[S.I])
+        g.a = m[S.L] = g.adc(m[H], m[S.J])
+        return
+    m[H] = g.lsr(m[H])
+    m[G] = g.ror(m[G])
+    m[T] = m[S.J]
+    a = m[S.I]
+    for _ in range(3):
+        m[T] = g.lsr(m[T])
+        a = g.ror(a)
+    m[U] = a
+    g.c = 0
+    m[S.K] = g.adc(m[G], m[S.I])
+    m[S.L] = g.adc(m[H], m[S.J])
+    g.c = 1
+    m[S.K] = g.sbc(m[S.K], m[U])
+    g.a = m[S.L] = g.sbc(m[S.L], m[T])

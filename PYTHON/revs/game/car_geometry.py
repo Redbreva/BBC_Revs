@@ -1,6 +1,7 @@
 """Categories: Car geometry and 3D objects."""
 
 from ..harness import routine
+from .. import symbols as S
 from ..symbols import SS, T, objectNumber, objectStatus
 
 
@@ -38,3 +39,41 @@ def HalveCoordinate(g):
         m[SS + x] = g.ror(m[SS + x])
         m[T + x] = g.ror(m[T + x])
     g.x = g.nz(0xFF)
+
+
+@routine()
+def SetObjectDetails(g):
+    """Store object objectNumber's pitch angle (A) and its size (scaleUp
+    shifted by scaleDown - 10 places), and make it visible; or hide it if C
+    is set or the pitch angle is zero."""
+    m = g.m
+    y = g.y = m[objectNumber]
+    if g.c:
+        return HideObject(g)
+    g.c = 1
+    a = g.sbc(g.a, 1)
+    if g.n:
+        g.a = a
+        return HideObject(g)
+    m[S.objectPitchAngle + y] = a
+    g.c = 1
+    x = g.sbc(m[S.scaleDown], 9)
+    a = m[S.scaleUp]
+    x = g.dec(x)
+    if not g.z:
+        if not g.n:
+            while True:                     # scale up
+                a = g.asl(a)
+                x = g.dec(x)
+                if x == 0:
+                    break
+        else:
+            while True:                     # scale down
+                a = g.lsr(a)
+                x = g.inc(x)
+                if x == 0:
+                    break
+    g.x = x
+    m[S.objectSize + y] = a
+    g.a = g.nz((m[objectStatus + y] & 0x70) | m[S.objectType])
+    SetObjectStatus(g)

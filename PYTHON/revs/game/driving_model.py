@@ -4,7 +4,7 @@ from ..harness import routine
 from .. import symbols as S
 from .keyboard import ScanKeyboard
 from .maths import (Absolute8Bit, Absolute16Bit, Multiply8x16, Multiply8x16Signed, Multiply16x16,
-                    MultiplyBy1Point5, Negate16Bit_plus2, Scale16Bit)
+                    MultiplyBy1Point5, Negate16Bit, Negate16Bit_plus2, Scale16Bit)
 from .sound import MakeSound_minus3
 from ..symbols import (T, U, engineTorque, frontWingSetting, rearWingSetting, revCount,
                        revsOnGearChange, soundRevTarget, wingBalance, wingScaleFactor,
@@ -679,3 +679,112 @@ def ApplyGrassOrTrack(g):
         Multiply8x8(g)
         m[S.wingForce95 + x] = g.a
     g.x = g.nz(0xFF)
+
+
+@routine()
+def ApplySkidForces(g):
+    """The tyres X (0 = front, 1 = rear) are skidding: the sideways force is
+    capped at the grip available (wingForce95), opposing the sideways
+    velocity, and the driving or braking force is capped the same way."""
+    m = g.m
+    x = g.x
+    m[S.zTyreForceNoseHi + x] = 0
+    m[S.zTyreForceNoseLo + x] = 0
+    g.y = 8
+    Scale16Bit(g)                           # (NN MM) = |xVelocity| * 2^5
+    m[S.H] = m[S.xVelocityHi] ^ 0x80        # the force opposes the slide
+    m[T] = 0
+    g.a = g.nz(m[S.wingForce95 + x])
+    m[S.G] = x
+    ApplyLimitAndSign(g)                    # xTyreForce = max(grip, slide) * sign
+    GetTyreForces(g)
+    if g.c:
+        return
+    g.cmp(g.a, m[S.wingForce95 + x])
+    if g.c:                                 # more force than grip: cap it
+        m[T] = 0
+        g.a = m[S.wingForce95 + x]
+        ApplyLimitThrottle(g)
+        g.y = g.dec(m[S.throttleBrakeState])
+        if g.z:
+            g.cmp(x, 0)
+            if not g.z:                     # wheelspin: no sideways grip at the rear
+                g.a = g.nz(0)
+                m[S.xTyreForceNoseHi + x] = 0
+                m[S.xTyreForceNoseLo + x] = 0
+    else:
+        ApplyLimitThrottle(g)
+
+
+@routine()
+def ApplyTyreForces(g):
+    """The tyres X (0 = front, 1 = rear) are gripping: the sideways force is
+    -xVelocity << 5, plus the driving or braking force. If the combined force
+    reaches the grip available (wingForce), the tyres start to skid, which is
+    recorded by rotating a 1 into tyreSqueal."""
+    m = g.m
+    x = g.x
+    m[T] = m[S.xVelocityLo]
+    g.nz(m[T] | m[S.xVelocityHi])
+    saved = g.php()                         # Z = no sideways velocity
+    g.a = m[S.xVelocityHi]
+    Negate16Bit(g)
+    for _ in range(5):
+        m[T] = g.asl(m[T])
+        g.a = g.rol(g.a)
+    g.y = 0
+    m[S.xTyreForceNoseHi + x] = g.a
+    g.plp(saved)
+    overflowed = False
+    if not g.z:
+        g.a = g.nz(g.a ^ m[S.xVelocityHi])
+        g.c = 1
+        overflowed = not g.n                # the shift overflowed: we are skidding
+    if not overflowed:
+        m[S.xTyreForceNoseLo + x] = m[T]
+        GetTyreForces(g)
+        if g.c:                             # front tyres under power: no z force
+            m[S.zTyreForceNoseLo] = 0
+            m[S.zTyreForceNoseHi] = 0
+            g.a = g.nz(m[S.xTyreForceNoseHi])
+            Absolute8Bit(g)
+        else:
+            ApplyLimitThrottle(g)
+            g.a = g.nz(m[S.zTyreForceNoseHi + x])
+            Absolute8Bit(g)
+            m[T] = g.a
+            g.a = g.nz(m[S.xTyreForceNoseHi + x])
+            Absolute8Bit(g)
+            g.cmp(g.a, m[T])                # total = max + min / 2
+            if g.c:
+                m[T] = g.lsr(m[T])
+            else:
+                g.a = g.lsr(g.a)
+            g.c = 0
+            g.a = g.adc(g.a, m[T])
+        g.cmp(g.a, m[S.wingForce + x])
+        if g.z:
+            g.c = 0
+    m[S.tyreSqueal + x] = g.ror(m[S.tyreSqueal + x])
+
+
+@routine()
+def ScaleCarInSegment(g):
+    """Scale a car's heading within its segment (A = 0 to 63):
+    A < 26 gives 3 * A (doubled), 26 to 45 gives 4 * A + 52, otherwise A + 190."""
+    a = g.a
+    g.cmp(a, 26)
+    if not g.c:
+        g.m[T] = a
+        a = g.asl(a)
+        g.c = 0
+        g.a = g.asl(g.adc(a, g.m[T]))
+        return
+    g.cmp(a, 46)
+    if not g.c:
+        a = g.asl(g.asl(a))
+        g.c = 0
+        g.a = g.adc(a, 52)
+    else:
+        g.c = 0
+        g.a = g.adc(a, 190)

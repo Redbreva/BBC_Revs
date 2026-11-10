@@ -52,6 +52,7 @@ class Entry:
         self.cycles = COSTS.get(self.name, 0)
         self.measured = 0
         self.skipped = 0
+        self.inner = 0                  # calls made by other converted routines
 
 
 def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
@@ -61,7 +62,14 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
     def deco(fn):
         e = Entry(fn, name or fn.__name__, offset, ignore)
         ROUTINES[e.addr] = e
-        return fn
+
+        def counted(g):
+            # Calls from other converted routines come straight here; they are
+            # proved as part of the calling routine's comparison
+            e.inner += 1
+            fn(g)
+        counted.__name__, counted.__doc__ = fn.__name__, fn.__doc__
+        return counted
     return deco
 
 
@@ -145,6 +153,13 @@ class G:
         self.n = value >> 7
         self.v = (value >> 6) & 1
         self.z = 0 if a & value else 1
+
+    def php(self) -> tuple:
+        """The flags, as PHP would save them."""
+        return (self.c, self.z, self.n, self.v)
+
+    def plp(self, saved: tuple):
+        self.c, self.z, self.n, self.v = saved
 
     def inc(self, value: int) -> int:
         return self.nz((value + 1) & 0xFF)
@@ -371,7 +386,8 @@ class Harness:
     def report(self) -> str:
         lines = []
         for e in sorted(ROUTINES.values(), key=lambda e: e.name):
-            status = "FAIL" if e.failures else ("ok  " if e.calls else "----")
-            lines.append(f"{status} {e.name:<24} {e.calls:>7} calls  ~{e.cycles} cycles")
+            status = "FAIL" if e.failures else ("ok  " if e.calls else ("via " if e.inner else "----"))
+            lines.append(f"{status} {e.name:<24} {e.calls:>7} checked {e.inner:>7} via callers"
+                         f"  ~{e.cycles} cycles")
             lines.extend("       " + f for f in e.failures)
         return "\n".join(lines)

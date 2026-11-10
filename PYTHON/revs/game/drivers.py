@@ -1,6 +1,7 @@
 """Category: Drivers."""
 
 from ..harness import routine
+from .. import symbols as S
 from ..symbols import (T, bestLapMinutes, bestLapSeconds, bestLapTenths, clockMinutes,
                        clockSeconds, clockTenths, driverLapNumber, driverNames1, driversInOrder, numberOfLaps,
                        objectStatus, totalRaceMinutes)
@@ -78,3 +79,41 @@ def GetDriverAddress(g):
     g.m[T] = a
     a = g.adc(a << 1, a)
     g.a = g.adc(a, driverNames1 & 0xFF)
+
+
+@routine()
+def ResetBestLapTimes(g):
+    """Reset the best lap times to 10:00.0 for all 20 drivers."""
+    for x in range(19, -1, -1):
+        g.x = x
+        ResetBestLapTime(g)
+    g.x = g.nz(0xFF)
+
+
+@routine()
+def AddTimeToTimer(g):
+    """Add one main-loop iteration's worth of time to timer X (0 = clock,
+    1 = lap). The timers are in BCD: minutes, seconds, tenths (where the
+    tenths byte holds hundredths). Returns C set if the seconds changed."""
+    m = g.m
+    x = g.x
+    # Normally 9/100 of a second per iteration, but 18/100 every so often to
+    # match the speed of the track (timerAdjust counts up to trackTimerAdjust)
+    g.y = m[S.timerAdjust]
+    g.cmp(g.y, m[S.trackTimerAdjust])
+    step = 0x18 if g.z else 0x09
+    g.c = 0
+    m[S.clockTenths + x] = g.adc_decimal(step, m[S.clockTenths + x])
+    saved = g.php()                         # C = the seconds are about to change
+    a = g.adc_decimal(m[S.clockSeconds + x], 0)
+    g.cmp(a, 0x60)
+    if g.c:
+        a = 0
+    m[S.clockSeconds + x] = a
+    g.a = m[S.clockMinutes + x] = g.adc_decimal(m[S.clockMinutes + x], 0)
+    if g.n:                                 # the timer has passed 79 minutes
+        ZeroTimer(g)
+        g.y = m[S.currentPlayer]
+        g.a = 0x80
+        m[S.totalRaceMinutes + g.y] = 0x80
+    g.plp(saved)

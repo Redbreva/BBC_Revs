@@ -1,6 +1,7 @@
 """Category: Track geometry."""
 
 from ..harness import routine
+from .. import symbols as S
 from ..symbols import (directionFacing, frontSegmentIndex, playerSegmentIndex,
                        sectionListPointer, sectionListStart, sectionListValid,
                        thisVectorNumber, trackVectorCount, xSegmentCoordIHi, xSegmentCoordILo,
@@ -93,3 +94,58 @@ def UpdateVectorNumber(g):
             y = m[trackVectorCount]
         y = g.dec(y)
     g.y = m[thisVectorNumber] = y
+
+
+@routine()
+def GetSectionCoords(g):
+    """Copy the inner and outer verge coordinates of track section Y / 8
+    into track segment X / 3, and set thisVectorNumber to the section's
+    first segment vector."""
+    m = g.m
+    x, y = g.x, g.y
+    GetSectionCoord(g)
+    m[S.xSegmentCoordOLo + x] = m[S.xTrackSectionOLo + y]
+    m[S.zSegmentCoordOLo + x] = m[S.zTrackSectionOLo + y]
+    m[S.xSegmentCoordOHi + x] = m[S.xTrackSectionOHi + y]
+    m[S.zSegmentCoordOHi + x] = m[S.zTrackSectionOHi + y]
+    m[thisVectorNumber] = m[S.trackSectionFrom + y]
+    CopySectionData(g)                      # (the 6502 code falls through)
+
+
+@routine()
+def AddVectors(g):
+    """Set segment coordinate X = segment coordinate Y + the vector
+    [(SS T), (TT U), (UU V)]."""
+    m = g.m
+    x, y = g.x, g.y
+    for lo, hi, add_lo, add_hi in ((xSegmentCoordILo, xSegmentCoordIHi, S.T, S.SS),
+                                   (ySegmentCoordILo, ySegmentCoordIHi, S.U, S.TT),
+                                   (zSegmentCoordILo, zSegmentCoordIHi, S.V, S.UU)):
+        g.c = 0
+        m[lo + x] = g.adc(m[lo + y], m[add_lo])
+        g.a = m[hi + x] = g.adc(m[hi + y], m[add_hi])
+
+
+@routine()
+def AddScaledVector(g):
+    """For one axis (the one in W, which is then decremented), set the road
+    sign coordinate to the player's coordinate minus A * 2 ^ (8 - Y), where A
+    is that axis of the sign's vector."""
+    m = g.m
+    a = g.a
+    m[S.T] = 0
+    m[S.V] = 0xFF if a & 0x80 else 0        # sign-extend A
+    y = g.y
+    while True:                             # (V A T) = (V A T) >> Y
+        m[S.V] = g.lsr(m[S.V])
+        a = g.ror(a)
+        m[S.T] = g.ror(m[S.T])
+        y = g.dec(y)
+        if y == 0:
+            break
+    m[S.U] = a
+    y = g.y = m[S.W]
+    m[S.W] = g.dec(m[S.W])
+    g.c = 1
+    m[S.xRoadSignCoordLo + y] = g.sbc(m[S.xPlayerCoordHi + y], m[S.T])
+    g.a = m[S.xRoadSignCoordHi + y] = g.sbc(m[S.xPlayerCoordTop + y], m[S.U])

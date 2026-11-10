@@ -188,3 +188,18 @@ def ConvertNumberToBCD(g):
     if g.c:
         a = g.adc(a, 5)                     # C is set, so this adds 6
     g.a = g.adc_decimal(a, 1)
+
+
+@routine()
+def Multiply8x16Signed(g):
+    """Calculate (A T) = (A T) * Y / 256, negated if the N flag is set on
+    entry. (A T) is signed and Y is unsigned."""
+    m = g.m
+    saved = g.php()
+    Absolute16Bit(g)                        # (A T) = |A T| if N was set
+    m[V] = g.a
+    m[U] = g.y
+    Multiply8x16(g)                         # (U T) = U * (V T) / 256
+    g.a = m[U]
+    g.plp(saved)
+    Absolute16Bit(g)                        # put the sign back

@@ -143,6 +143,13 @@ type_in("20\r")                 # front wing
 press(SPACE); run(200)          # out onto the track
 drive()
 state("practice")
+# A wild stint: flat out, then full lock until the car is over the verge
+mc.keys_down.add(T); run(60); mc.keys_down.discard(T)
+mc.keys_down.add(S); run(250)
+mc.keys_down.add(L); run(200); mc.keys_down.discard(L)
+mc.keys_down.add(SEMI); run(250); mc.keys_down.discard(SEMI)
+mc.keys_down.discard(S); run(100)
+state("after wild stint")
 
 # Session 2: a Novice competition - qualifying, the grid, then the race
 boot()
@@ -180,11 +187,11 @@ if HYBRID:
     sys.exit(0)
 total = len(ROUTINES)
 failed = sum(1 for e in ROUTINES.values() if e.failures)
-unused = sum(1 for e in ROUTINES.values() if not e.calls)
+unused = sum(1 for e in ROUTINES.values() if not e.calls and not e.inner)
 print(f"\n{total} converted entry points: {total - failed - unused} verified, "
       f"{failed} failing, {unused} not reached by this session")
 if not failed:
-    costs = {e.name: e.cycles for e in ROUTINES.values() if e.calls}
+    costs = {e.name: e.cycles for e in ROUTINES.values() if e.calls or e.cycles}
     (ROOT / "revs" / "cycle_costs.json").write_text(json.dumps(costs, indent=1, sort_keys=True))
 
 # Progress list: every subroutine in the original source, and whether its
@@ -200,7 +207,7 @@ for m in re.finditer(r"\\       Name: (\w+)(?: \(Part \d+ of \d+\))?\n\\       T
 state: dict[str, str] = {}
 for e in ROUTINES.values():
     base = re.split(r"[+-]\d+$", e.name)[0]
-    s = "failing" if e.failures else ("verified" if e.calls else "converted, not yet exercised")
+    s = "failing" if e.failures else ("verified" if e.calls or e.inner else "converted, not yet exercised")
     if state.get(base) != "failing":
         state[base] = s if state.get(base) in (None, "verified") else state[base]
 done = sum(1 for n in subs if state.get(n) == "verified")

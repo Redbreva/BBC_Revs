@@ -1,6 +1,10 @@
 """Category: Driving model."""
 
 from ..harness import routine
+from .. import symbols as S
+from .keyboard import ScanKeyboard
+from .maths import Absolute16Bit, Multiply16x16, Negate16Bit_plus2
+from .sound import MakeSound_minus3
 from ..symbols import (T, U, engineTorque, frontWingSetting, rearWingSetting, revCount,
                        revsOnGearChange, soundRevTarget, wingBalance, wingScaleFactor,
                        wingSetting, xPlayerSpeedHi, xPlayerSpeedTop)
@@ -71,3 +75,224 @@ def AddCoords(g):
     g.c = 0
     m[xPlayerSpeedHi + g.y] = g.adc(m[xPlayerSpeedHi + g.y], m[T])
     g.a = m[xPlayerSpeedTop + g.y] = g.adc(m[xPlayerSpeedTop + g.y], m[U])
+
+
+@routine()
+def SubtractCoords(g):
+    """Subtract (U T) from the 16-bit variable at offset Y if the N flag is
+    clear on entry, or add it if N is set."""
+    if not g.n:
+        Negate16Bit_plus2(g)                # (A T) = -(U T)
+        g.m[U] = g.a
+    AddCoords(g)
+
+
+@routine()
+def MultiplyCoords(g):
+    """Multiply the signed 16-bit variable at offset N by the sign-magnitude
+    variable at offset X, and store the result in the variable at offset K.
+    Bit 7 of A negates the result; bit 6 adds it to variable K instead of
+    overwriting it."""
+    g.y = g.m[S.N]
+    g.m[S.H] = g.a
+    _mcoo1(g)
+
+
+@routine("MultiplyCoords", offset=7)
+def MultiplyCoords_plus7(g):
+    """As MultiplyCoords, with the first variable's offset in Y, the
+    operation in H and the result variable's offset in A."""
+    g.m[S.K] = g.a
+    _mcoo1(g)
+
+
+def _mcoo1(g):
+    m = g.m
+    m[S.PP] = m[xPlayerSpeedHi + g.y]
+    m[S.QQ] = m[xPlayerSpeedTop + g.y]
+    m[S.RR] = m[S.sinYawAngleLo + g.x]
+    m[S.SS] = m[S.sinYawAngleHi + g.x]
+    Multiply16x16(g)                        # (A T) = (QQ PP) * (SS RR) / 256^2
+    m[U] = g.a
+    g.y = m[S.K]
+    g.bit(g.a, m[S.H])
+    if g.v:
+        AddCoords(g)                        # add (U T) to variable K
+    else:
+        m[xPlayerSpeedHi + g.y] = m[T]
+        g.a = m[xPlayerSpeedTop + g.y] = g.nz(m[U])
+
+
+@routine()
+def AddSteeringForce(g):
+    """Add the steering force to the speed variable at offset X (8 or 10)."""
+    m = g.m
+    g.c = 0
+    m[xPlayerSpeedHi + g.x] = g.adc(m[xPlayerSpeedHi + g.x], m[S.xSteeringForceLo])
+    g.a = m[xPlayerSpeedTop + g.x] = g.adc(m[xPlayerSpeedTop + g.x], m[S.xSteeringForceHi])
+
+
+@routine()
+def ApplyLimitThrottle(g):
+    """Set variable G to (A T) * abs(H) if the throttle is being applied,
+    otherwise to max((A T), (NN MM)) * abs(H)."""
+    g.y = g.dec(g.m[S.throttleBrakeState])
+    if g.z:
+        lims1(g)
+    else:
+        ApplyLimitAndSign(g)
+
+
+@routine()
+def ApplyLimitAndSign(g):
+    """Set the tyre force variable at offset G to max((A T), (NN MM)), with
+    the sign in bit 7 of H applied."""
+    m = g.m
+    g.cmp(g.a, m[S.NN])
+    if g.c:
+        m[T] = m[S.MM]
+        g.a = m[S.NN]
+    lims1(g)
+
+
+@routine()
+def lims1(g):
+    """Set the tyre force variable at offset G to (A T), with the sign in
+    bit 7 of H applied."""
+    m = g.m
+    g.bit(g.a, m[S.H])
+    Absolute16Bit(g)
+    g.y = m[S.G]
+    m[S.xTyreForceNoseHi + g.y] = g.a
+    g.a = m[S.xTyreForceNoseLo + g.y] = g.nz(m[T])
+
+
+@routine("CalcRevsNoTorque", offset=-2)
+def CalcRevsNoTorque_minus2(g):
+    """Set clutchEngaged to A, then work out the rev counter."""
+    g.m[S.clutchEngaged] = g.a
+    CalcRevsNoTorque(g)
+
+
+@routine()
+def CalcRevsNoTorque(g):
+    """Work out the rev counter from the throttle when the engine is not
+    driving the wheels, and zero the engine torque."""
+    m = g.m
+    a = m[revCount]
+    g.x = g.dec(m[S.throttleBrakeState])
+    if g.x == 0:                            # the throttle is being applied
+        a = g.adc(a, 7)                     # (the carry here is whatever came in)
+        g.cmp(a, m[S.throttleBrake])
+        if not g.c:
+            g.cmp(a, 140)
+            if not g.c:
+                g.a = a
+                SetRevsNoTorque(g)          # revs rise towards the throttle
+                return
+    g.cmp(a, 42)
+    if g.c:
+        g.a = g.sbc(a, 12)                  # revs fall away
+    else:
+        g.a = g.nz(40)                      # idling
+    ThrobRevsNoTorque(g)
+
+
+@routine()
+def ProcessEngineStart(g):
+    """Process the T key for starting the engine."""
+    m = g.m
+    g.x = 0xDC                              # "T"
+    ScanKeyboard(g)
+    if g.z:
+        # T is pressed: the engine catches with a chance of 1 in
+        # (oddsOfEngineStart + 1) each time round
+        g.a = g.nz(g.sheila(0x68) & m[S.oddsOfEngineStart])
+        if g.a:
+            ThrobRevsNoTorque(g)
+            return
+    else:
+        g.y = g.dec(m[S.gearNumber])
+        if g.z or g.nz(m[S.playerSpeedHi]) == 0:
+            g.a = g.nz(0)                   # in neutral, or stopped: no revs
+            SetRevsNoTorque(g)
+            return
+        g.a = m[S.playerSpeedHi]            # rolling in gear: a bump start
+    m[S.oddsOfEngineStart] = 7
+    m[S.engineStatus] = 0xFF                # the engine is running
+    g.x = g.nz(0xFF)
+    ThrobRevsNoTorque(g)
+
+
+@routine()
+def ApplyVergeJump(g):
+    """Bounce the car off the verge, by an amount that depends on speed."""
+    g.a = g.m[S.playerSpeedHi]
+    ApplyBounce(g)
+
+
+@routine()
+def ApplyBounce(g):
+    """Set yGravityDelta = A / 2 and yJumpHeight = A / 4, lift the car off
+    the track, kick the spin, and make the crash/contact sound."""
+    m = g.m
+    a = m[S.yGravityDelta] = g.lsr(g.a)
+    m[S.yJumpHeight] = g.lsr(a)
+    m[S.heightAboveTrack] = g.inc(m[S.heightAboveTrack])
+    g.c = 1
+    m[S.spinYawAngleHi] = g.ror(m[S.spinYawAngleHi])
+    g.a = 4
+    MakeSound_minus3(g)
+
+
+@routine()
+def SquealTyres(g):
+    """Set spinYawAngleTop to A and make the tyres squeal."""
+    m = g.m
+    m[S.spinYawAngleTop] = g.a
+    m[S.tyreSqueal] = m[S.tyreSqueal + 1] = 0x80
+    g.a = 4
+    MakeSound_minus3(g)
+
+
+@routine()
+def UpdateVelocity(g):
+    """xPlayerSpeed += xAcceleration << 5, zPlayerSpeed += zAcceleration << 3
+    and spinYawAngle += spinYawDelta << 3 (24-bit sums)."""
+    m = g.m
+    for x in (2, 1, 0):
+        m[S.V] = 0xFF if m[S.xAccelerationHi + x] & 0x80 else 0     # sign-extend
+        m[T] = m[S.xAccelerationLo + x]
+        a = m[S.xAccelerationHi + x]
+        for _ in range(5 if x == 2 else 3):
+            m[T] = g.asl(m[T])
+            a = g.rol(a)
+            m[S.V] = g.rol(m[S.V])
+        m[U] = a
+        g.c = 0
+        m[S.xPlayerSpeedLo + x] = g.adc(m[S.xPlayerSpeedLo + x], m[T])
+        m[xPlayerSpeedHi + x] = g.adc(m[xPlayerSpeedHi + x], m[U])
+        g.a = m[xPlayerSpeedTop + x] = g.adc(m[xPlayerSpeedTop + x], m[S.V])
+    g.y = 0
+    g.x = g.nz(0xFF)
+
+
+@routine()
+def ApplyDeltas(g):
+    """xPlayerCoord += xPlayerSpeed * 2, zPlayerCoord += zPlayerSpeed * 2 and
+    playerYawAngle += spinYawAngle."""
+    m = g.m
+    for x, y in ((1, 2), (0, 0)):           # z-axis, then x-axis
+        m[S.V] = 0xFF if m[xPlayerSpeedTop + x] & 0x80 else 0
+        m[T] = g.asl(m[xPlayerSpeedHi + x])
+        a = g.rol(m[xPlayerSpeedTop + x])
+        m[S.V] = g.rol(m[S.V])
+        m[U] = a
+        # (no CLC in the original: the carry out of the shift is added in)
+        m[S.xPlayerCoordLo + y] = g.adc(m[S.xPlayerCoordLo + y], m[T])
+        m[S.xPlayerCoordHi + y] = g.adc(m[S.xPlayerCoordHi + y], m[U])
+        m[S.xPlayerCoordTop + y] = g.adc(m[S.xPlayerCoordTop + y], m[S.V])
+    g.x, g.y = 0xFF, 0xFE
+    g.c = 0
+    m[S.playerYawAngleLo] = g.adc(m[S.playerYawAngleLo], m[S.spinYawAngleHi])
+    g.a = m[S.playerYawAngleHi] = g.adc(m[S.playerYawAngleHi], m[S.spinYawAngleTop])

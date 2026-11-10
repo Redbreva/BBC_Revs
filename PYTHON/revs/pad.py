@@ -29,12 +29,14 @@ from . import symbols
 
 SHIFT, F1, F2, SPACE, KEY_T = 1, 114, 115, 99, 36
 GEAR_FRAMES = 12                    # how long a gear-change press is held (50 Hz frames)
+RETRY_FRAMES = 25                   # how soon to look again for a controller (half a second)
 
 
 class Pad:
     def __init__(self):
         sdl_controller.init()
         self.ctrl = None
+        self.retry = 0
         self.name = ""
         self.gear = 0               # +1 or -1 while a gear change is being pressed
         self.gear_frames = 0
@@ -44,24 +46,55 @@ class Pad:
         self.find()
 
     def find(self):
-        """Use the first connected controller, if any."""
+        """Use the first connected controller, if any. A controller that has
+        only just been plugged in or paired can be announced before it is
+        ready to open (and can drop out again while opening), so a failure
+        here is not an error: we simply look again shortly."""
+        if self._attached():
+            return
         self.ctrl = None
-        for i in range(pygame.joystick.get_count()):
-            if sdl_controller.is_controller(i):
-                self.ctrl = sdl_controller.Controller(i)
-                self.name = self.ctrl.name or "controller"
-                break
+        self.retry = 0
+        try:
+            for i in range(pygame.joystick.get_count()):
+                if sdl_controller.is_controller(i):
+                    self.ctrl = sdl_controller.Controller(i)
+                    self.name = self.ctrl.name or "controller"
+                    break
+        except pygame.error:
+            self.ctrl = None
+            self.retry = RETRY_FRAMES
+
+    def _attached(self) -> bool:
+        try:
+            return self.ctrl is not None and self.ctrl.attached()
+        except pygame.error:
+            return False
 
     def handle_event(self, e):
         if e.type in (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED,
                       pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
-            self.find()
+            self.retry = 1                  # look on the next frame, not mid-event
 
     def read(self) -> dict:
         """The controller's state in plain terms (overridden in tests)."""
-        c = self.ctrl
-        if c is None or not c.attached():
+        if self.retry:
+            self.retry -= 1
+            if self.retry == 0:
+                self.find()
+        if not self._attached():
+            if self.ctrl is not None:       # it has gone: forget it and keep looking
+                self.ctrl = None
+                self.retry = RETRY_FRAMES
             return {}
+        try:
+            return self._read_controller()
+        except pygame.error:                # dropped out mid-read
+            self.ctrl = None
+            self.retry = RETRY_FRAMES
+            return {}
+
+    def _read_controller(self) -> dict:
+        c = self.ctrl
         B = pygame
         return dict(
             steer=c.get_axis(B.CONTROLLER_AXIS_LEFTX) / 32767,

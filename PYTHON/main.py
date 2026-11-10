@@ -51,6 +51,12 @@ INKEY = {
     # Modern alternatives
     K.K_UP: 82, K.K_DOWN: 66, K.K_LEFT: 87, K.K_RIGHT: 88,
 }
+# The BBC had no numeric keypad: make it act as the top-row digits and RETURN
+for _pad, _top in ((K.K_KP0, K.K_0), (K.K_KP1, K.K_1), (K.K_KP2, K.K_2), (K.K_KP3, K.K_3),
+                   (K.K_KP4, K.K_4), (K.K_KP5, K.K_5), (K.K_KP6, K.K_6), (K.K_KP7, K.K_7),
+                   (K.K_KP8, K.K_8), (K.K_KP9, K.K_9), (K.K_KP_ENTER, K.K_RETURN),
+                   (K.K_KP_PERIOD, K.K_PERIOD)):
+    INKEY[_pad] = INKEY[_top]
 # The BBC's own right-arrow key (used with SHIFT by the game) is on Page Down
 INKEY[K.K_PAGEDOWN] = 122
 

@@ -16,6 +16,9 @@ A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's p
   the game is playable and authentic throughout.
 - **`PYTHON_V1/` and [`RUST/`](RUST/) — the first attempt** (vector cockpit, approximate physics).
 
+**Continuing the conversion:** read [`AGENTS.md`](AGENTS.md) first. It sets out the method, the batch
+loop, the mistakes already made and the order of the remaining work.
+
 ### What the rebuild needs
 `PYTHON/` reads the original game from `REFERENCE/revs-source-code-bbc-micro/`, a clone of
 Mark Moxon's repository (<https://github.com/markmoxon/revs-source-code-bbc-micro>). `REFERENCE/`

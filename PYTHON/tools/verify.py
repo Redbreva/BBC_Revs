@@ -203,7 +203,8 @@ src = (ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro" / "1-source-file
 subs: dict[str, str] = {}
 for m in re.finditer(r"\\       Name: (\w+)(?: \(Part \d+ of \d+\))?\n\\       Type: Subroutine\n"
                      r"\\   Category: ([^\n]+)", src):
-    subs.setdefault(m.group(1), m.group(2).strip())
+    if hasattr(sym, m.group(1)):        # (routines of other releases are not in this build)
+        subs.setdefault(m.group(1), m.group(2).strip())
 state: dict[str, str] = {}
 for e in ROUTINES.values():
     base = re.split(r"[+-]\d+$", e.name)[0]

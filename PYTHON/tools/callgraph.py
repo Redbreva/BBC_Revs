@@ -41,8 +41,12 @@ for i, line in enumerate(SRC):
         if t:
             cur["calls"].add(t.group(1))
 
+# Routines that only exist in the Superior Software or Revs+ releases are not in
+# this build's symbol table: leave them out
+from revs import symbols  # noqa: E402
+subs = {n: s for n, s in subs.items() if hasattr(symbols, n)}
 for s in subs.values():
-    s["calls"] = {c for c in s["calls"] if c in subs} 
+    s["calls"] = {c for c in s["calls"] if c in subs}
 for name, s in subs.items():
     s["calls"].discard(name)
 

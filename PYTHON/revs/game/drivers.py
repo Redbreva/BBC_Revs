@@ -2,8 +2,8 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .maths import Absolute8Bit, Absolute16Bit
-from ..symbols import (T, bestLapMinutes, bestLapSeconds, bestLapTenths, clockMinutes,
+from .maths import Absolute8Bit, Absolute16Bit, Multiply8x8
+from ..symbols import (G, H, T, U, V, W, bestLapMinutes, bestLapSeconds, bestLapTenths, clockMinutes,
                        clockSeconds, clockTenths, driverLapNumber, driverNames1, driversInOrder, numberOfLaps,
                        objectStatus, totalRaceMinutes)
 
@@ -319,3 +319,115 @@ def SetDriverSpeed(g):
     g.x = x
     GetPositionAhead(g)
     m[S.setSpeedForDriver] = g.x
+
+
+@routine()
+def AwardRacePoints(g):
+    """Award the points for race position X (6 = fastest lap) to the driver
+    in that position, in BCD, scaled for multi-player races as the original
+    does, then add them to the driver's total."""
+    m = g.m
+    x = g.x
+    g.a = g.nz(0)
+    m[S.racePointsLo + x] = m[S.racePointsHi + x] = m[U] = 0
+    y = g.nz(m[S.driversInOrder + x])
+    g.cmp(x, 6)
+    if g.z:
+        y = g.nz(m[S.driversInOrder])       # fastest lap: points go to the leader
+    g.c = 1
+    a = g.sbc(m[S.numberOfPlayers], 1)
+    multiply = False
+    if not g.z:
+        g.cmp(y, m[S.currentPlayer])
+        if g.z:
+            multiply = True
+        else:
+            g.cmp(y, m[S.lowestPlayerNumber])
+            if not g.c:
+                a = g.asl(a)
+                if g.z:
+                    multiply = True
+            else:
+                a = g.nz(m[S.numberOfPlayers])
+    else:
+        a = g.nz(m[S.numberOfPlayers])
+    if multiply:
+        m[U] = a
+        g.a, g.x, g.y = m[S.numberOfPlayers], x, y
+        Multiply8x8(g)                      # (U T) = numberOfPlayers * A
+        m[U] = g.a
+    else:
+        m[T] = a
+    while True:                             # add the points (U T) times, in BCD
+        g.c = 0
+        m[S.racePointsLo + x] = g.adc_decimal(m[S.pointsForPlace + x], m[S.racePointsLo + x])
+        g.a = m[S.racePointsHi + x] = g.adc_decimal(m[S.racePointsHi + x], 0)
+        m[T] = g.dec(m[T])
+        if not g.z:
+            continue
+        m[U] = g.dec(m[U])
+        if g.n:
+            break
+    g.x, g.y = x, y
+    AddRacePoints(g)
+
+
+@routine()
+def SortDrivers(g):
+    """Bubble-sort driversInOrder by best lap time (A = 0), accumulated
+    points (bit 6) or total race time (bit 7), and fill positionNumber,
+    with tied drivers sharing a number (not for race times)."""
+    m = g.m
+    m[G] = g.a
+    dio, pos = S.driversInOrder, S.positionNumber
+    while True:
+        m[V] = 0
+        m[pos] = 0
+        x = 1
+        while True:
+            m[W] = x
+            y = m[dio + x]
+            m[pos + x] = x
+            x = m[dio - 1 + x]
+            g.c = 1
+            g.bit(x, m[G])
+            swap = False
+            if g.v:                         # points: the higher total first
+                m[U] = g.sbc_decimal(m[S.totalPointsLo + x], m[S.totalPointsLo + y])
+                m[H] = g.sbc_decimal(m[S.totalPointsHi + x], m[S.totalPointsHi + y])
+                a = g.sbc_decimal(m[S.totalPointsTop + x], m[S.totalPointsTop + y])
+                swap = not g.c
+                tie_check = g.c
+            elif g.n:                       # race time: the lower total first
+                m[U] = g.sbc_decimal(m[S.totalRaceTenths + y], m[S.totalRaceTenths + x])
+                m[H] = g.sbc_decimal(m[S.totalRaceSeconds + y], m[S.totalRaceSeconds + x])
+                a = g.sbc_decimal(m[S.totalRaceMinutes + y], m[S.totalRaceMinutes + x])
+                swap = not g.c
+                tie_check = False           # (ties are not shared here)
+            else:                           # best lap: the lower time first
+                m[U] = g.sbc_decimal(m[S.bestLapTenths + y], m[S.bestLapTenths + x])
+                m[H] = g.sbc_decimal(m[S.bestLapSeconds + y], m[S.bestLapSeconds + x])
+                a = g.sbc_decimal(m[S.bestLapMinutes + y], m[S.bestLapMinutes + x])
+                swap = not g.c
+                tie_check = g.c
+            if swap:
+                m[T] = x
+                x = m[W]
+                m[dio - 1 + x] = y
+                m[dio + x] = m[T]
+                m[V] = g.dec(m[V])
+            elif tie_check:
+                a = g.nz(a | m[U] | m[H])
+                if a == 0:                  # a tie: share the position number
+                    x = g.dec(m[W])
+                    m[pos + 1 + x] = m[pos + x]
+            x = g.inc(m[W])
+            g.cmp(x, 20)
+            if not g.c:
+                continue
+            break
+        a = g.nz(m[V])
+        if a == 0:
+            break
+    g.a, g.x, g.y = a, x, y
+    SetPlayerPositions(g)

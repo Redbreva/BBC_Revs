@@ -104,6 +104,20 @@ def drive(seconds_of_steering=True):
     run(50)
 
 
+def start_engine():
+    """Change to neutral (gear number 1; 0 is reverse), then hold T until the
+    engine runs (it catches at random, so a fixed-length press does not
+    always start it)."""
+    for _ in range(8):
+        if mc.mem[sym.gearNumber] == 1:
+            break
+        press(TAB if mc.mem[sym.gearNumber] > 1 else Q, 6)
+    mc.keys_down.add(T)
+    wait_for(lambda: mc.mem[sym.engineStatus], 600)
+    run(10)
+    mc.keys_down.discard(T)
+
+
 def wait_for(condition, frames=6000):
     for _ in range(frames):
         if condition():
@@ -144,12 +158,27 @@ press(SPACE); run(200)          # out onto the track
 drive()
 state("practice")
 # A wild stint: flat out, then full lock until the car is over the verge
-mc.keys_down.add(T); run(60); mc.keys_down.discard(T)
-mc.keys_down.add(S); run(250)
+start_engine()                  # (the practice drive may have stalled in gear)
+mc.keys_down.add(S); run(40)    # revs up first, or it stalls pulling away
+press(Q, 6); run(80)            # first gear
+press(Q, 6); run(80)
+press(Q, 6); run(80)
 mc.keys_down.add(L); run(200); mc.keys_down.discard(L)
 mc.keys_down.add(SEMI); run(250); mc.keys_down.discard(SEMI)
 mc.keys_down.discard(S); run(100)
 state("after wild stint")
+# A gentler one: up to speed, a short twitch of the wheel, then straight on
+# across the grass, so the car spins out off the track (CheckForCrash's
+# spin-out, which squeals the tyres) instead of hitting the fence
+start_engine()
+mc.keys_down.add(S); run(40)
+press(Q, 6); run(80)
+press(Q, 6); run(80)
+press(Q, 6); run(80)
+mc.keys_down.add(SEMI); run(40); mc.keys_down.discard(SEMI)
+run(400)
+mc.keys_down.discard(S); run(50)
+state("after spin-out")
 
 # Session 2: a Novice competition - qualifying, the grid, then the race
 boot()

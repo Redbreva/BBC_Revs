@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .maths import GetObjectDistance
 from ..symbols import SS, T, objectNumber, objectStatus
 
 
@@ -77,3 +78,28 @@ def SetObjectDetails(g):
     m[S.objectSize + y] = a
     g.a = g.nz((m[objectStatus + y] & 0x70) | m[S.objectType])
     SetObjectStatus(g)
+
+
+@routine("CheckForContact", offset=-2)
+def CheckForContact_minus2(g):
+    """CheckForContact with Y = 37."""
+    g.y = g.nz(37)
+    CheckForContact(g)
+
+
+@routine()
+def CheckForContact(g):
+    """If object objectNumber is within distance Y of the player's car, flag
+    contact (processContact, collisionDriver) and record the distance in
+    objectDistance(Hi Lo)."""
+    m = g.m
+    GetObjectDistance(g)
+    g.a = m[S.objectDistanceHi] = g.nz(m[S.L])
+    if g.a:
+        return                              # too far apart
+    g.cmp(g.y, m[S.K])
+    if not g.c:
+        return
+    m[S.processContact] = g.dec(m[S.processContact])
+    m[S.objectDistanceLo] = g.nz(m[S.K])
+    g.a = m[S.collisionDriver] = g.nz(m[objectNumber])

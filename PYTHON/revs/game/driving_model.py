@@ -866,7 +866,7 @@ def ApplyElevation(g):
             m[S.liftFromTorque] = y
 
     # Part 2: the car's heading relative to the track segment
-    x = m[playerSegmentIndex]
+    x = g.x = m[playerSegmentIndex]         # X stays live: ApplyBounce's sound call saves it
     y = g.y = m[S.segmentVector + x]
     m[S.V] = m[S.playerPitchAngle]
     g.nz(m[S.xTrackSegmentI + y] ^ m[S.zTrackSegmentI + y])
@@ -1009,3 +1009,17 @@ def ApplyDrivingModel(g):
     UpdateVelocity(g)
     ApplyDeltas(g)
     ApplyElevation(g)
+
+
+@routine()
+def GetCarInSegment(g):
+    """Return A = edgeDistanceLo * (A' / 256) * (Y / 256), where A' is A
+    scaled by ScaleCarInSegment."""
+    m = g.m
+    ScaleCarInSegment(g)
+    m[U] = g.a
+    g.a = g.nz(g.y)
+    Multiply8x8(g)                          # (A T) = Y * A'
+    m[U] = g.a
+    g.a = g.nz(m[S.edgeDistanceLo])
+    Multiply8x8(g)

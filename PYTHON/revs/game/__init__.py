@@ -4,3 +4,4 @@ package registers every converted routine with the harness."""
 
 from . import car_geometry, screen_mode, track_geometry  # noqa: F401
 from . import drivers, driving_model, keyboard, main_loop, maths, sound  # noqa: F401
+from . import drawing, screen_buffer, text  # noqa: F401

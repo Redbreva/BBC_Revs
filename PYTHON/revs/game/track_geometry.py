@@ -2,8 +2,9 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .maths import Absolute8Bit, Multiply8x8
-from ..symbols import (directionFacing, frontSegmentIndex, playerSegmentIndex,
+from .drivers import UpdateLaps
+from .maths import Absolute8Bit, GetObjectDistance, Multiply8x8
+from ..symbols import (U, directionFacing, frontSegmentIndex, playerSegmentIndex,
                        sectionListPointer, sectionListStart, sectionListValid,
                        thisVectorNumber, trackVectorCount, xSegmentCoordIHi, xSegmentCoordILo,
                        xTrackSectionIHi, xTrackSectionILo, ySegmentCoordIHi, ySegmentCoordILo,
@@ -362,3 +363,75 @@ def GetSegmentSteering(g):
     g.x = x
     g.y = g.nz(m[frontSegmentIndex])
     g.a = m[S.segmentSteering + g.y] = a
+
+
+@routine()
+def MoveObjectForward(g):
+    """Move object X forward one segment, into the next track section if
+    need be (C is returned set if so), counting a lap at the start line."""
+    m = g.m
+    x = g.x
+    y = m[S.objTrackSection + x]
+    g.c = 0
+    a = g.adc(m[S.objSectionSegmt + x], 1)
+    g.cmp(a, m[S.trackSectionSize + y])
+    saved = g.php()                         # all four flags, restored on exit
+    if g.c:                                 # reached the end of the section
+        g.c = 0
+        a = g.adc(g.nz(y), 8)
+        g.cmp(a, m[S.trackSectionCount])
+        if g.c:
+            a = 0
+        m[S.objTrackSection + x] = a
+        a = 0
+    m[S.objSectionSegmt + x] = a
+    m[S.objectSegmentLo + x] = g.inc(m[S.objectSegmentLo + x])
+    if g.z:
+        m[S.objectSegmentHi + x] = g.inc(m[S.objectSegmentHi + x])
+    g.a, g.y = m[S.objectSegmentLo + x], y
+    if g.a == m[S.trackLength]:
+        g.a = m[S.objectSegmentHi + x]
+        if g.a == m[S.trackLength + 1]:
+            g.a = 0                         # end of the track: wrap round
+            m[S.objectSegmentLo + x] = 0
+            m[S.objectSegmentHi + x] = 0
+            UpdateLaps(g)
+    g.plp(saved)
+
+
+@routine()
+def GetSectionYawAngle(g):
+    """Store (JJ II) - playerYawAngle at xVergeRight + Y (lo and hi), then
+    set (L K) to the object's distance (GetObjectDistance)."""
+    m = g.m
+    y = g.y
+    g.c = 1
+    m[S.xVergeRightLo + y] = g.sbc(m[S.II], m[S.playerYawAngleLo])
+    g.a = m[S.xVergeRightHi + y] = g.sbc(m[S.JJ], m[S.playerYawAngleHi])
+    GetObjectDistance(g)                    # (a tail call in the original)
+
+
+@routine()
+def GetSectionSteering(g):
+    """Set baseSpeed for race class X and build sectionSteering from
+    trackSteering: bit 7 = input bit 0, bits 0-5 = input >> 2, scaled by
+    baseSpeed / 256 unless input bit 1 is set. X is preserved."""
+    m = g.m
+    a = m[S.baseSpeed] = m[U] = m[S.trackBaseSpeed + g.x]
+    a = g.lsr(g.lsr(g.lsr(m[S.trackSectionCount])))
+    y = g.nz(a)
+    while True:
+        a = g.lsr(g.nz(m[S.trackSteering + y]))
+        saved = g.php()                     # C = bit 0 of the input
+        a = g.lsr(a)
+        if not g.c:
+            g.a, g.y = a, y
+            Multiply8x8(g)                  # A = A * U / 256
+            a = g.a
+        a = g.asl(a)
+        g.plp(saved)
+        a = m[S.sectionSteering + y] = g.ror(a)
+        y = g.dec(y)
+        if g.n:
+            break
+    g.a, g.y = a, y

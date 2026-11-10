@@ -53,9 +53,16 @@ for line in source:
         open_labels = []
 
 # Pass 2: labels in the listing take the address of the next assembled line,
-# less any SKIP bytes that lie between the label and that line
+# less any SKIP bytes that lie between the label and that line.
+# The listing assembles the six track files (and the Revs1 loader) before the
+# main game, and the track files reuse the main game's track-data labels at a
+# different address. So read the main game's part first (everything after
+# the last "Saving file" before it), so its addresses win.
+last_save = max(i for i, line in enumerate(listing[:next(
+    i for i, line in enumerate(listing) if re.match(r"^\.Entry\s*$", line))])
+    if line.startswith("Saving file"))
 pending: list[str] = []
-for line in listing:
+for line in listing[last_save + 1:] + listing[:last_save + 1]:
     m = re.match(r"^\.(\w+)\s*$", line)
     if m:
         pending.append(m.group(1))

@@ -228,7 +228,12 @@ Mark's requirements, in his words where it matters:
 * Engine sound: see `DUAL_MODE_ENGINE_AUDIO_PLAN.md`.
 * With F12 off, the game must be exactly the base version and must still pass verification.
 
-Agree the approach to the dashboard artwork with Mark before building it.
+**Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
+and the sound early): the dashboard artwork and the engine sound are in `PYTHON/hires/`, with a
+preview app. Read `PYTHON/hires/README.md` before doing anything on this stage. Use those assets;
+do not redesign them unless Mark asks: he approved both the look and the sound that day. The
+Hi-Res track graphics, the mirrors, the F12 switch and wiring any of it into the game are still to
+do, and still wait until the base version is finished.
 
 ## 9. Working with Mark
 
@@ -265,4 +270,5 @@ Agree the approach to the dashboard artwork with Mark before building it.
 | `PYTHON/tools/show.py` | A routine's original code, compactly |
 | `PYTHON/tools/make_symbols.py`, `make_fonts.py` | Regenerate symbols and fonts |
 | `PYTHON/CONVERSION_STATUS.md` | Every routine and its state (generated) |
+| `PYTHON/hires/` | Hi-Res dashboard artwork, engine sound and a preview app, made ahead of the Hi-Res stage (not used by the game yet) |
 | `CRAMMOND_6502_TO_PYTHON_CONVERSION_GUIDE.md` | Lessons from the earlier Aviator port; background only. Where it suggests float accumulators or re-timing the physics, it does **not** apply here |

@@ -1,0 +1,73 @@
+# Hi-Res assets (made ahead of the Hi-Res mode)
+
+These were built early, at Mark's request, so the look and the sound could be approved before the
+Hi-Res (F12) mode is started. **Nothing here is used by the game yet**, and nothing here changes the
+BBC-authentic mode.
+
+**Status: Mark approved both the dashboard look and the engine sound on 10 November 2026**, from
+the preview app. Use them as they are when the Hi-Res stage starts.
+
+## What is here
+
+| File | What it is |
+|---|---|
+| `make_dashboard.py` | Draws the dashboard artwork. Takes about a minute and a half. |
+| `assets/dash_base.png` | 1920 x 1248. Everything under the rev needle: tyres, suspension, mirrors, body, instrument panel, dial faces, switches, gear lever. Transparent where the track shows. |
+| `assets/dash_glass.png` | Same size. What sits over the needle: hub caps and the shine on the glass. |
+| `assets/wheel.png` | The steering wheel alone, square, centred on its hub, pointing straight ahead. |
+| `assets/layout.json` | Where the moving parts go, in the original's coordinates. |
+| `engine_sound.py` | The engine note synthesiser (`EngineSound`), and a demo WAV writer. |
+| `assets/engine_demo.wav` | 14 seconds: start, two blips, up through the gears, lift off, stop. |
+| `preview.py` | A window to look at the dashboard and listen to the engine. Not the game. |
+
+```bash
+../.venv/bin/python hires/preview.py          # look and listen (keys are listed in the file)
+afplay hires/assets/engine_demo.wav           # just listen
+../.venv/bin/python hires/make_dashboard.py   # redraw the artwork
+../.venv/bin/python hires/engine_sound.py     # rewrite the demo WAV
+```
+
+## The dashboard
+
+It is a set of **static bitmaps**, as Mark asked: the game will never redraw them, only draw the
+moving parts over them. The artwork is drawn by code (`make_dashboard.py`) rather than painted, so
+it can be adjusted and regenerated; no image from anywhere else is used.
+
+It is laid out **exactly over the original BBC dashboard**, in the original's coordinate system
+(320 x 208 "view units": BBC mode 4 pixels, with y = 0 at the top of the BBC picture, which is 16
+lines below the top of a standard 256-line frame). One view unit is 6 image pixels. So:
+
+* the rev counter is where the original's is (centre 160, 175, radius 33) and uses the original's
+  scale: a full-circle dial with 6 at the top and 12 at the bottom, 152 needle steps to the turn.
+  The original's needle position can be used unchanged:
+  `clock angle = ((max(revCount, 30) * 0.75 - 76) mod 152) * 360 / 152` degrees.
+* the steering wheel is a separate image so it can be rotated about its hub (160, 232), which is
+  below the bottom of the picture, as in the original where only the top of the rim shows;
+* the gear lever knob is where the original's gear indicator is (280, 194), with a blank white top
+  for the gear letter or number;
+* the mirror housings are where the original's are, and `layout.json` gives the rectangle of each
+  mirror's glass, for the live rear view;
+* the two small dials (oil, water) are decoration with fixed needles, as in the original.
+
+Drawing order in the Hi-Res mode: track view, `dash_base.png`, rev needle, `dash_glass.png`, gear
+character, mirror contents, then the rotated `wheel.png`.
+
+Not yet drawn, because they depend on decisions for the Hi-Res mode itself: the front tyres turning
+with the steering and their tread animation, and what the mirrors show.
+
+## The engine sound
+
+`EngineSound.update(rpm, throttle)` is called every frame (throttle 0.0 to 1.0). The game's rev
+counter converts as `rpm = revCount * 1000 / 16.89`.
+
+It models a 2-litre four-cylinder racing engine with an open exhaust: four slightly unequal firing
+pulses per engine cycle, each ringing the exhaust's resonances, with separate tables on load and on
+the overrun, induction noise that breathes with the firing, a little random variation in every
+firing, and soft saturation. It is pure Python, uses about 2% of one core, and plays through the
+pygame mixer in 70 ms chunks.
+
+Checked by measurement (the energy is at the firing frequency and its harmonics, it is much quieter
+off the throttle, it does not clip) and approved by Mark by ear.
+
+This replaces the approach in `DUAL_MODE_ENGINE_AUDIO_PLAN.md` (pre-rendered loops for a set of rev
+bands), which steps in pitch. The plan's goals still stand: BBC sound with F12 off, this with F12 on.

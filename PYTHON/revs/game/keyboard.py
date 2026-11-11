@@ -5,7 +5,7 @@ from .. import symbols as S
 from .drivers import GetDriverAddress
 from .screen_buffer import ResetTrackLines
 from .sound import DefineEnvelope, FlushSoundBuffers
-from .text import GetNumberFromText
+from .text import GetNumberFromText, PrintHeader, PrintToken
 
 
 @routine()
@@ -393,3 +393,150 @@ def ProcessShiftedKeys(g):
             g.jsr(DefineEnvelope)
             m[S.soundRevCount] = g.inc(m[S.soundRevCount])
     g.a = m[S.configVolume] = g.nz(0)       # shif9
+
+
+@routine()
+def CheckRestartKeys(g):
+    """If SHIFT and right arrow are pressed (and were not already held),
+    restart the game from the main menu (RestartGame, which never returns);
+    otherwise return."""
+    m = g.m
+    g.x = g.nz(0xFF)                        # SHIFT
+    g.jsr(ScanKeyboard)
+    if g.z:
+        g.x = g.nz(0x86)                    # right arrow
+        g.jsr(ScanKeyboard)
+        if g.z:
+            g.bit(g.a, m[S.pressingShiftArrow])
+            if g.n:
+                return                      # rest2: still held from last time
+            RestartGame(g)
+    m[S.pressingShiftArrow] = g.lsr(m[S.pressingShiftArrow])   # rest1
+
+
+@routine()
+def RestartGame(g):
+    """Restart the game: reset the stack to where the game started it and
+    jump to MainLoop (never returns)."""
+    m = g.m
+    g.x = g.nz(m[S.startingStack])
+    s = g.x                                 # TXS
+    m[S.pressingShiftArrow] = g.ror(m[S.pressingShiftArrow])
+    g.jump(S.MainLoop, s)
+
+
+@routine()
+def WaitForSpace(g):
+    """Print a prompt and wait for SPACE (falls into WaitForSpaceReturn
+    with A = 0)."""
+    g.a = g.nz(0)
+    yield from WaitForSpaceReturn(g)
+
+
+@routine(waits=(S.wait1, S.wait2))
+def WaitForSpaceReturn(g):
+    """Print a prompt and wait for SPACE to be released and pressed, or, if
+    bit 7 of A is set, for RETURN too (clearing bit 7 of G if it was RETURN).
+    Checks the restart keys while it waits."""
+    m = g.m
+    m[S.G] = g.a
+    g.x = g.nz(30)
+    g.jsr(PrintToken)
+    while True:                             # wait1: until SPACE is released
+        yield S.wait1
+        g.x = g.nz(0x9D)
+        g.jsr(ScanKeyboard)
+        if not g.z:
+            break
+    while True:                             # wait2
+        yield S.wait2
+        g.x = g.nz(0x9D)                    # SPACE
+        g.jsr(ScanKeyboard)
+        if g.z:
+            return                          # wait3
+        g.jsr(CheckRestartKeys)
+        g.bit(g.a, m[S.G])
+        if not g.n:
+            continue
+        g.x = g.nz(0xB6)                    # RETURN
+        g.jsr(ScanKeyboard)
+        if g.z:
+            m[S.G] = g.lsr(m[S.G])
+            return
+
+
+@routine(waits=(S.mopt1,))
+def GetMenuOption(g):
+    """Wait for a menu choice from keys 1 to X (highlighting it) and then
+    SPACE; return the choice, less one, in X. Checks the restart keys while
+    it waits."""
+    m = g.m
+    g.y = g.nz(0)
+    m[S.W] = g.y
+    m[S.U] = g.x
+    while True:
+        yield S.mopt1                       # mopt1
+        g.jsr(CheckRestartKeys)
+        g.y = g.nz(m[S.U])
+        pressed = False
+        while True:                         # mopt2: keys U down to 0 (SPACE)
+            m[S.V] = g.y
+            g.x = g.nz(m[S.menuKeys + g.y])
+            g.jsr(ScanKeyboard)
+            if g.z:
+                pressed = True
+                break
+            g.y = g.nz(m[S.V])
+            g.y = g.dec(g.y)
+            if g.n:
+                break
+        if not pressed:
+            continue
+        g.y = g.nz(m[S.V])                  # mopt3
+        if g.z:                             # SPACE
+            g.a = g.nz(m[S.W])
+            if g.z:
+                continue                    # no choice made yet
+            g.a = m[S.row24_column5] = g.nz(152)
+            g.x = g.nz(m[S.G])
+            g.x = g.dec(g.x)
+            return
+        m[S.G] = g.y                        # mopt4: a number key
+        g.a = g.nz(m[S.W])
+        if g.z:
+            g.x = g.nz(30)
+            m[S.W] = g.x
+            g.jsr(PrintToken)
+        g.x = g.nz(0)                       # mopt5: highlight the choice
+        g.y = g.nz(1)
+        while True:                         # mopt6
+            g.a = g.nz(132)
+            g.cmp(g.y, m[S.G])
+            if g.z:
+                g.a = g.nz(129)
+            m[S.row18_column5 + g.x] = g.a  # mopt7
+            g.a = g.nz(g.x)
+            g.c = 0
+            g.a = g.adc(g.a, 80)
+            g.x = g.nz(g.a)
+            g.y = g.inc(g.y)
+            g.cmp(g.y, m[S.U])
+            if g.c and not g.z:
+                break
+
+
+@routine()
+def GetWingSettings(g):
+    """Ask for the rear and front wing settings, then wait for SPACE."""
+    m = g.m
+    g.x = g.nz(5)
+    g.jsr(PrintHeader)
+    g.x = g.nz(24)
+    g.jsr(PrintToken)
+    yield from GetNumberInput(g)
+    m[S.rearWingSetting] = g.a
+    g.x = g.nz(25)
+    g.jsr(PrintToken)
+    yield from GetNumberInput(g)
+    m[S.frontWingSetting] = g.a
+    yield from WaitForSpace(g)

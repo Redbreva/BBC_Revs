@@ -266,6 +266,11 @@ mc.keys_down.update((SHIFT, RIGHT)); run(20); mc.keys_down.difference_update((SH
 wait_for(lambda: mc.ula_ctrl & 2)
 run(100)
 state("restarted")
+# SHIFT and right arrow again, in the main menu this time: CheckRestartKeys
+# restarts from inside GetMenuOption's wait (TXS : JMP MainLoop)
+mc.keys_down.update((SHIFT, RIGHT)); run(20); mc.keys_down.difference_update((SHIFT, RIGHT))
+run(100)
+state("restarted from the menu")
 
 # Session 2: a Novice competition - qualifying, the grid, then the race
 def to_grid(qualify):

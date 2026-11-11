@@ -57,6 +57,21 @@ WAIT_POINTS: set[int] = {OSRDCH}
 RESUME = 0xFF30                 # a trap the parked routine's time ends at
 
 
+# Places the game jumps to after resetting the stack pointer (RestartGame
+# does LDX startingStack : TXS : JMP MainLoop). A Python routine does that
+# with g.jump(), which abandons every Python routine between it and the 6502.
+JUMP_TARGETS: set[int] = {symbols.MainLoop}
+
+
+class Jump(Exception):
+    """Raised by g.jump(): leave for 6502 address pc with the stack pointer
+    set to s, as TXS : JMP pc does."""
+
+    def __init__(self, pc: int, s: int):
+        super().__init__(f"jump to &{pc:04X} with S=&{s:02X}")
+        self.pc, self.s = pc, s
+
+
 class _WaitingCall:
     """What calling a waiting routine returns: it must be run with
     `yield from` (a plain call would silently do nothing)."""
@@ -271,6 +286,11 @@ class G:
             fn(self)
         finally:
             self.s = (self.s + 2) & 0xFF
+
+    def jump(self, pc: int, s: int):
+        """TXS : JMP pc, with the new stack pointer s (pc must be in
+        JUMP_TARGETS). Nothing after this in any Python routine runs."""
+        raise Jump(pc, s)
 
     def php(self) -> tuple:
         """The flags, as PHP would save them."""
@@ -518,9 +538,23 @@ class Harness:
             return
         g.load(r)
         g.up = 0
-        e.fn(g)
         e.calls += 1
+        try:
+            e.fn(g)
+        except Jump as j:
+            self._jump(e, g, r, j)
+            return
         self._finish(e, g, r)
+
+    def _jump(self, e, g, r, j: Jump):
+        """A Python routine has done TXS : JMP: set the registers and the new
+        stack pointer, and go there once the routine's time has passed."""
+        cpu, mem = self.mc.cpu, self.mc.mem
+        cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]), s=j.s)
+        mem[0x100 + j.s] = (j.pc - 1) >> 8      # for the idle loop's RTS
+        mem[0x100 + ((j.s - 1) & 0xFF)] = (j.pc - 1) & 0xFF
+        cpu.set(s=(j.s - 2) & 0xFF)
+        self.mc.spend(e.cycles)
 
     def _finish(self, e, g, r):
         """Hand a finished Python routine's registers back and return to its
@@ -562,6 +596,9 @@ class Harness:
         except StopIteration:
             self._finish(e, g, r)
             return
+        except Jump as j:
+            self._jump(e, g, r, j)
+            return
         # While it waits, interrupts are masked or not as its own SEI/CLI left them
         cpu = self.mc.cpu
         cpu.set(p=(cpu.get()["p"] & ~0x04) | (g.i << 2))
@@ -598,14 +635,21 @@ class Harness:
         self._record(mc, log)
         cpu.set(pc=addr)
         steps = 0
+        s_low = s0
         try:
             while True:
                 cpu.step()
                 steps += 1
                 r = cpu.get()
+                if r["s"] < s_low:
+                    s_low = r["s"]
                 if (r["pc"], r["s"]) in rets:
                     went_up = rets.index((r["pc"], r["s"]))
                     ret = rets[went_up][0]
+                    break
+                if r["pc"] in JUMP_TARGETS:
+                    went_up = "jump"
+                    ret = r["pc"]
                     break
                 if steps > 2_000_000:
                     raise RuntimeError(f"{e.name}: original did not return")
@@ -624,8 +668,20 @@ class Harness:
         g.replay = list(log)
         problems: list[str] = []
         try:
-            e.fn(g)
-            if g.up != went_up:
+            try:
+                e.fn(g)
+                jumped = None
+            except Jump as j:
+                jumped = j
+            if went_up == "jump" or jumped:
+                if not jumped:
+                    problems.append(f"returned but the original jumped to &{ret:04X}")
+                elif went_up != "jump":
+                    problems.append(f"{jumped} but the original returned")
+                elif (jumped.pc, jumped.s) != (ret, r1["s"]):
+                    problems.append(f"{jumped} but the original jumped to &{ret:04X} "
+                                    f"with S=&{r1['s']:02X}")
+            elif g.up != went_up:
                 problems.append(f"returned {g.up} levels up but original {went_up}")
             if g.replay:
                 problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
@@ -637,8 +693,11 @@ class Harness:
             if name not in e.ignore and getattr(g, name) != getattr(want, name):
                 problems.append(f"{name.upper()}={getattr(g, name)} but original {getattr(want, name)}")
         if bytes(mem) != after:
+            # (the stack below where the original's stack pointer went is
+            # scratch; the rest of page 1 holds data, positionNumber for one)
             diffs = [i for i in range(0x10000)
-                     if mem[i] != after[i] and not 0x100 <= i < 0x200 and i not in self.planted]
+                     if mem[i] != after[i] and not 0x100 + s_low <= i < 0x200
+                     and i not in self.planted]
             for i in diffs[:6]:
                 problems.append(f"{_describe(i)} = &{mem[i]:02X} but original &{after[i]:02X}")
             if len(diffs) > 6:
@@ -695,6 +754,7 @@ class Harness:
         start, start_vdu = bytes(mem), vdu0     # where both start this stretch
         seg_cyc = r0["cyc"]
         waits = 0
+        s_low = s0
         cpu.set(pc=addr)
         while True:
             # 1. The original, to its next wait or its end
@@ -707,8 +767,13 @@ class Harness:
                     cpu.step()
                     steps += 1
                     r = cpu.get()
+                    if r["s"] < s_low:
+                        s_low = r["s"]
                     if (r["pc"], r["s"]) == ret:
                         w = None
+                        break
+                    if r["pc"] in JUMP_TARGETS:
+                        w = ("jump", r["pc"], r["s"])
                         break
                     if r["pc"] in WAIT_POINTS:
                         w = r["pc"]
@@ -732,15 +797,22 @@ class Harness:
                         got = next(it)
                     except StopIteration:
                         got = None
+                    except Jump as j:
+                        got = ("jump", j.pc, j.s)
                     if got != w:
-                        where = lambda v: "returns" if v is None else f"waits at &{v:04X}"
+                        def where(v):
+                            if v is None:
+                                return "returns"
+                            if isinstance(v, tuple):
+                                return f"jumps to &{v[1]:04X} with S=&{v[2]:02X}"
+                            return f"waits at &{v:04X}"
                         problems.append(f"after {waits} waits the Python {where(got)} "
                                         f"but the original {where(w)}")
                     if g.replay:
                         problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
                 except Mismatch as ex:
                     problems.append(str(ex))
-                if w is None:
+                if w is None or isinstance(w, tuple):
                     want = G(mc)
                     want.load(r1)
                     for name in ("a", "x", "y", "c", "z", "n", "v", "i"):
@@ -749,8 +821,9 @@ class Harness:
                                             f"{getattr(want, name)}")
                 if bytes(mem) != end:
                     diffs = [i for i in range(0x10000)
-                             if mem[i] != end[i] and not 0x100 <= i < 0x200 and i not in self.planted]
-                    at = "" if w is None else f"at wait {waits + 1} (&{w:04X}): "
+                             if mem[i] != end[i] and not 0x100 + s_low <= i < 0x200
+                             and i not in self.planted]
+                    at = f"at wait {waits + 1} (&{w:04X}): " if isinstance(w, int) else ""
                     for i in diffs[:6]:
                         problems.append(f"{at}{_describe(i)} = &{mem[i]:02X} but original &{end[i]:02X}")
                     if len(diffs) > 6:
@@ -761,7 +834,7 @@ class Harness:
             # 3. Carry on from the original's state, spending this stretch's
             # time in the interruptible way (it was stepped with interrupts off)
             cpu.set(cyc=seg_cyc)
-            if w is None:
+            if not isinstance(w, int):
                 break
             waits += 1
             e.wait_measured.setdefault(w, []).append(elapsed)
@@ -778,7 +851,7 @@ class Harness:
         if problems and len(e.failures) < 5:
             e.failures.append(f"call {e.calls} (A={r0['a']} X={r0['x']} Y={r0['y']}): "
                               + "; ".join(problems))
-        m_ret = ret[0] - 1
+        m_ret = (ret[0] if w is None else w[1]) - 1     # (or where it jumped to)
         s = r1["s"]
         mem[0x100 + s] = m_ret >> 8                 # put the return address back
         mem[0x100 + ((s - 1) & 0xFF)] = m_ret & 0xFF

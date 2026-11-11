@@ -561,3 +561,102 @@ def UpdateLapTimers(g):
     g.a = m[S.qualifyTimeEnding] = g.nz(0b01000000)  # a minute to go
     g.x = g.nz(41)
     g.jsr(PrintFirstLine)
+
+
+@routine()
+def PrintDriverPrompt(g):
+    """Print the "DRIVER ->" prompt and the current player's name, then wait
+    for SPACE."""
+    g.x = g.nz(29)
+    g.jsr(PrintToken)
+    g.x = g.nz(g.m[S.currentPlayer])
+    g.jsr(GetDriverAddress)
+    g.jsr(PrintDriverName)
+    yield from keyboard.WaitForSpace(g)
+
+
+@routine()
+def PrintDriverTable(g):
+    """Print the table of drivers under header X, in colour scheme A (bits
+    0-3), with each driver's lap time (A = 0), race points (bit 7 of A set)
+    or the points for the race positions, then wait for SPACE or RETURN."""
+    m = g.m
+    saved = g.a                             # PHA
+    g.a = m[S.colourScheme] = g.nz(g.a & 0b00001111)
+    g.jsr(PrintHeader)
+    g.y = g.nz(0)
+    while True:                             # dtab1
+        m[S.rowCounter] = g.y
+        g.a = m[S.G] = g.nz(0)
+        g.jsr(SetRowColours)
+        g.x = g.nz(32)
+        g.jsr(PrintToken)
+        g.y = g.nz(m[S.rowCounter])
+        g.a = g.nz(m[S.positionNumber + g.y])
+        g.bit(g.a, m[S.raceStarted])
+        if not g.n:
+            g.a = g.nz(g.y)
+        g.jsr(ConvertNumberToBCD)           # dtab2
+        g.jsr(Print2DigitBCD)
+        g.x = g.nz(31)
+        g.jsr(PrintToken)
+        g.y = g.nz(m[S.rowCounter])
+        g.jsr(PrintPositionName)
+        g.x = g.nz(31)
+        g.jsr(PrintToken)
+        g.x = g.nz(m[S.driverPrinted])
+        g.a = g.nz(saved)                   # PLA : PHA
+        if g.z:                             # lap times
+            g.a = g.nz(0b00100110)
+            g.jsr(PrintTimer)
+        else:
+            step = "dtab4"
+            if not g.n:                     # dtab3: points for this position
+                g.a = g.nz(m[S.rowCounter])
+                g.c = 0
+                g.a = g.adc(g.a, 20)
+                g.cmp(g.a, 26)
+                g.x = g.nz(g.a)
+                if not g.c:
+                    step = "dtab5"
+                else:
+                    g.a = g.nz(7)
+                    g.jsr(PrintSpaces)
+                    step = "dtab6" if g.z else "dtab4"
+            if step == "dtab4":             # the driver's total points
+                g.a = m[S.G] = g.nz(0b00101000)
+                g.a = g.nz(m[S.totalPointsTop + g.x])
+                if g.z:
+                    step = "dtab5"
+                else:
+                    g.jsr(Print2DigitBCD)
+                    g.a = g.nz(m[S.totalPointsHi + g.x])
+                    g.jsr(Print4DigitBCD)
+            if step == "dtab5":
+                g.jsr(Print234DigitBCD)
+        g.y = g.nz(m[S.rowCounter])         # dtab6
+        g.y = g.inc(g.y)
+        g.cmp(g.y, 20)
+        if g.z:
+            break
+    g.a = g.nz(3)
+    g.jsr(PrintSpaces)
+    g.a = g.nz(156)
+    g.oswrch()
+    g.a = g.nz(m[S.raceStarted])
+    if g.n:
+        g.x = g.nz(49)
+        g.jsr(PrintToken)
+        g.jsr(PrintRaceClass)
+        g.a = g.nz(m[S.lapsMenuOption])
+        g.c = 0
+        g.a = m[S.token50 + 3] = g.adc(g.a, 218)
+        g.x = g.nz(50)
+        g.jsr(PrintToken)
+    g.a = g.nz(saved)                       # dtab7: PLA
+    yield from keyboard.WaitForSpaceReturn(g)
+
+
+# At the end: keyboard.py imports names from this module, so this module must
+# be complete before keyboard.py loads (it is only used when the game runs)
+from . import keyboard  # noqa: E402

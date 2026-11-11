@@ -56,11 +56,18 @@ OSRDCH = 0xFFE0
 WAIT_POINTS: set[int] = {OSRDCH}
 RESUME = 0xFF30                 # a trap the parked routine's time ends at
 
+# Return addresses verify gives the original when it checks a call made from
+# Python (which pushed none): reaching one of these with the stack pointer
+# back where it belongs means the original has returned, one level up or two
+SENTINELS = (0xFF40, 0xFF50)
+
 
 # Places the game jumps to after resetting the stack pointer (RestartGame
 # does LDX startingStack : TXS : JMP MainLoop). A Python routine does that
 # with g.jump(), which abandons every Python routine between it and the 6502.
 JUMP_TARGETS: set[int] = {symbols.MainLoop}
+
+COPY_DASH = symbols.CopyDashData
 
 
 class Jump(Exception):
@@ -92,8 +99,11 @@ class _WaitingCall:
 
 
 class Entry:
-    def __init__(self, fn, name: str, offset: int, ignore: str):
+    def __init__(self, fn, name: str, offset: int, ignore: str, waits: tuple = ()):
         self.fn = fn
+        # Its own wait points (not those of routines it calls): only these
+        # count towards handing a long call over (see _check_waiting)
+        self.own_waits = set(waits)
         self.name = name + (f"{offset:+d}" if offset else "")
         self.addr = getattr(symbols, name) + offset
         self.ignore = set(ignore.split())
@@ -136,13 +146,17 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: t
     WAIT_POINTS.update(waits)
 
     def deco(fn):
-        e = Entry(fn, name or fn.__name__, offset, ignore)
+        e = Entry(fn, name or fn.__name__, offset, ignore, waits)
         ROUTINES[e.addr] = e
         if e.waits:
             def waiting(g):
                 if g.replay is not None:
                     e.inner += 1
-                return (yield from fn(g))
+                    return (yield from _costed(e, fn(g)))
+                h = getattr(g.mc, "harness", None)
+                if h is None:
+                    return (yield from fn(g))
+                return (yield from h.python_wait(e, g))
 
             def counted_wait(g):
                 return _WaitingCall(waiting(g), e.name)
@@ -150,13 +164,22 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: t
             return counted_wait
 
         def counted(g):
-            # Calls from other converted routines come straight here; they are
-            # proved as part of the calling routine's comparison, so they only
-            # count when that call is being checked (g.replay is set then, and
-            # not in the unchecked runs between samples)
+            # Calls from other converted routines come here. While the calling
+            # routine is being checked (g.replay is set) they are proved as
+            # part of its comparison, and counted as "via callers". Otherwise
+            # the harness runs them, checking them in verify mode just as it
+            # checks a call from the 6502 (see Harness.python_call)
             if g.replay is not None:
                 e.inner += 1
-            fn(g)
+                if e.addr == COPY_DASH:
+                    g.mc.harness.replayed_copy(g)
+                fn(g)
+                return
+            h = getattr(g.mc, "harness", None)
+            if h is None:
+                fn(g)
+            else:
+                h.python_call(e, g)
         counted.__name__, counted.__doc__ = fn.__name__, fn.__doc__
         return counted
     return deco
@@ -284,6 +307,14 @@ class G:
         self.s = (self.s - 2) & 0xFF
         try:
             fn(self)
+        finally:
+            self.s = (self.s + 2) & 0xFF
+
+    def jsr_wait(self, fn):
+        """g.jsr for a waiting routine: `yield from g.jsr_wait(fn)`."""
+        self.s = (self.s - 2) & 0xFF
+        try:
+            return (yield from fn(self))
         finally:
             self.s = (self.s + 2) & 0xFF
 
@@ -434,6 +465,46 @@ def _set_vdu_state(mc, state: tuple):
     mc.vdu_queue[:] = state[3]
 
 
+def _where(v) -> str:
+    if v is None:
+        return "returns"
+    if isinstance(v, tuple):
+        return f"jumps to &{v[1]:04X} with S=&{v[2]:02X}"
+    return f"waits at &{v:04X}"
+
+
+class _Regs:
+    """Registers that always match (for memory-only comparisons)."""
+
+    def __init__(self, r):
+        p = r["p"]
+        self.a, self.x, self.y = r["a"], r["x"], r["y"]
+        self.c, self.z, self.v, self.n = p & 1, (p >> 1) & 1, (p >> 6) & 1, (p >> 7) & 1
+        self.i = (p >> 2) & 1
+
+
+def _costed(e, it):
+    """Run a waiting routine called from Python, turning each of its own
+    waits into ("spend", W, cycles) with the time measured for that routine
+    at W, so the routine driving the caller lets the right time pass (the
+    caller's own measurements do not cover waits inside its callees)."""
+    it = iter(it)
+    while True:
+        try:
+            w = next(it)
+        except StopIteration as stop:
+            return stop.value
+        yield ("spend", w, e.wait_cycles.get(w, 8)) if isinstance(w, int) else w
+
+
+def _same_memory(mem, want: bytes, s_low: int) -> bool:
+    """Memory equals `want` outside the stack the original used (page 1 from
+    s_low up), compared in slices (a byte-by-byte scan is only needed when
+    something differs)."""
+    cut = 0x100 + s_low
+    return mem[:cut] == want[:cut] and mem[0x200:] == want[0x200:]
+
+
 def _describe(addr: int) -> str:
     for back in range(0, 64):
         if addr - back in NAMES:
@@ -484,14 +555,19 @@ class Harness:
     def _set_traps(self, on: bool):
         mem = self.mc.mem
         self._pick_up_patches()
-        for addr, byte in self.saved.items():
-            if addr in self.moving and not self.code_in_place:
-                continue                    # that memory is the mode 7 screen now
-            mem[addr] = TRAP_OPCODE if on else byte
-            if on:
-                self.planted.add(addr)
-            else:
-                self.planted.discard(addr)
+        saved = self.saved
+        if self.code_in_place or not self.moving:
+            addrs = saved
+        else:
+            addrs = [a for a in saved if a not in self.moving]   # (mode 7 screen now)
+        if on:
+            for addr in addrs:
+                mem[addr] = TRAP_OPCODE
+            self.planted.update(addrs)
+        else:
+            for addr in addrs:
+                mem[addr] = saved[addr]
+            self.planted.difference_update(addrs)
 
     def _pick_up_patches(self):
         """The game writes RTS or CPX into the first byte of DrawGrassLeft
@@ -504,25 +580,49 @@ class Harness:
                 self.planted.discard(addr)
 
     def _hook(self, addr: int):
-        copy = addr == symbols.CopyDashData
+        copy = addr == symbols.CopyDashData and self.moving
         to_menus = copy and self.mc.cpu.get()["a"] & 0x80
-        if to_menus and self.code_in_place:
-            # Take the traps out of the code before it is copied back
+        if to_menus:
+            self._code_leaving()
+        (self._verify if self.verify else self._run)(addr)
+        if copy and not to_menus:
+            self._code_arrived()
+
+    def _code_leaving(self):
+        """CopyDashData is about to copy the moving code back to its parked
+        place (A bit 7 set): take the traps out of it first."""
+        if self.code_in_place:
             for run in self.moving:
                 self.mc.mem[run] = self.saved[run]
                 self.planted.discard(run)
             self.code_in_place = False
-        (self._verify if self.verify else self._run)(addr)
-        if copy and not to_menus:
-            # The code has just been copied into place: plant its traps
-            mem = self.mc.mem
-            self.code_in_place = True
+
+    def _code_arrived(self):
+        """CopyDashData has just copied the moving code into place: plant its
+        traps."""
+        mem = self.mc.mem
+        self.code_in_place = True
+        for run in self.moving:
+            if mem[run] not in (self.saved[run], TRAP_OPCODE):
+                raise RuntimeError(f"moved code at &{run:04X} is &{mem[run]:02X}, "
+                                   f"expected &{self.saved[run]:02X}")
+            mem[run] = TRAP_OPCODE
+            self.planted.add(run)
+
+    def _watch(self, r):
+        """An original being stepped (traps out) has reached CopyDashData:
+        note where the moving code is going, so the traps go back in the
+        right places when the stepping ends."""
+        if self.moving:
+            self.code_in_place = not r["a"] & 0x80
+
+    def replayed_copy(self, g):
+        """CopyDashData called from Python inside a check. The original ran
+        with every trap out, so the Python copies without them too."""
+        if g.a & 0x80:
             for run in self.moving:
-                if mem[run] not in (self.saved[run], TRAP_OPCODE):
-                    raise RuntimeError(f"moved code at &{run:04X} is &{mem[run]:02X}, "
-                                       f"expected &{self.saved[run]:02X}")
-                mem[run] = TRAP_OPCODE
-                self.planted.add(run)
+                if g.m[run] == TRAP_OPCODE:
+                    g.m[run] = self.saved[run]
 
     # -- normal running: Python replaces the 6502 routine -------------------
 
@@ -599,10 +699,14 @@ class Harness:
         except Jump as j:
             self._jump(e, g, r, j)
             return
+        if isinstance(w, tuple):                # ("spend", W, cycles) from a check
+            cycles = w[2]                       # of a call made from Python
+        else:
+            cycles = e.wait_cycles.get(w, 8)
         # While it waits, interrupts are masked or not as its own SEI/CLI left them
         cpu = self.mc.cpu
         cpu.set(p=(cpu.get()["p"] & ~0x04) | (g.i << 2))
-        self._park(("run", e, it, g, r), e.wait_cycles.get(w, 8))
+        self._park(("run", e, it, g, r), cycles)
 
     # -- verification: run both and compare ---------------------------------
 
@@ -647,6 +751,8 @@ class Harness:
                     went_up = rets.index((r["pc"], r["s"]))
                     ret = rets[went_up][0]
                     break
+                if r["pc"] == COPY_DASH:
+                    self._watch(r)
                 if r["pc"] in JUMP_TARGETS:
                     went_up = "jump"
                     ret = r["pc"]
@@ -692,7 +798,7 @@ class Harness:
         for name in ("a", "x", "y", "c", "z", "n", "v", "i"):
             if name not in e.ignore and getattr(g, name) != getattr(want, name):
                 problems.append(f"{name.upper()}={getattr(g, name)} but original {getattr(want, name)}")
-        if bytes(mem) != after:
+        if not _same_memory(mem, after, s_low):
             # (the stack below where the original's stack pointer went is
             # scratch; the rest of page 1 holds data, positionNumber for one)
             diffs = [i for i in range(0x10000)
@@ -756,7 +862,7 @@ class Harness:
         it = iter(e.fn(g))
         start, start_vdu = bytes(mem), vdu0     # where both start this stretch
         seg_cyc = r0["cyc"]
-        waits = 0
+        waits = own = 0
         s_low = s0
         cpu.set(pc=addr)
         while True:
@@ -775,6 +881,8 @@ class Harness:
                     if (r["pc"], r["s"]) == ret:
                         w = None
                         break
+                    if r["pc"] == COPY_DASH:
+                        self._watch(r)
                     if r["pc"] in JUMP_TARGETS:
                         w = ("jump", r["pc"], r["s"])
                         break
@@ -802,6 +910,8 @@ class Harness:
                         got = None
                     except Jump as j:
                         got = ("jump", j.pc, j.s)
+                    if isinstance(got, tuple) and got[0] == "spend":
+                        got = got[1]                # (a wait inside a callee)
                     if got != w:
                         def where(v):
                             if v is None:
@@ -822,7 +932,7 @@ class Harness:
                         if name not in e.ignore and getattr(g, name) != getattr(want, name):
                             problems.append(f"{name.upper()}={getattr(g, name)} but original "
                                             f"{getattr(want, name)}")
-                if bytes(mem) != end:
+                if not _same_memory(mem, end, s_low):
                     diffs = [i for i in range(0x10000)
                              if mem[i] != end[i] and not 0x100 + s_low <= i < 0x200
                              and i not in self.planted]
@@ -840,10 +950,12 @@ class Harness:
             if not isinstance(w, int):
                 break
             waits += 1
+            if w in e.own_waits or not e.own_waits:
+                own += 1
             e.wait_measured.setdefault(w, []).append(elapsed)
             ms = e.wait_measured[w]
             e.wait_cycles[w] = sum(ms) // len(ms)
-            if self.sample > 1 and waits >= 400:
+            if self.sample > 1 and own >= 400:
                 # A long call (FinishRace runs thousands of passes): like the
                 # sampling of calls, check its first 400 stretches and hand
                 # the rest to the Python, which carries on as in the game
@@ -873,6 +985,292 @@ class Harness:
         mem[0x100 + ((s - 1) & 0xFF)] = m_ret & 0xFF
         cpu.set(s=(s - 2) & 0xFF)
         self.mc.spend(elapsed)
+
+    # -- calls made from Python ---------------------------------------------
+
+    def _due(self, e) -> bool:
+        """Is this call of e due a check (its first 400, then one in `sample`)?"""
+        if e.calls < 400 or not (e.calls + e.skipped) % self.sample:
+            return True
+        e.skipped += 1
+        return False
+
+    def python_call(self, e, g):
+        """A converted routine called by a Python routine that is not itself
+        being checked: run it, checking it if it is due, as for a call from
+        the 6502."""
+        copy = e.addr == COPY_DASH and self.moving
+        to_menus = copy and g.a & 0x80
+        if to_menus:
+            self._code_leaving()
+        if self.verify and self._due(e):
+            self._check_python_call(e, g)
+        else:
+            if not self.verify:
+                e.calls += 1
+            e.fn(g)
+        if copy and not to_menus:
+            self._code_arrived()
+
+    def python_wait(self, e, g):
+        """The same for a waiting routine (a generator)."""
+        if self.verify and self._due(e):
+            return (yield from self._check_python_wait(e, g))
+        if not self.verify:
+            e.calls += 1
+        return (yield from _costed(e, e.fn(g)))
+
+    def _entry_state(self, e, g):
+        """Set the CPU up to run the original as the Python call would: the
+        registers and stack pointer from g, and return addresses of its own
+        (SENTINELS) where a JSR would have put the caller's. Returns what is
+        needed to put everything back."""
+        cpu, mem = self.mc.cpu, self.mc.mem
+        c_out = cpu.get()
+        s0 = g.s
+        slots = [0x100 + ((s0 + k) & 0xFF) for k in (1, 2, 3, 4)]
+        kept = [mem[a] for a in slots]
+        for k, sent in enumerate(SENTINELS):
+            mem[slots[2 * k]] = (sent - 1) & 0xFF
+            mem[slots[2 * k + 1]] = (sent - 1) >> 8
+        cpu.set(a=g.a, x=g.x, y=g.y, s=s0, p=g.flags(c_out["p"]), pc=e.addr)
+        rets = [(SENTINELS[0], (s0 + 2) & 0xFF), (SENTINELS[1], (s0 + 4) & 0xFF)]
+        return c_out, slots, kept, rets
+
+    def _leave_state(self, c_out, slots, kept, g, r1):
+        """Back to the Python caller: its stack bytes and CPU as they were, and
+        g holding the original's registers."""
+        mem = self.mc.mem
+        for a, v in zip(slots, kept):
+            mem[a] = v
+        s = g.s
+        g.load(r1)
+        g.s = s
+        self.mc.cpu.set(a=c_out["a"], x=c_out["x"], y=c_out["y"], s=c_out["s"],
+                        p=c_out["p"], pc=c_out["pc"])
+
+    def _compare(self, e, g, r1, after, s_low, problems, at=""):
+        want = G(self.mc)
+        want.load(r1)
+        for name in ("a", "x", "y", "c", "z", "n", "v", "i"):
+            if name not in e.ignore and getattr(g, name) != getattr(want, name):
+                problems.append(f"{name.upper()}={getattr(g, name)} but original {getattr(want, name)}")
+        mem = self.mc.mem
+        if not _same_memory(mem, after, s_low):
+            diffs = [i for i in range(0x10000)
+                     if mem[i] != after[i] and not 0x100 + s_low <= i < 0x200
+                     and i not in self.planted]
+            for i in diffs[:6]:
+                problems.append(f"{at}{_describe(i)} = &{mem[i]:02X} but original &{after[i]:02X}")
+            if len(diffs) > 6:
+                problems.append(f"... and {len(diffs) - 6} more bytes")
+
+    def _check_python_call(self, e, g):
+        """Check a call made from Python, as _verify checks one from the 6502:
+        the original from g's state, then the Python, then compare. The
+        caller carries on from the original's result."""
+        mc, cpu, mem = self.mc, self.mc.cpu, self.mc.mem
+        s0, up0 = g.s, g.up
+        c_out, slots, kept, rets = self._entry_state(e, g)
+        r0 = cpu.get()
+        before = bytes(mem)
+        vdu0 = _vdu_state(mc)
+
+        # 1. The original
+        self._set_traps(False)
+        log: list = []
+        real = mc.trap, mc.io_read, mc.io_write
+        self._record(mc, log)
+        steps = 0
+        s_low = s0
+        try:
+            while True:
+                cpu.step()
+                steps += 1
+                r = cpu.get()
+                if r["s"] < s_low:
+                    s_low = r["s"]
+                if (r["pc"], r["s"]) in rets:
+                    went_up = rets.index((r["pc"], r["s"]))
+                    break
+                if r["pc"] == COPY_DASH:
+                    self._watch(r)
+                if r["pc"] in JUMP_TARGETS:
+                    went_up = "jump"
+                    break
+                if steps > 2_000_000:
+                    raise RuntimeError(f"{e.name}: original did not return")
+        finally:
+            mc.trap, mc.io_read, mc.io_write = real
+            self._set_traps(True)
+        r1 = cpu.get()
+        after = bytes(mem)
+        vdu1 = _vdu_state(mc)
+
+        # 2. The Python, from the same state
+        mem[:] = before
+        _set_vdu_state(mc, vdu0)
+        g.up = 0
+        g.replay = list(log)
+        problems: list[str] = []
+        try:
+            try:
+                e.fn(g)
+                jumped = None
+            except Jump as j:
+                jumped = j
+            if went_up == "jump" or jumped:
+                if not jumped:
+                    problems.append(f"returned but the original jumped to &{r1['pc']:04X}")
+                elif went_up != "jump":
+                    problems.append(f"{jumped} but the original returned")
+                elif (jumped.pc, jumped.s) != (r1["pc"], r1["s"]):
+                    problems.append(f"{jumped} but the original jumped to &{r1['pc']:04X} "
+                                    f"with S=&{r1['s']:02X}")
+            elif g.up != went_up:
+                problems.append(f"returned {g.up} levels up but original {went_up}")
+            if g.replay:
+                problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
+        except Mismatch as ex:
+            problems.append(str(ex))
+        finally:
+            g.replay = None
+        self._compare(e, g, r1, after, s_low, problems)
+        e.calls += 1
+        e.measured += r1["cyc"] - r0["cyc"]
+        e.cycles = e.measured // e.calls
+        if problems and len(e.failures) < 5:
+            e.failures.append(f"call {e.calls}, from Python (A={r0['a']} X={r0['x']} "
+                              f"Y={r0['y']}): " + "; ".join(problems))
+
+        # 3. Carry on from the original's result
+        mem[:] = after
+        _set_vdu_state(mc, vdu1)
+        self._leave_state(c_out, slots, kept, g, r1)
+        cpu.set(cyc=c_out["cyc"])
+        if went_up == "jump":
+            raise Jump(r1["pc"], r1["s"])
+        g.up = up0 + went_up
+
+    def _check_python_wait(self, e, g):
+        """Check a waiting routine called from Python, as _check_waiting
+        does for one called from the 6502: the original and the Python a
+        stretch at a time, compared at each wait. At each wait this yields
+        ("spend", W, cycles) to the routine driving the Python caller, with
+        the CPU in the original's state, so time passes below the original's
+        stack."""
+        mc, cpu, mem = self.mc, self.mc.cpu, self.mc.mem
+        s0 = g.s
+        c_out, slots, kept, rets = self._entry_state(e, g)
+        ret = rets[0]
+        r0 = cpu.get()
+        real = mc.trap, mc.io_read, mc.io_write
+        problems: list[str] = []
+        g.up = 0
+        it = iter(e.fn(g))
+        start, start_vdu = bytes(mem), _vdu_state(mc)
+        seg_cyc = r0["cyc"]
+        waits = own = 0
+        s_low = s0
+        while True:
+            # 1. The original, to its next wait or its end
+            self._set_traps(False)
+            log: list = []
+            self._record(mc, log)
+            steps = 0
+            try:
+                while True:
+                    cpu.step()
+                    steps += 1
+                    r = cpu.get()
+                    if r["s"] < s_low:
+                        s_low = r["s"]
+                    if (r["pc"], r["s"]) == ret:
+                        w = None
+                        break
+                    if r["pc"] == COPY_DASH:
+                        self._watch(r)
+                    if r["pc"] in JUMP_TARGETS:
+                        w = ("jump", r["pc"], r["s"])
+                        break
+                    if r["pc"] in WAIT_POINTS:
+                        w = r["pc"]
+                        break
+                    if steps > 2_000_000:
+                        raise RuntimeError(f"{e.name}: original did not reach a wait or return")
+            finally:
+                mc.trap, mc.io_read, mc.io_write = real
+                self._set_traps(True)
+            r1 = cpu.get()
+            end, end_vdu = bytes(mem), _vdu_state(mc)
+            elapsed = r1["cyc"] - seg_cyc
+
+            # 2. The Python, from the same state, to the same place
+            if not problems:
+                mem[:] = start
+                _set_vdu_state(mc, start_vdu)
+                g.replay = log
+                try:
+                    try:
+                        got = next(it)
+                    except StopIteration:
+                        got = None
+                    except Jump as j:
+                        got = ("jump", j.pc, j.s)
+                    if isinstance(got, tuple) and got[0] == "spend":
+                        got = got[1]                # (a wait inside a callee)
+                    if got != w:
+                        problems.append(f"after {waits} waits the Python {_where(got)} "
+                                        f"but the original {_where(w)}")
+                    if g.replay:
+                        problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
+                except Mismatch as ex:
+                    problems.append(str(ex))
+                finally:
+                    g.replay = None
+                at = f"at wait {waits + 1} (&{w:04X}): " if isinstance(w, int) else ""
+                if isinstance(w, int):
+                    # (registers are only compared at the end)
+                    self._compare(e, _Regs(r1), r1, end, s_low, problems, at)
+                else:
+                    self._compare(e, g, r1, end, s_low, problems, at)
+                mem[:] = end
+                _set_vdu_state(mc, end_vdu)
+
+            cpu.set(cyc=seg_cyc)
+            if not isinstance(w, int):
+                break
+            waits += 1
+            if w in e.own_waits or not e.own_waits:
+                own += 1
+            e.wait_measured.setdefault(w, []).append(elapsed)
+            ms = e.wait_measured[w]
+            e.wait_cycles[w] = sum(ms) // len(ms)
+            if self.sample > 1 and own >= 400:
+                # A long call: hand the rest to the Python (see _check_waiting)
+                e.calls += 1
+                if problems and len(e.failures) < 5:
+                    e.failures.append(f"call {e.calls}, from Python (A={r0['a']} X={r0['x']} "
+                                      f"Y={r0['y']}): " + "; ".join(problems))
+                yield ("spend", w, elapsed)
+                for a, v in zip(slots, kept):
+                    mem[a] = v
+                cpu.set(s=c_out["s"])
+                return (yield from _costed(e, it))
+            yield ("spend", w, elapsed)         # (parked: time passes)
+            cpu.set(pc=w, a=r1["a"], x=r1["x"], y=r1["y"], p=r1["p"], s=r1["s"])
+            start, start_vdu = bytes(mem), _vdu_state(mc)
+            seg_cyc = cpu.cyc
+
+        e.calls += 1
+        e.measured += elapsed
+        e.cycles = e.measured // e.calls
+        if problems and len(e.failures) < 5:
+            e.failures.append(f"call {e.calls}, from Python (A={r0['a']} X={r0['x']} "
+                              f"Y={r0['y']}): " + "; ".join(problems))
+        self._leave_state(c_out, slots, kept, g, r1)
+        if w is not None:
+            raise Jump(w[1], w[2])
 
     def _record(self, mc, log: list):
         """While the original runs, note every MOS call and hardware read."""

@@ -2,6 +2,10 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .drivers import GetDriverAddress
+from .screen_buffer import ResetTrackLines
+from .sound import DefineEnvelope, FlushSoundBuffers
+from .text import GetNumberFromText
 
 
 @routine()
@@ -228,3 +232,164 @@ def ProcessDrivingKeys(g):
             a = g.nz(6)
     g.a = m[S.gearNumber] = a
     PrintGearNumber(g)
+
+
+# The routines below wait, so they are generators: `yield W` marks where the
+# original waits (see WAIT_POINTS in harness.py), and callers use `yield from`.
+
+@routine()
+def GetTextInput(g):
+    """Read a line of up to X characters from the keyboard into the buffer
+    at (Y A), echoing it and padding it with spaces to X characters; SPACE
+    is ignored at the start of the line. Waits for each key."""
+    m = g.m
+    m[S.P] = g.a
+    m[S.Q] = g.y
+    m[S.W] = g.x
+    g.a = g.nz(2)                           # input from the keyboard
+    g.x = g.nz(0)
+    g.osbyte()
+    g.a = g.nz(21)                          # flush the keyboard buffer
+    g.x = g.nz(0)
+    g.osbyte()
+    g.y = g.nz(0)                           # text1
+    while True:
+        yield from g.osrdch()               # text2
+        if g.c:                             # text7: ESCAPE: acknowledge it
+            g.a = g.nz(g.y)
+            saved = g.a                     # (PHA)
+            g.a = g.nz(126)
+            g.osbyte()
+            g.a = g.nz(saved)               # (PLA)
+            g.y = g.nz(g.a)
+            continue
+        g.cmp(g.a, 13)
+        if g.z:
+            break                           # RETURN
+        g.cmp(g.a, ord(" "))
+        if not g.c:
+            continue                        # control characters are ignored
+        if g.z:                             # SPACE
+            g.cmp(g.y, 0)
+            if g.z:
+                continue
+        g.cmp(g.a, 127)                     # text3
+        if g.c:
+            if not g.z:
+                continue
+            g.y = g.dec(g.y)                # DELETE
+            if g.n:
+                g.y = g.nz(0)               # (BMI text1)
+                continue
+        else:
+            g.cmp(g.y, m[S.W])              # text4
+            if g.z:
+                g.a = g.nz(7)               # the buffer is full: beep
+            else:
+                m[((m[S.P] | (m[S.Q] << 8)) + g.y) & 0xFFFF] = g.a     # text5
+                g.y = g.inc(g.y)
+        g.oswrch()                          # text6
+    while True:                             # text9: pad with spaces
+        g.cmp(g.y, m[S.W])
+        if g.z:
+            return
+        g.a = g.nz(ord(" "))                # text10
+        m[((m[S.P] | (m[S.Q] << 8)) + g.y) & 0xFFFF] = g.a
+        g.y = g.inc(g.y)                    # text8
+
+
+@routine()
+def GetNumberInput(g):
+    """Read a number of up to two digits from the keyboard into T, asking
+    again (deleting what was typed) until it is a valid number."""
+    while True:
+        g.a = g.nz(S.T & 0xFF)
+        g.y = g.nz(S.T >> 8)
+        g.x = g.nz(2)
+        yield from GetTextInput(g)
+        g.jsr(GetNumberFromText)
+        if not g.c:
+            return                          # numb2
+        while True:                         # numb1: delete what was typed
+            g.y = g.dec(g.y)
+            if g.n:
+                break                       # (BMI GetNumberInput)
+            g.a = g.nz(127)
+            g.oswrch()
+
+
+@routine()
+def GetDriverName(g):
+    """Read the current player's name (12 characters) from the keyboard."""
+    g.x = g.nz(g.m[S.currentPlayer])
+    g.jsr(GetDriverAddress)
+    g.x = g.nz(12)
+    yield from GetTextInput(g)
+
+
+@routine(waits=(S.shif4,))
+def ProcessShiftedKeys(g):
+    """Check the shifted configuration keys (Y is the number of keys to
+    check, less one) and act on them: pause the game (waiting, with the
+    track lines reset, until the unpause key), and change the volume."""
+    m = g.m
+    m[S.T] = g.y
+    g.x = g.nz(0xFF)
+    g.jsr(ScanKeyboard)                     # SHIFT
+    if not g.z:
+        return                              # shif10
+    g.y = g.nz(m[S.T])
+    while True:                             # shif1
+        m[S.T] = g.y
+        g.x = g.nz(m[S.shiftedKeys + g.y])
+        g.jsr(ScanKeyboard)
+        if g.z:                             # shif2: this key is pressed
+            g.y = g.nz(m[S.T])
+            g.a = g.nz(m[S.configKeys + g.y] & 0x0F)
+            g.x = g.nz(g.a)
+            g.a = g.nz(m[S.configKeys + g.y] & 0xF0)
+            m[S.configStop + g.x] = g.a
+            break
+        g.y = g.nz(m[S.T])
+        g.y = g.dec(g.y)
+        if g.n:
+            break                           # (BMI shif3)
+    g.a = g.nz(m[S.configPause])            # shif3
+    if not g.z:
+        if g.n:                             # pause
+            g.jsr(FlushSoundBuffers)
+            while True:
+                yield S.shif4
+                g.jsr(ResetTrackLines)
+                g.x = g.nz(0xA6)
+                g.jsr(ScanKeyboard)
+                if g.z:
+                    break
+        m[S.soundRevCount] = g.inc(m[S.soundRevCount])  # shif5
+        g.a = m[S.configPause] = g.nz(0)
+    g.y = g.nz(m[S.volumeLevel])            # shif6
+    g.a = g.nz(m[S.mainLoopCounterLo] & 1)
+    if g.z:
+        g.a = g.nz(m[S.configVolume])
+        if g.z:
+            return                          # shif10
+        change = True
+        if not g.n:                         # shif7: quieter
+            g.y = g.dec(g.y)
+            g.cmp(g.y, 241)
+            change = g.c
+        else:                               # louder
+            g.y = g.inc(g.y)
+            if not g.z and not g.n:
+                change = False              # (BPL shif9)
+        if change:                          # shif8
+            m[S.volumeLevel] = g.y
+            g.a = g.nz(g.y)
+            g.a = g.nz(g.a ^ 0xFF)
+            g.c = 0
+            g.a = g.adc(g.a, 1)
+            g.a = m[S.envelopeData + 12] = g.asl(g.asl(g.asl(g.a)))
+            g.a = g.nz(0)
+            g.jsr(DefineEnvelope)
+            m[S.soundRevCount] = g.inc(m[S.soundRevCount])
+    g.a = m[S.configVolume] = g.nz(0)       # shif9

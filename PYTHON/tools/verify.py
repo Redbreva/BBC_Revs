@@ -34,6 +34,7 @@ HYBRID = "--hybrid" in sys.argv
 FULL = "--full" in sys.argv       # check every single call (slow)
 SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
 SHIFT, RIGHT, F1, F2 = 1, 122, 114, 115
+COPY, DELETE = 106, 90
 
 mc = None
 h = None
@@ -253,6 +254,12 @@ fire(); run(30)                             # change down
 mc.adc[2] = 0x8000; run(30)
 mc.keys_down.update((SHIFT, F1)); run(10); mc.keys_down.difference_update((SHIFT, F1)); run(10)
 state("after joystick stint")
+# Pause with SHIFT+COPY; ProcessShiftedKeys then waits in its pause loop
+# until DELETE is pressed
+mc.keys_down.update((SHIFT, COPY)); run(10); mc.keys_down.difference_update((SHIFT, COPY))
+run(60)
+print(f"paused: {'yes' if mc.mem[sym.configPause] & 0x80 else 'NO'}")
+press(DELETE); run(20)
 # SHIFT and right arrow restart the game from the main menu, which runs
 # InitialiseDrivers and PrintHeaderChecks with the harness installed
 mc.keys_down.update((SHIFT, RIGHT)); run(20); mc.keys_down.difference_update((SHIFT, RIGHT))
@@ -348,7 +355,7 @@ unused = sum(1 for e in ROUTINES.values() if not e.calls and not e.inner)
 print(f"\n{total} converted entry points: {total - failed - unused} verified, "
       f"{failed} failing, {unused} not reached by this session")
 if not failed:
-    costs = {e.name: e.cycles for e in ROUTINES.values() if e.calls or e.cycles}
+    costs = {k: v for e in ROUTINES.values() if e.calls or e.cycles for k, v in e.costs().items()}
     (ROOT / "revs" / "cycle_costs.json").write_text(json.dumps(costs, indent=1, sort_keys=True))
 
 # Progress list: every subroutine in the original source, and whether its

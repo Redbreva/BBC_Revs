@@ -241,6 +241,10 @@ type_in("30\r")
 press(SPACE); run(200)
 drive()
 leave_track()                   # test shortcut: call time on qualifying now
+# A fast qualifying lap for the player (the game's own BCD lap time bytes), so
+# they start the race from pole with the whole field behind them
+p = mc.mem[sym.currentPlayer]
+mc.mem[sym.bestLapMinutes + p], mc.mem[sym.bestLapSeconds + p], mc.mem[sym.bestLapTenths + p] = 0, 0x30, 0
 space_until("START RACE")
 state("after qualifying")
 choose(KEY_2)                   # start race
@@ -253,7 +257,16 @@ press(SPACE)
 wait_for(lambda: not mc.ula_ctrl & 2)
 run(500)                        # on the grid, waiting for the lights
 state("on grid")
-drive()
+# Lead away from pole at the green light, then brake hard with the pack right
+# behind, so the car following runs into us (ProcessContact pushes a car off
+# the track after a bad enough collision in a race: PushCarOffTrack)
+start_engine()
+mc.keys_down.add(S)
+wait_for(lambda: mc.mem[sym.raceStarting] < 41, 1500)
+press(Q, 6); run(150)
+press(Q, 6); run(100)
+mc.keys_down.discard(S)
+mc.keys_down.add(A); run(200); mc.keys_down.discard(A)
 run(300)
 state("race")
 leave_track()                   # test shortcut: end the race early

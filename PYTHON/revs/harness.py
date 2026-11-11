@@ -42,9 +42,8 @@ NAMES = {v: k for k, v in sorted(vars(symbols).items(), reverse=True)
 
 
 class Entry:
-    def __init__(self, fn, name: str, offset: int, ignore: str, levels_up: int = 0):
+    def __init__(self, fn, name: str, offset: int, ignore: str):
         self.fn = fn
-        self.levels_up = levels_up      # extra return addresses it discards
         self.name = name + (f"{offset:+d}" if offset else "")
         self.addr = getattr(symbols, name) + offset
         self.ignore = set(ignore.split())
@@ -56,15 +55,17 @@ class Entry:
         self.inner = 0                  # calls made by other converted routines
 
 
-def routine(name: str | None = None, offset: int = 0, ignore: str = "", levels_up: int = 0):
+def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
     """Register a converted routine. `offset` selects an alternative entry
     point (e.g. MakeSound-3). `ignore` lists registers/flags (from "a x y c z
     n v") whose exit values are scratch in the original and not reproduced.
-    `levels_up` is for a routine that removes its caller's return address
-    from the stack as well as returning (StopDrawingEdge): it returns to its
-    caller's caller."""
+
+    A routine that returns past its caller (StopDrawingEdge removes its
+    caller's return address; DrawVergeByteLeft branches to it) sets g.up to
+    the number of extra return addresses it drops. A Python routine that
+    calls one with JSR must then return at once, with g.up one less."""
     def deco(fn):
-        e = Entry(fn, name or fn.__name__, offset, ignore, levels_up)
+        e = Entry(fn, name or fn.__name__, offset, ignore)
         ROUTINES[e.addr] = e
 
         def counted(g):
@@ -84,13 +85,14 @@ class Mismatch(Exception):
 class G:
     """What a converted routine sees: registers, flags, memory, the machine."""
 
-    __slots__ = ("m", "a", "x", "y", "s", "c", "z", "n", "v", "mc", "replay", "io_log")
+    __slots__ = ("m", "a", "x", "y", "s", "up", "c", "z", "n", "v", "mc", "replay", "io_log")
 
     def __init__(self, mc):
         self.mc = mc
         self.m = mc.mem
         self.a = self.x = self.y = 0
         self.s = 0xFF               # the stack pointer on entry (read only)
+        self.up = 0                 # extra return addresses dropped (see routine)
         self.c = self.z = self.n = self.v = 0
         self.replay = None          # in verify mode: the original's MOS/IO calls
         self.io_log = None
@@ -355,11 +357,12 @@ class Harness:
         e, g, cpu = ROUTINES[addr], self.g, self.mc.cpu
         r = cpu.get()
         g.load(r)
+        g.up = 0
         e.fn(g)
         e.calls += 1
         cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]))
-        if e.levels_up:
-            cpu.set(s=(r["s"] + 2 * e.levels_up) & 0xFF)   # drop the caller's return address
+        if g.up:
+            cpu.set(s=(r["s"] + 2 * g.up) & 0xFF)          # drop the caller's return address
         if e.cycles > 150:
             self.mc.spend(e.cycles)                 # stays interruptible
         else:
@@ -379,9 +382,12 @@ class Harness:
         before = bytes(mem)
         vdu0 = _vdu_state(mc)
         s0 = r0["s"]
-        up = 2 * e.levels_up                    # where it returns to, and the stack then
-        lo, hi = 0x100 + ((s0 + 1 + up) & 0xFF), 0x100 + ((s0 + 2 + up) & 0xFF)
-        ret = (mem[lo] | (mem[hi] << 8)) + 1
+        # Where it returns to, and the stack then: normally, or (for a routine
+        # that drops its caller's return address) to its caller's caller
+        rets = []
+        for up in (0, 1):
+            lo, hi = 0x100 + ((s0 + 1 + 2 * up) & 0xFF), 0x100 + ((s0 + 2 + 2 * up) & 0xFF)
+            rets.append(((mem[lo] | (mem[hi] << 8)) + 1, (s0 + 2 + 2 * up) & 0xFF))
 
         # 1. The original, single-stepped, with its MOS and hardware calls logged
         self._set_traps(False)
@@ -396,7 +402,9 @@ class Harness:
                 cpu.step()
                 steps += 1
                 r = cpu.get()
-                if r["pc"] == ret and r["s"] == (s0 + 2 + up) & 0xFF:
+                if (r["pc"], r["s"]) in rets:
+                    went_up = rets.index((r["pc"], r["s"]))
+                    ret = rets[went_up][0]
                     break
                 if steps > 2_000_000:
                     raise RuntimeError(f"{e.name}: original did not return")
@@ -411,10 +419,13 @@ class Harness:
         mem[:] = before
         _set_vdu_state(mc, vdu0)
         g.load(r0)
+        g.up = 0
         g.replay = list(log)
         problems: list[str] = []
         try:
             e.fn(g)
+            if g.up != went_up:
+                problems.append(f"returned {g.up} levels up but original {went_up}")
             if g.replay:
                 problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
         except Mismatch as ex:

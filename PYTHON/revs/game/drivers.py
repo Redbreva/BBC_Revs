@@ -595,3 +595,18 @@ def ProcessOvertaking(g):
         g.cmp(x, m[S.currentPosition])
         if g.z:
             return
+
+
+@routine()
+def PushCarOffTrack(g):
+    """Push car X off the track and out of the race (does nothing for X >=
+    20), then clear its total race time."""
+    m = g.m
+    x = g.x
+    g.cmp(x, 20)
+    if g.c:
+        return
+    g.a = g.nz(g.nz(g.nz(m[S.carRacingLine + x]) & 0x7F) | 0x45)
+    m[S.carSteering + x] = g.a
+    g.a = m[S.carStatus + x] = g.nz(0x91)
+    ClearTotalRaceTime(g)                   # (the 6502 code falls through)

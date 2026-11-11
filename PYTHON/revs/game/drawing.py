@@ -2,7 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .screen_buffer import GetColour
+from .screen_buffer import CheckDashData, GetColour
 from ..symbols import P, Q, R, T, U, V, backgroundColour
 
 
@@ -876,15 +876,84 @@ def UpdateDashboard(g):
     DrawDashboardLine(g)
 
 
-@routine(levels_up=1)
+@routine()
 def StopDrawingEdge(g):
     """Stop drawing the current verge edge: return from the routine that
-    called this one (DrawVergeByteLeft or DrawVergeByteRight), updating the
-    background colour first if updateBackground is set."""
+    called DrawVergeByteLeft or DrawVergeByteRight (they branch here),
+    updating the background colour first if updateBackground is set."""
     m = g.m
-    # TSX : INX : INX : TXS drops the caller's return address (the harness
-    # does the stack change itself, as declared by levels_up)
+    # TSX : INX : INX : TXS drops the caller's return address (g.up tells
+    # the harness, or a Python caller, to do the same)
     g.x = g.inc(g.inc(g.s))
+    g.up = 1
     g.a = g.nz(m[S.updateBackground])
     if not g.z:
         UpdateBackground(g)                 # (a tail jump in the original)
+
+
+def _y_step(g, addr, y):
+    """Run the NOP, INY or DEY that DrawSegmentEdge has written at addr,
+    and return the new Y."""
+    op = g.m[addr]
+    if op == 0xEA:
+        return y
+    if op == 0xC8:
+        return g.inc(y)
+    if op == 0x88:
+        return g.dec(y)
+    raise RuntimeError(f"verge byte routine: &{op:02X} at &{addr:04X}")
+
+
+def _draw_verge_byte(g, first, second, step_in, table_op, step_out):
+    """DrawVergeByteLeft and DrawVergeByteRight: the same code for two pairs
+    of dash data blocks, (S R) and (Q P), or (Q P) and (NN MM)."""
+    m = g.m
+    m[S.II] = g.a
+    y = _y_step(g, step_in, g.y)            # (modified: NOP, INY or DEY)
+    g.cmp(y, m[S.RR])
+    if g.z:                                 # reached the segment's pitch angle
+        g.y = y
+        return StopDrawingEdge(g)           # (a branch: it returns from our caller)
+    g.a = g.nz(m[S.UU])
+    table = m[table_op + 1] | (m[table_op + 2] << 8)    # (modified: which verge table)
+    m[(table + y) & 0xFFFF] = g.a
+    pa = ((m[first] | (m[first + 1] << 8)) + y) & 0xFFFF
+    pb = ((m[second] | (m[(second + 1) & 0xFF] << 8)) + y) & 0xFFFF
+    a = g.nz(m[pa])
+    draw = True
+    if not g.z:                             # verl6: something is already there
+        g.cmp(y, 44)
+        if not g.c:
+            g.a, g.y = a, y
+            CheckDashData(g)
+            draw = g.c
+        if draw:
+            g.cmp(a, 0x55)
+            if g.z:
+                a = g.nz(0)
+            a = g.nz(g.nz(a & m[S.pixelsToLeft + g.x]) | m[S.vergeEdgeRight + g.x])
+            if g.z:
+                a = g.nz(0x55)
+    else:
+        a = g.nz(m[S.objectPalette + g.x])
+    if draw:                                # verl3
+        m[pa] = a
+        m[pb] = g.nz(m[S.JJ])
+    g.a = g.nz(m[S.II])                     # verl4
+    g.y = _y_step(g, step_out, y)           # (modified: INY, DEY or NOP)
+    g.c = 0
+
+
+@routine()
+def DrawVergeByteLeft(g):
+    """Draw a verge edge byte (pixel X) on track line Y in the dash data
+    block at (S R), and the fill byte JJ to its right at (Q P); note the
+    block number UU in this verge's table. Stops drawing the edge (returning
+    from our caller) when Y reaches RR. A is preserved, C is cleared."""
+    _draw_verge_byte(g, R, P, S.verl1, S.verl2, S.verl5)
+
+
+@routine()
+def DrawVergeByteRight(g):
+    """As DrawVergeByteLeft, for the blocks at (Q P) and (NN MM)."""
+    _draw_verge_byte(g, P, S.MM, S.verb1, S.verb2, S.verb5)

@@ -233,6 +233,11 @@ class Machine:
                 target = sv.t1_at
             if uv.t1_at is not None and uv.t1_at < target:
                 target = uv.t1_at
+            if (sv.irq() or uv.irq()) and cpu.get()["fi"]:
+                # An interrupt is waiting while interrupts are masked: the 6502
+                # takes it as soon as they are unmasked (after RTI or CLI), so
+                # go an instruction at a time until then, not to the next event
+                target = min(target, cpu.cyc + 1)
             now = cpu.run(target)
             if sv.t1_at is not None and sv.t1_at <= now:
                 sv.expire_t1()

@@ -244,13 +244,24 @@ class G:
             self.io_log.append((kind, args, result))
         return result
 
+    # _no_mos_time: the oracle's MOS stubs add the MOS's own running time to
+    # the cycle count. When a Python routine makes the call, that time is
+    # already in the routine's measured cost (spent in the interruptible way
+    # when it returns), so it is not added again here: added inside the
+    # routine it was counted twice and, worse, in one uninterruptible lump
+    # (a run of characters through PrintCharacter's OSWORD 10 took thousands
+    # of cycles at once, the screen interrupts missed a section, and the
+    # sky palette switch stayed 24 lines late from then on).
+
     def osbyte(self):
         """OSBYTE with A, X, Y; results come back in X, Y and C."""
         def do():
             cpu = self.mc.cpu
+            cyc = cpu.cyc
             cpu.set(a=self.a, x=self.x, y=self.y, c=self.c)
             self.mc._osbyte(self.a, self.x, self.y)
             r = cpu.get()
+            cpu.set(cyc=cyc)                # (see _no_mos_time)
             return r["x"], r["y"], r["p"] & 1
         self.x, self.y, self.c = self._os("osbyte", (self.a, self.x, self.y), do)
 
@@ -261,7 +272,9 @@ class G:
         args = (self.a, block, bytes(self.m[block:block + n]))
 
         def do():
+            cyc = self.mc.cpu.cyc
             self.mc._osword(self.a, block)
+            self.mc.cpu.set(cyc=cyc)        # (see _no_mos_time)
             return bytes(self.m[block:block + 9]) if self.a == 10 else None
         result = self._os("osword", args, do)
         if result is not None:

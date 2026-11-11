@@ -190,6 +190,15 @@ palette part-way down each frame. The game's pace is also tied to these interrup
 * When Python stands in for a 6502 routine, the time the 6502 would have taken is spent with
   `machine.spend(cycles)`, which stays interruptible. Adding the cycles in one lump loses an
   interrupt and scrambles the screen; that bug has already happened once.
+* When a Python routine makes a MOS call (`g.osbyte`, `g.osword`), the oracle stub's own cycle
+  cost is not added: it is already in the routine's measured cost. Adding it inside the routine
+  made an uninterruptible lump (thousands of cycles for a line of text through
+  `PrintCharacter`), the screen interrupts missed their short sky section, and from then on the
+  sky showed program code (Mark saw this after a fence crash). `verify.py --hybrid` checks that
+  the first palette switch stays near line 28 on the track; verify mode itself can move it (the
+  original is stepped with interrupts held off), so it is not checked there.
+* The oracle takes a pending interrupt as soon as interrupts are unmasked (after RTI or CLI), as
+  the 6502 does; before, it waited until the next timer or vsync event.
 * The per-routine costs are measured by verify and saved in `revs/cycle_costs.json`. Keep that file
   committed and current. Do not reset it.
 * A field is 20 ms (40,000 CPU cycles) because the custom mode uses interlaced sync, and the vsync

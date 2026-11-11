@@ -156,8 +156,27 @@ def check_moving_code():
                              f"screen byte &{mc.mem[run]:02X}")
 
 
+def check_screen_phase():
+    """On the track, the first palette switch (blue sky) comes at screen line
+    28 (29 to 31 for a frame now and then). If the screen interrupts have
+    slipped, it stays much later and program code shows in the sky.
+    Checked with --hybrid only: that is the mixed game as the window runs it.
+    In verify mode the original is stepped with interrupts held off, which
+    can itself move the screen interrupts (it does not affect the
+    comparisons)."""
+    if not HYBRID or mc.ula_ctrl & 2 or not last_frame:
+        return
+    from revs.oracle.video import CYCLES_PER_LINE
+    (start, _), log = last_frame
+    if log:
+        line = round((log[0][0] - start) / CYCLES_PER_LINE)
+        if line > 34:
+            raise SystemExit(f"screen interrupts out of step: first palette switch at line {line}, not 28")
+
+
 def state(tag):
     check_moving_code()
+    check_screen_phase()
     print(f"{tag}: speed {mc.mem[sym.playerSpeedHi]}, gear {mc.mem[sym.gearNumber]}, "
           f"engine {'on' if mc.mem[sym.engineStatus] else 'off'}, "
           f"{'on track' if not mc.ula_ctrl & 2 else 'in menus'}")

@@ -6,10 +6,11 @@ from .driving_model import GetCarInSegment, SquealTyres
 from .screen_buffer import DrawFence
 from .sound import FlushSoundBuffers, MakeSound_minus3
 from .maths import Absolute8Bit, Divide16x16, GetObjectDistance
+from .track_geometry import GetVergeAndMarkers
 from .track_geometry import (AddScaledVector, GetSectionCoord, GetSectionYawAngle, MoveObjectBack,
                              MoveObjectForward, SetSectionPointers, ShuffleSectionList,
                              SpinTrackSection)
-from ..symbols import SS, T, V, objectNumber, objectStatus
+from ..symbols import SS, T, U, V, objectNumber, objectStatus
 
 
 @routine()
@@ -570,3 +571,278 @@ def GetSectionAngles(g):
     g.cmp(7, m[S.prevHorizonIndex])
     if not g.c:
         m[S.horizonLine] = 7
+
+
+@routine()
+def GetSegmentAngles(g):
+    """Work from segment coordinate X towards the player, storing each
+    segment's yaw and pitch angles and verge data in the verge buffer from
+    entry A, and noting the nearest segment's distance (edgeDistance) and
+    direction (edgeYawAngle)."""
+    m = g.m
+    m[S.segmentListPointer] = g.a
+    g.a = g.nz(0)
+    m[S.segmentCounter] = 0
+    step = "gseg1"
+    while True:
+        if step == "gseg1":
+            GetSegmentYawAngle(g)
+            g.cmp(g.a, m[S.edgeDistanceHi])
+            if not g.c:
+                nearer = True
+            elif not g.z:
+                nearer = False
+            else:
+                g.a = g.nz(m[S.edgeDistanceLo])
+                g.cmp(g.a, m[S.K])
+                nearer = g.c
+            if nearer:                      # gseg2: the nearest segment so far
+                m[S.edgeDistanceHi] = g.nz(m[S.L])
+                m[S.edgeDistanceLo] = g.nz(m[S.K])
+                m[S.edgeSegmentNumber] = g.nz(m[S.segmentCounter])
+                g.y = g.nz(m[S.segmentListPointer])
+                m[S.edgeSegmentPointer] = g.y
+                g.a = m[S.edgeYawAngle] = g.nz(m[S.xVergeRightHi + g.y])
+            GetObjPitchAngle_minus2(g)      # gseg3
+            if g.c:
+                step = "gseg4"
+            elif not g.n:
+                step = "gseg10"
+            else:
+                step = "gseg4"
+        if step == "gseg4":
+            # Part 2: not visible, so try a segment a quarter of the size
+            g.a = g.nz(m[S.segmentCounter])
+            if g.z:
+                return
+            g.a = g.nz(0)
+            m[U] = 0
+            y = g.nz(m[S.prevSegmentOffset])
+            x = g.x
+            m[S.W] = x
+            while True:                     # gseg6: a quarter of the way along
+                g.c = 1
+                m[T] = g.sbc(m[S.xSegmentCoordILo + x], m[S.xSegmentCoordILo + y])
+                a = g.sbc(m[S.xSegmentCoordIHi + x], m[S.xSegmentCoordIHi + y])
+                g.c = 1 if g.n else 0
+                saved = g.php()
+                a = g.ror(a)
+                m[T] = g.ror(m[T])
+                g.plp(saved)
+                a = g.ror(a)
+                m[T] = g.ror(m[T])
+                m[V] = a
+                x = g.nz(m[U])
+                g.c = 0
+                m[S.xCoord1Lo + x] = g.adc(m[S.xSegmentCoordILo + y], m[T])
+                g.a = m[S.xCoord1Hi + x] = g.adc(m[S.xSegmentCoordIHi + y], m[V])
+                x = g.inc(x)
+                g.cmp(x, 3)
+                if g.z:
+                    break
+                m[U] = x
+                x = g.nz(m[S.W])
+                y = g.inc(y)
+                x = g.inc(x)
+                m[S.W] = x
+            g.x, g.y = g.nz(0xFA), y        # gseg8
+            GetSegmentYawAngle(g)
+            GetObjPitchAngle_minus2(g)
+            if g.c:
+                return
+            g.x = g.nz(m[S.prevSegmentOffset])
+            m[S.markerNumber] = g.nz(m[S.markersToDraw])
+            GetVergeAndMarkers(g)
+            g.a = m[S.markersToDraw] = g.nz(m[S.markerNumber])
+            m[S.segmentListPointer] = g.inc(m[S.segmentListPointer])
+            return
+        if step == "gseg10":
+            # Part 3: a visible segment
+            GetVergeAndMarkers(g)
+            g.a = g.nz(m[S.segmentCounter])
+            g.cmp(g.a, m[S.edgeSegmentNumber])
+            if not (g.z or not g.c):
+                g.y = g.nz(m[S.segmentListPointer])
+                a = g.nz(m[S.xVergeRightHi + g.y])
+                if g.n:
+                    a = g.nz(a ^ 0xFF)
+                g.cmp(a, 20)
+                if g.c:                     # off the side of the screen
+                    a = g.nz(m[S.xVergeRightHi - 1 + g.y])
+                    if g.n:
+                        a = g.nz(a ^ 0xFF)
+                    g.a = a
+                    g.cmp(a, 20)
+                    if g.c:
+                        return
+                    step = "gseg4"
+                    continue
+                g.a = a
+            x = g.x                         # gseg13: on to the next segment
+            m[S.prevSegmentOffset] = x
+            m[S.segmentListPointer] = g.inc(m[S.segmentListPointer])
+            m[S.segmentCounter] = g.inc(m[S.segmentCounter])
+            g.y = g.nz(m[S.segmentCounter])
+            g.cmp(g.y, 18)
+            if g.c:
+                return
+            m[T] = g.nz(m[S.segmentStep + g.y])
+            g.c = 1
+            a = g.sbc(g.nz(x), m[S.segmentOffset])
+            g.cmp(a, m[T])
+            if g.c:
+                a = g.nz(x)
+            else:
+                g.c = 0
+                a = g.adc(g.nz(x), 120)
+            g.c = 1
+            g.a = g.sbc(a, m[T])
+            g.x = g.nz(g.a)
+            step = "gseg1"
+
+
+@routine()
+def MoveCars(g):
+    """Move the computer drivers' cars: change each car's speed for the
+    track section and race conditions, move it along the track, and steer
+    it along its racing line."""
+    m = g.m
+    g.a = g.nz(m[S.raceStarting])
+    if g.n:
+        return
+    x = g.nz(20)
+    y = g.y
+    step = "mcar20"
+    while True:
+        if step == "mcar1":
+            g.a = g.nz(m[S.carStatus + x])
+            step = "mcar8" if g.n else "flag"
+        if step == "flag":
+            y = g.nz(m[S.objTrackSection + x])
+            a = g.nz(m[S.trackSectionFlag + y])
+            if g.n:                         # a section with a maximum speed
+                g.cmp(g.nz(m[S.carSpeedHi + x]), m[S.carSectionSpeed + x])
+                step = "mcar11" if g.c else "mcar3"
+            else:
+                a = g.lsr(a)
+                if g.c:
+                    step = "mcar3"
+                else:
+                    a = m[S.carSectionSpeed + x] = g.nz(m[S.trackDriverSpeed + y])
+                    g.c = 0
+                    a = g.sbc(a, m[S.carSpeedHi + x])
+                    if g.c:
+                        step = "mcar3"
+                    else:
+                        a = m[T] = g.nz(g.lsr(g.lsr(a)) | 0xC0)
+                        g.c = 1
+                        a = g.sbc(m[S.objSectionSegmt + x], m[S.trackSectionTurn + y])
+                        if g.c:
+                            step = "mcar11"
+                        else:
+                            g.cmp(a, m[T])
+                            step = "mcar8" if g.c else "mcar3"
+            g.a = a
+        if step == "mcar3":
+            a = g.nz(m[S.carSpeedHi + x])
+            g.cmp(a, 60)
+            if not g.c:
+                a = g.nz(22)
+            m[T] = a
+            a = g.nz(g.nz(m[S.carStatus + x]) & 0x40)
+            if not g.z:
+                a = g.nz(5)
+            g.c = 0
+            a = g.adc(a, m[S.driverSpeed + x])
+            g.bit(a, m[S.raceStarted])
+            if g.n:
+                a = g.sbc(a, m[S.trackRaceSlowdown])
+            y = g.nz(0)
+            g.c = 1
+            a = g.sbc(a, m[T])
+            if not g.c:
+                y = g.dec(y)
+            m[U] = y
+            step = "mcar9"
+        if step == "mcar8":
+            m[U] = g.nz(0xFF)
+            a = g.nz(0)
+            step = "mcar9"
+        if step == "mcar9":
+            a = g.asl(a)
+            m[U] = g.rol(m[U])
+            a = g.asl(a)
+            m[U] = g.rol(m[U])
+            g.c = 0
+            m[S.carSpeedLo + x] = g.adc(a, m[S.carSpeedLo + x])
+            a = g.adc(g.nz(m[U]), m[S.carSpeedHi + x])
+            g.cmp(a, 190)
+            if g.c:
+                a = g.nz(0)
+                m[S.carSpeedLo + x] = 0
+            m[S.carSpeedHi + x] = a
+            step = "mcar11"
+        if step == "mcar11":
+            g.a = g.nz(1)
+            m[V] = 1
+            while True:                     # mcar12: move it on, twice
+                g.c = 0
+                g.a = m[S.carProgress + x] = g.adc(g.nz(m[S.carSpeedHi + x]), m[S.carProgress + x])
+                if g.c:
+                    g.x, g.y = x, y
+                    MoveObjectForward(g)
+                    x, y = g.x, g.y
+                m[V] = g.dec(m[V])
+                if g.n:
+                    break
+            # Part 2: steering
+            a = g.asl(g.nz(m[objectStatus + x]))
+            if g.c:
+                step = "mcar20"
+            elif g.n:
+                step = "mcar17"
+            else:
+                step = "mcar17"
+                if g.nz(g.nz(m[S.carSteering + x]) & 0x40):
+                    g.nz(m[S.carRacingLine + x] ^ m[S.carSteering + x])
+                    if g.n:
+                        a = g.nz(m[S.carRacingLine + x])
+                        if g.n:
+                            g.cmp(a, 236)
+                            if g.c:
+                                m[S.carRacingLine + x] = g.dec(m[S.carRacingLine + x])
+                                step = "mcar20"
+                            else:
+                                g.cmp(a, 226)
+                                step = "mcar17" if not g.c else "mcar20"
+                        else:
+                            g.cmp(a, 20)
+                            if not g.c:
+                                m[S.carRacingLine + x] = g.inc(m[S.carRacingLine + x])
+                                step = "mcar20"
+                            else:
+                                g.cmp(a, 30)
+                                step = "mcar20" if not g.c else "mcar17"
+            g.a = a
+        if step == "mcar17":
+            a = g.nz(g.nz(m[S.carSteering + x]) & 0xBF)
+            g.c = 0
+            if g.n:
+                a = g.adc(g.nz(a ^ 0x7F), m[S.carRacingLine + x])
+                if g.c:
+                    m[S.carRacingLine + x] = a
+            else:
+                a = g.adc(a, m[S.carRacingLine + x])
+                if not g.c:
+                    m[S.carRacingLine + x] = a
+            g.a = a
+            step = "mcar20"
+        if step == "mcar20":
+            x = g.dec(x)
+            if g.n:
+                g.x, g.y = x, y
+                return
+            g.cmp(x, m[S.currentPlayer])
+            if g.z:
+                continue
+            step = "mcar1"

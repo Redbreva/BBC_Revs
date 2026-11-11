@@ -307,3 +307,66 @@ def PrintTimer(g):
     PrintCharacter(g)
     g.a = g.nz(m[S.bestLapTenths + g.x])
     Print2DigitBCD(g)
+
+
+@routine()
+def PrintBestLapTime(g):
+    """Print the player's best lap time, then the current lap time, in the
+    header."""
+    m = g.m
+    g.x = g.nz(32)
+    m[S.xCursor] = 32
+    g.x = g.inc(g.x)
+    m[S.yCursor] = g.x
+    g.x = g.nz(m[S.currentPlayer])
+    g.a = g.nz(0x26)
+    PrintTimer(g)
+    PrintLapTime(g)                         # (the 6502 code falls through)
+
+
+@routine()
+def PrintLapTime(g):
+    """Print the current lap time in the header."""
+    g.a = g.nz(0x28)
+    PrintLapTime_plus2(g)
+
+
+@routine("PrintLapTime", offset=2)
+def PrintLapTime_plus2(g):
+    """Print the current lap time in the header, in the format in A."""
+    m = g.m
+    g.x = g.nz(10)
+    m[S.xCursor] = 10
+    g.x = g.nz(33)
+    m[S.yCursor] = 33
+    g.x = g.nz(21)
+    PrintTimer(g)
+
+
+@routine()
+def UpdatePositionInfo(g):
+    """Apply any change to the player's race position and print it, and
+    reprint the drivers in front and behind if they have changed."""
+    m = g.m
+    g.a = g.nz(m[S.positionChangeBCD])
+    if not g.z:
+        g.c = 0
+        g.a = m[S.currentPositionBCD] = g.adc_decimal(g.a, m[S.currentPositionBCD])
+        if not g.z:
+            g.cmp(g.a, 0x21)
+            if not g.c:
+                g.x = g.nz(0)
+                m[S.positionChangeBCD] = 0
+                m[S.G] = 0
+                g.x = g.nz(10)
+                g.y = g.nz(24)
+                Print2DigitBCD_minus6(g)
+    g.bit(g.a, m[S.updateDriverInfo])
+    if g.n:
+        g.y = g.nz(m[S.positionAhead])
+        g.a = g.nz(24)
+        PrintNearestDriver(g)
+        g.y = g.nz(m[S.positionBehind])
+        g.a = g.nz(33)
+        PrintNearestDriver(g)
+    m[S.updateDriverInfo] = g.lsr(m[S.updateDriverInfo])

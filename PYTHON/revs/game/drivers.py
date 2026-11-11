@@ -453,3 +453,145 @@ def InitialiseDrivers(g):
         g.a = g.nz(x)
         if not g.a:
             break
+
+
+@routine()
+def ProcessOvertaking(g):
+    """For each car from the player's position backwards round the order:
+    swap it with the car ahead if it has passed it, otherwise set its
+    steering and status for following or overtaking it."""
+    m = g.m
+    x = g.nz(m[S.currentPosition])
+    while True:
+        m[W] = x                            # tact1
+        a = m[T] = g.nz(m[S.driversInOrder + x])
+        g.x = x
+        GetPositionAhead(g)
+        g.a = g.nz(m[S.driversInOrder + g.x])
+        m[G] = g.x
+        y = g.nz(g.a)
+        x = g.nz(m[T])
+        g.a = g.nz(0)
+        m[S.N] = 0
+        m[S.carSteering + x] = 0
+        g.x, g.y = x, y
+        CompareCarSegments(g)
+        x, y, a = g.x, g.y, g.a
+        step = "tact18"
+        if not g.c:
+            if not g.n:
+                step = "tact5"
+            else:
+                g.cmp(a, 0xF6)
+                if g.c:                     # it has passed the car ahead
+                    g.x, g.y = g.nz(m[W]), g.nz(m[G])
+                    SwapDriverPosition(g)
+                    x, y = g.x, g.y
+                    g.c = 1
+                    m[S.updateDriverInfo] = g.ror(m[S.updateDriverInfo])
+                    g.cmp(y, m[S.currentPlayer])
+                    t = None
+                    if g.z:
+                        t = 0x99            # the player has been passed
+                    else:
+                        g.cmp(x, m[S.currentPlayer])
+                        if g.z:
+                            t = 0x01        # the player has passed someone
+                    if t is not None:
+                        g.a = m[T] = g.nz(t)
+                        a = g.nz(m[S.driverLapNumber + y])
+                        m[S.H] = g.rol(m[S.H])
+                        a = g.sbc(a, m[S.driverLapNumber + x])
+                        if g.z:             # on the same lap
+                            g.c = 0
+                            a = m[S.positionChangeBCD] = g.adc_decimal(g.nz(m[T]), m[S.positionChangeBCD])
+                    g.a = a
+        if step == "tact5":
+            # Part 2: manoeuvre into position behind the car ahead
+            g.cmp(a, 5)
+            if not g.c:
+                g.c = 0
+                g.nz(m[S.carSpeedLo + x])
+                g.sbc(m[S.carSpeedLo + x], m[S.carSpeedLo + y])
+                a = g.sbc(m[S.carSpeedHi + x], m[S.carSpeedHi + y])
+                m[V] = g.ror(m[V])
+                if g.n:                     # this car is the faster
+                    a = g.lsr(a)
+                    g.cmp(a, 30)
+                    if g.c:
+                        a = g.nz(30)
+                    g.cmp(a, 4)
+                    if not g.c:
+                        a = g.nz(4)
+                    m[S.SS] = a
+                    g.cmp(g.nz(m[T]), 4)
+                    a = g.nz(g.nz(m[S.carStatus + y]) & 0x40)
+                    sub = None
+                    if not g.z:
+                        if not g.c:
+                            a = g.nz(a | 0x80)
+                        m[S.N] = a          # tact8
+                        g.cmp(g.nz(m[S.carRacingLine + x]), m[S.carRacingLine + y])
+                        m[T] = g.ror(m[T])
+                        sub = "tact15"
+                    elif g.c:
+                        m[V] = g.lsr(m[V])  # tact10
+                        sub = "tact11"
+                    else:
+                        m[S.N] = g.nz(0x40)
+                        a = g.nz(m[S.carRacingLine + y])
+                        g.cmp(a, m[S.carRacingLine + x])
+                        m[T] = g.ror(m[T])
+                        g.a = g.nz(a & 0xFF)
+                        Absolute8Bit(g)
+                        g.cmp(g.a, 60)
+                        sub = "tact11" if not g.c else "tact12"
+                    if sub == "tact11":
+                        a = m[T] = g.nz(m[S.carRacingLine + y])
+                        sub = "tact12"
+                    if sub == "tact12":
+                        g.nz(m[objectStatus + x])
+                        if g.n:             # hidden: steer at random
+                            a = g.nz(g.nz(g.sheila(0x68)) & 31)
+                            if not g.z:
+                                sub = None
+                            else:
+                                a = g.nz(g.nz(m[V] & 0x80) | m[S.N])
+                                m[S.N] = a  # tact17
+                                sub = None
+                        else:
+                            g.c = 1
+                            a = g.sbc(m[S.carRacingLine + y], m[S.carRacingLine + x])
+                            if not g.c:
+                                a = g.nz(a ^ 0xFF)
+                            g.cmp(a, 100)
+                            if g.c:
+                                sub = None
+                            else:
+                                g.cmp(a, 80)
+                                if g.c:
+                                    sub = "tact16"
+                                else:
+                                    g.cmp(a, 60)
+                                    if g.c:
+                                        sub = "tact15"
+                                    else:
+                                        a = m[S.N] = g.nz(g.nz(m[V] & 0x80) | m[S.N])
+                                        sub = "tact15"
+                    if sub == "tact15":
+                        a = m[S.carSteering + x] = g.nz(g.nz(m[T] & 0x80) | m[S.SS])
+                        sub = "tact16"
+                    if sub == "tact16":
+                        a = m[S.N] = g.nz(m[S.N] | 0x10)
+            g.a = a
+        # Part 3 (tact18): store the status unless the car's status is fixed
+        g.lsr(g.nz(m[S.carStatus + x]))
+        g.a = g.nz(m[S.N])
+        if not g.c:
+            m[S.carStatus + x] = g.a
+        g.x, g.y = g.nz(m[W]), y
+        GetPositionBehind(g)
+        x = g.x
+        g.cmp(x, m[S.currentPosition])
+        if g.z:
+            return

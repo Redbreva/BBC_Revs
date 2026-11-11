@@ -4,7 +4,7 @@ from ..harness import routine
 from .. import symbols as S
 from .drivers import UpdateLaps
 from .maths import Absolute8Bit, GetObjectDistance, Multiply8x8
-from ..symbols import (U, directionFacing, frontSegmentIndex, playerSegmentIndex,
+from ..symbols import (T, U, V, directionFacing, frontSegmentIndex, playerSegmentIndex,
                        sectionListPointer, sectionListStart, sectionListValid,
                        thisVectorNumber, trackVectorCount, xSegmentCoordIHi, xSegmentCoordILo,
                        xTrackSectionIHi, xTrackSectionILo, ySegmentCoordIHi, ySegmentCoordILo,
@@ -435,3 +435,80 @@ def GetSectionSteering(g):
         if g.n:
             break
     g.a, g.y = a, y
+
+
+@routine()
+def GetVergeAndMarkers(g):
+    """For the segment at coordinate offset X (+120 for the outer verge):
+    its verge colour and data, the outside edge of the verge, any corner
+    marker, and its pitch angle LL in the verge buffer (raising horizonLine
+    if it is higher)."""
+    m = g.m
+    x = g.x
+    y = m[S.segmentDirection]
+    g.cmp(x, 120)
+    a = m[S.segmentFlags + x] if not g.c else m[S.segmentFlags - 120 + x]
+    a = m[S.W] = g.nz(a & m[S.segmentFlagMask + y])
+    y = g.nz(a & 7)
+    m[V] = g.nz(m[S.vergeColour + y])
+    g.cmp(m[S.segmentCounter], 3)
+    if g.c:
+        # Part 2: the verge width, scaled, and the outside verge coordinates
+        g.c = 1
+        y = g.sbc(m[S.scaleDown], m[S.vergeScale + y])
+        m[U] = 0
+        a = m[S.scaleUp]
+        y = g.dec(y)
+        if not g.z:
+            if not g.n:
+                while True:
+                    a = g.asl(a)
+                    m[U] = g.rol(m[U])
+                    y = g.dec(y)
+                    if g.z:
+                        break
+            else:
+                while True:
+                    m[U] = g.lsr(m[U])
+                    a = g.ror(a)
+                    y = g.inc(y)
+                    if g.z:
+                        break
+        m[T] = a
+        a = g.lsr(m[S.segmentDirection])
+        a = g.nz(g.ror(a) ^ m[directionFacing])
+        if g.n:
+            g.c = 1
+            m[T] = g.sbc(0, m[T])
+            m[U] = g.sbc(0, m[U])
+        y = m[S.segmentListPointer]
+        g.c = 0
+        m[S.xVergeRightLo + 16 + y] = g.adc(m[S.xVergeRightLo + y], m[T])
+        a = m[S.xVergeRightHi + 16 + y] = g.adc(m[S.xVergeRightHi + y], m[U])
+        # Part 3: corner markers
+        if g.nz(m[S.W] & 0x18):
+            y = m[S.markersToDraw]
+            g.cmp(y, 3)
+            if not g.c:
+                m[S.markerListIndex + y] = m[S.segmentListPointer]
+                a = m[S.markerData + y] = m[S.W]
+                if g.nz(a & 1):
+                    m[U] = g.lsr(m[U])
+                    m[T] = g.ror(m[T])
+                m[S.xMarkerLo + y] = m[T]
+                m[S.xMarkerHi + y] = m[U]
+                m[S.markersToDraw] = g.inc(m[S.markersToDraw])
+    # Part 4: the verge marks
+    a = g.nz(g.nz(x) & 1)
+    a = g.nz(2) if a else g.nz(m[V])
+    y = m[S.segmentListPointer]
+    m[S.vergeDataRight + y] = a
+    a = m[S.yVergeRight + y] = g.nz(m[S.LL])
+    g.cmp(a, 80)
+    if not g.c:
+        g.cmp(a, m[S.horizonLine])
+        if g.c:
+            m[S.horizonLine] = a
+            m[S.horizonListIndex] = y
+    g.a, g.y = a, y
+

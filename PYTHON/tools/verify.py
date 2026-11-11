@@ -33,6 +33,7 @@ FONT = ROOT.parent / "REFERENCE" / "fonts" / "mos_font.bin"
 HYBRID = "--hybrid" in sys.argv
 FULL = "--full" in sys.argv       # check every single call (slow)
 SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
+SHIFT, RIGHT = 1, 122
 
 mc = None
 h = None
@@ -167,18 +168,29 @@ mc.keys_down.add(L); run(200); mc.keys_down.discard(L)
 mc.keys_down.add(SEMI); run(250); mc.keys_down.discard(SEMI)
 mc.keys_down.discard(S); run(100)
 state("after wild stint")
-# A gentler one: up to speed, a short twitch of the wheel, then straight on
-# across the grass, so the car spins out off the track (CheckForCrash's
-# spin-out, which squeals the tyres) instead of hitting the fence
+# A gentler stint: up to speed, a short twitch of the wheel, then straight
+# on across the grass, so the car spins out off the track (CheckForCrash's
+# spin-out, which squeals the tyres) rather than hitting the fence.
+# On the way the car is dropped from a height (the game's own height and
+# gravity variables), so it lands hard and bounces (ApplyBounce); a bounce
+# off the verge is too rare to rely on.
 start_engine()
 mc.keys_down.add(S); run(40)
 press(Q, 6); run(80)
 press(Q, 6); run(80)
+mc.mem[sym.heightAboveTrack] = 30
+mc.mem[sym.yGravityDelta] = 0
 press(Q, 6); run(80)
 mc.keys_down.add(SEMI); run(40); mc.keys_down.discard(SEMI)
 run(400)
 mc.keys_down.discard(S); run(50)
 state("after spin-out")
+# SHIFT and right arrow restart the game from the main menu, which runs
+# InitialiseDrivers and PrintHeaderChecks with the harness installed
+mc.keys_down.update((SHIFT, RIGHT)); run(20); mc.keys_down.difference_update((SHIFT, RIGHT))
+wait_for(lambda: mc.ula_ctrl & 2)
+run(100)
+state("restarted")
 
 # Session 2: a Novice competition - qualifying, the grid, then the race
 boot()

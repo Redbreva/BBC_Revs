@@ -431,3 +431,25 @@ def SortDrivers(g):
             break
     g.a, g.x, g.y = a, x, y
     SetPlayerPositions(g)
+
+
+@routine()
+def InitialiseDrivers(g):
+    """Put all 20 drivers on the starting grid in number order, two to a
+    row, give each a speed and zero their points. Called with X = 0."""
+    from .track_geometry import GetSectionSteering     # (imports drivers itself)
+    m = g.m
+    m[S.setSpeedForDriver] = g.x
+    m[S.raceClass] = g.x
+    GetSectionSteering(g)
+    while True:
+        x = g.x
+        g.a = m[S.driversInOrder + x] = g.nz(x)
+        g.a = g.lsr(g.a)
+        m[S.driverGridRow + x] = g.a
+        SetDriverSpeed(g)
+        x = g.x
+        m[S.totalPointsLo + x] = m[S.totalPointsHi + x] = m[S.totalPointsTop + x] = 0
+        g.a = g.nz(x)
+        if not g.a:
+            break

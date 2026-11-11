@@ -150,3 +150,189 @@ def SetBackground(g):
         if g.n:
             break
     g.a, g.x, g.y = a, x, y
+
+
+def _draw_grass(g, ptr):
+    m = g.m
+    g.cmp(g.x, 128)
+    if g.z:
+        g.cmp(g.y, 44)
+        draw = True
+        if not g.c:
+            CheckDashData(g)
+            draw = g.c
+        if draw:
+            x = g.nz(g.a)
+            g.nz(0xFF)
+            m[(_ptr(m, ptr) + g.y) & 0xFFFF] = 0xFF
+            g.a = g.nz(x)
+    g.x = g.nz(128)
+    g.c = 0
+
+
+@routine()
+def DrawGrassRight(g):
+    """If no pixel byte has been drawn (X = 128), draw a green byte on track
+    line Y in the dash data block at (Q P), where the block has dash data
+    there. Returns X = 128 and C clear; A is preserved."""
+    _draw_grass(g, P)
+
+
+@routine()
+def DrawGrassLeft(g):
+    """As DrawGrassRight, for the dash data block at (S R)."""
+    _draw_grass(g, R)
+
+
+@routine()
+def GetColour(g):
+    """Return in A the colour of the screen-buffer pixel byte on track line
+    Y in dash data block blockNumber (at (Q P)), from the verge edges, the
+    background colour and the verge data, inserting &AA markers into the
+    dash data block where the drawing routine needs them."""
+    m = g.m
+    y = g.y
+    g.cmp(y, m[S.horizonLine])
+    if g.c and not g.z:                     # above the horizon: sky
+        g.a = g.nz(m[S.horizonLine])
+        SetMarker_plus3(g)
+        g.a = g.nz(m[S.colourPalette + 1])
+        return
+    m[T] = g.nz(0)
+    a = g.nz(m[S.blockNumber])
+    for table in (S.leftVergeStart, S.leftTrackStart, S.rightVergeStart):
+        g.cmp(a, m[table + y])
+        m[T] = g.rol(m[T])
+    g.cmp(a, m[S.rightGrassStart + y])
+    a = g.rol(g.nz(m[T]))
+    if a:
+        # gcol7: which edges the byte lies beyond
+        a = g.lsr(a)
+        if g.c:
+            return _gcol6(g)
+        a = g.lsr(a)
+        if g.c:
+            return _gcol12(g)
+        a = g.lsr(a)
+        if g.c:
+            g.a = g.nz(m[S.colourPalette])
+            return
+        return _gcol8(g)                    # (falls through in the original)
+    a = g.nz(g.nz(m[backgroundColour + y]) & 0xEC)
+    left = False
+    for value in (0x40, 0x88, 0x04):
+        g.cmp(a, value)
+        if g.z:
+            left = True
+            break
+    if left:
+        if g.nz(g.nz(m[backgroundColour + y]) & 0x10):
+            _gcol12(g)
+        else:
+            _gcol8(g)
+    else:
+        g.nz(m[S.rightGrassStart + y])
+        if not g.n:
+            _gcol12(g)
+    y = g.y
+    x = g.x = g.nz(g.nz(m[backgroundColour + y]) & 3)
+    g.a = g.nz(m[S.colourPalette + x])
+
+
+def _gcol6(g):
+    g.a = g.nz(g.m[S.colourPalette + 3])
+
+
+def _gcol8(g):
+    """GetColour part 2 (the left verge), a subroutine in the original."""
+    m = g.m
+    g.cmp(g.y, m[S.vergeTopLeft])
+    if g.c:
+        return _gcol6(g)
+    g.x = g.nz(m[S.leftSegment + g.y])
+    if g.n:
+        return _gcol14(g)
+    SetMarker(g)
+    while True:                             # gcol9
+        y = g.y
+        g.a = g.nz(m[(_ptr(m, P) + y) & 0xFFFF])
+        if g.a:
+            break
+        g.a = g.nz(m[S.leftTrackStart + y])
+        if not g.n:
+            g.cmp(g.a, m[S.blockNumber])
+            g.y = g.dec(y)
+            if g.c:
+                continue
+            g.y = g.inc(g.y)
+        SetMarker_plus6(g)
+        break
+    g.y = g.nz(m[V])
+    _gcol13(g)
+
+
+def _gcol12(g):
+    """GetColour part 3 (the right verge), a subroutine in the original."""
+    m = g.m
+    g.cmp(g.y, m[S.vergeTopRight])
+    if g.c:
+        return _gcol6(g)
+    g.x = g.nz(m[S.rightSegment + g.y])
+    if g.n:
+        return _gcol14(g)
+    SetMarker(g)
+    _gcol13(g)
+
+
+def _gcol13(g):
+    m = g.m
+    x = g.x = g.nz(g.nz(m[S.vergeDataRight - 1 + g.x]) & 3)
+    g.a = g.nz(m[S.colourPalette + x])
+
+
+def _gcol14(g):
+    g.a = g.nz(g.x)
+    g.x = g.a = g.nz(g.a & 0x7F)
+    _gcol13(g)
+
+
+@routine()
+def DrawFence(g):
+    """Fill the track view in the screen buffer with the fence (sky pixels
+    above the horizon, grass below), as when the car crashes into it."""
+    m = g.m
+    m[S.playerMoving] = m[T] = m[P] = 0
+    x, y = g.x, g.y
+    a = g.nz(S.dashData >> 8)
+    m[Q] = a
+    while True:
+        x = g.nz(m[T])
+        g.cmp(x, 40)
+        if g.z:
+            break
+        m[U] = a = g.nz(m[dashDataOffset + x])
+        y = 70
+        x = 3
+        while True:
+            g.cmp(y, m[S.horizonLine])
+            a = 0
+            if g.c:
+                a = g.nz(m[S.fencePixelsSky + x])
+            if not g.c or a == 0:
+                a = g.nz(m[S.fencePixelsGrass + x])
+            m[(_ptr(m, P) + y) & 0xFFFF] = a
+            m[S.tyreRightEdge + y] = a
+            m[S.dashRightEdge + y] = a
+            x = g.dec(x)
+            if g.n:
+                x = 3
+            y = g.dec(y)
+            g.cmp(y, m[U])
+            if g.z:
+                break
+        m[T] = g.inc(m[T])
+        a = m[P] = g.nz(m[P] ^ 0x80)
+        if not g.n:
+            m[Q] = g.inc(m[Q])
+            a = m[P]
+    g.a, g.x, g.y = a, x, y

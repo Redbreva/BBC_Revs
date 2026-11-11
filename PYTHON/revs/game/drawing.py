@@ -2,7 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .screen_buffer import CheckDashData, GetColour
+from .screen_buffer import CheckDashData, DrawGrassLeft, DrawGrassRight, GetColour
 from ..symbols import P, Q, R, T, U, V, backgroundColour
 
 
@@ -957,3 +957,156 @@ def DrawVergeByteLeft(g):
 def DrawVergeByteRight(g):
     """As DrawVergeByteLeft, for the blocks at (Q P) and (NN MM)."""
     _draw_verge_byte(g, P, S.MM, S.verb1, S.verb2, S.verb5)
+
+
+# The edge-drawing routines below are unrolled sequences that the 6502 enters
+# part-way through: each one writes a branch offset (from a jump table) into
+# its first BCC. Here each sequence is a list of steps named by the original's
+# labels; the entry step is found from the branch target actually written.
+#   ("ldx", n)              LDX #n
+#   ("call", fn)            JSR fn (which may return past us: see g.up)
+#   ("adc", add, sub, lbl)  ADC add : BCC lbl : SBC sub
+#   ("inc"/"dec", addr)     INC addr / DEC addr
+#   ("next", step, limit, clc, lbl)
+#                           move (S R), (Q P), (NN MM) and UU on a page (step
+#                           +1 or -1), then LDX S : CPX #limit : (CLC) : BNE lbl
+
+def _edge_entry(g, bcc):
+    """The label that the modified BCC at address bcc jumps to."""
+    off = g.m[bcc + 1]
+    return (bcc + 2 + off - (256 if off & 0x80 else 0)) & 0xFFFF
+
+
+def _run_edge(g, steps, entry):
+    """Run an unrolled edge sequence from the step at address entry.
+    Returns False if a verge byte routine stopped the edge (so we have
+    returned from our caller)."""
+    m = g.m
+    index = {}
+    for i, step in enumerate(steps):
+        if isinstance(step, str):
+            index[step] = i
+    addrs = {getattr(S, name): i for name, i in index.items()}
+    if entry not in addrs:
+        raise RuntimeError(f"edge drawing entered at &{entry:04X}, not a known label")
+    i = addrs[entry]
+    while True:
+        step = steps[i]
+        i += 1
+        if isinstance(step, str):
+            continue                        # a label
+        kind = step[0]
+        if kind == "ldx":
+            g.x = g.nz(step[1])
+        elif kind == "call":
+            g.jsr(step[1])
+            if g.up:                        # it returned past us
+                g.up -= 1
+                return False
+        elif kind == "adc":
+            g.a = g.adc(g.a, m[step[1]])
+            if not g.c:
+                i = index[step[3]]
+                continue
+            g.a = g.sbc(g.a, m[step[2]])
+        elif kind == "inc":
+            m[step[1]] = g.inc(m[step[1]])
+        elif kind == "dec":
+            m[step[1]] = g.dec(m[step[1]])
+        elif kind == "next":
+            change = g.inc if step[1] > 0 else g.dec
+            for zp in (S.S, Q, S.NN, S.UU):
+                m[zp] = change(m[zp])
+            g.x = g.nz(m[S.S])
+            g.cmp(g.x, step[2])
+            if step[3]:
+                g.c = 0
+            if not g.z:
+                i = index[step[4]]
+                continue
+            return True
+
+
+def _steep(name, routine_a, routine_b, xs, step_uu, step_page, limit, clc):
+    steps = []
+    for k, x in enumerate(xs):
+        label = f"{name}{k + 2}"
+        fn = routine_a if k < 4 else routine_b
+        steps += [label, ("ldx", x), ("call", fn), ("adc", S.SS, S.TT, label)]
+        if k == 3:
+            steps.append((step_uu, S.UU))
+    steps.append(("next", step_page, limit, clc, f"{name}2"))
+    return steps
+
+
+def _draw_start(g, table, bcc, delta):
+    """The start of each edge routine: patch the BCC from the jump table for
+    pixel X, and set A = -delta with C clear."""
+    m = g.m
+    g.a = m[bcc + 1] = g.nz(m[table + g.x])
+    g.c = 0
+    g.a = g.adc(g.nz(m[delta] ^ 0xFF), 1)
+    g.c = 0
+
+
+@routine()
+def DrawSteepToRight(g):
+    """Draw a steep verge edge from left to right, from pixel X on track
+    line Y, across the dash data blocks at (S R), (Q P) and (NN MM)."""
+    _draw_start(g, S.jumpSteepRight, S.stlr1, S.TT)
+    steps = _steep("stlr", DrawVergeByteLeft, DrawVergeByteRight, (0, 1, 2, 3, 0, 1, 2, 3),
+                   "inc", +1, ((S.dashData39 >> 8) + 1) & 0xFF, False)
+    _run_edge(g, steps, _edge_entry(g, S.stlr1))
+
+
+@routine()
+def DrawSteepToLeft(g):
+    """Draw a steep verge edge from right to left, from pixel X on track
+    line Y; then finish by updating the background colour (strl10)."""
+    _draw_start(g, S.jumpSteepLeft, S.strl1, S.TT)
+    steps = _steep("strl", DrawVergeByteRight, DrawVergeByteLeft, (3, 2, 1, 0, 3, 2, 1, 0),
+                   "dec", -1, ((S.dashData0 >> 8) - 1) & 0xFF, True)
+    if _run_edge(g, steps, _edge_entry(g, S.strl1)):
+        _strl10(g)
+
+
+def _strl10(g):
+    """DrawSteepToLeft's strl10: run the instruction that DrawVergeByteLeft
+    does on entry (copied into strl11), then fall into UpdateBackground."""
+    m = g.m
+    g.a = m[S.strl11] = g.nz(m[S.verl1])
+    g.y = _y_step(g, S.strl11, g.y)
+    UpdateBackground(g)
+
+
+@routine()
+def DrawShallowToRight(g):
+    """Draw a shallow verge edge from left to right, from pixel X on track
+    line Y, filling with green where no edge byte is drawn."""
+    m = g.m
+    g.a = m[S.shlr1 + 1] = g.nz(m[S.jumpShallowRight + g.x])
+    g.x = g.nz(128)
+    g.c = 0
+    g.a = g.adc(g.nz(m[S.SS] ^ 0xFF), 1)
+    g.c = 0
+    steps = ["shlr2", ("ldx", 128),
+             "shlr3", ("adc", S.TT, S.SS, "shlr5"),
+             "shlr4", ("ldx", 0), ("call", DrawVergeByteLeft),
+             "shlr5", ("adc", S.TT, S.SS, "shlr7"),
+             "shlr6", ("ldx", 1), ("call", DrawVergeByteLeft),
+             "shlr7", ("adc", S.TT, S.SS, "shlr9"),
+             "shlr8", ("ldx", 2), ("call", DrawVergeByteLeft),
+             "shlr9", ("adc", S.TT, S.SS, "shlr11"),
+             "shlr10", ("ldx", 3), ("call", DrawVergeByteLeft),
+             "shlr11", ("call", DrawGrassLeft), ("inc", S.UU),
+             "shlr12", ("adc", S.TT, S.SS, "shlr14"),
+             "shlr13", ("ldx", 0), ("call", DrawVergeByteRight),
+             "shlr14", ("adc", S.TT, S.SS, "shlr16"),
+             "shlr15", ("ldx", 1), ("call", DrawVergeByteRight),
+             "shlr16", ("adc", S.TT, S.SS, "shlr18"),
+             "shlr17", ("ldx", 2), ("call", DrawVergeByteRight),
+             "shlr18", ("adc", S.TT, S.SS, "shlr20"),
+             "shlr19", ("ldx", 3), ("call", DrawVergeByteRight),
+             "shlr20", ("call", DrawGrassRight),
+             ("next", +1, ((S.dashData39 >> 8) + 1) & 0xFF, False, "shlr2")]
+    _run_edge(g, steps, _edge_entry(g, S.shlr1))

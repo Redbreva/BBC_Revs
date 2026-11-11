@@ -175,6 +175,17 @@ class G:
         self.v = (value >> 6) & 1
         self.z = 0 if a & value else 1
 
+    def jsr(self, fn):
+        """Call another converted routine as a JSR would: g.s is two lower
+        while it runs (for routines that read the stack pointer). Plain
+        function calls are for fall-throughs and tail jumps, which push
+        nothing."""
+        self.s = (self.s - 2) & 0xFF
+        try:
+            fn(self)
+        finally:
+            self.s = (self.s + 2) & 0xFF
+
     def php(self) -> tuple:
         """The flags, as PHP would save them."""
         return (self.c, self.z, self.n, self.v)

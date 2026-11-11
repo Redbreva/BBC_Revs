@@ -274,3 +274,118 @@ def CheckForCrash(g):
     m[S.heightAboveTrack] = g.nz(127)
     g.a = m[S.oddsOfEngineStart] = g.nz(31)
     g.x = x
+
+
+@routine("GetObjYawAngle", offset=-2)
+def GetObjYawAngle_minus2(g):
+    """GetObjYawAngle with Y = 0 (xPlayerCoord)."""
+    g.y = g.nz(0)
+    GetObjYawAngle(g)
+
+
+@routine()
+def GetObjYawAngle(g):
+    """Set (JJ II) to the yaw angle of segment coordinate X from the
+    player coordinate at offset Y, (J I) and (H G) to the larger and smaller
+    axis deltas, and M to the smaller angle (0 to 255 for 0 to 45 degrees)."""
+    m = g.m
+    x, y = g.x, g.y
+    g.c = 1
+    m[S.PP] = g.sbc(m[S.xSegmentCoordILo + x], m[S.xPlayerCoordHi + y])
+    a = m[S.VV] = g.sbc(m[S.xSegmentCoordIHi + x], m[S.xPlayerCoordTop + y])
+    if g.n:
+        g.c = 1
+        m[S.PP] = g.sbc(0, m[S.PP])
+        a = g.sbc(0, m[S.VV])
+    m[S.SS] = a
+    g.c = 1
+    m[S.RR] = g.sbc(m[S.zSegmentCoordILo + x], m[S.zPlayerCoordHi + y])
+    a = m[S.GG] = g.sbc(m[S.zSegmentCoordIHi + x], m[S.zPlayerCoordTop + y])
+    if g.n:
+        g.c = 1
+        m[S.RR] = g.sbc(0, m[S.RR])
+        a = g.sbc(0, m[S.GG])
+    m[S.UU] = a
+    g.cmp(a, m[S.SS])
+    if not g.c:
+        x_larger = True
+    elif not g.z:
+        x_larger = False
+    else:
+        g.cmp(g.nz(m[S.RR]), m[S.PP])
+        x_larger = not g.c
+    if x_larger:                            # rotn3
+        m[S.H] = g.nz(m[S.UU])
+        m[S.G] = g.nz(m[S.RR])
+        m[S.I] = g.nz(m[S.PP])
+        a = m[S.J] = g.nz(m[S.SS])
+        return _yaw_divide(g, a, S.PP, S.RR, S.UU, part2=True)
+    saved = g.php()                         # rotn4
+    m[S.H] = g.nz(m[S.SS])
+    m[S.G] = g.nz(m[S.PP])
+    m[S.I] = g.nz(m[S.RR])
+    a = m[S.J] = g.nz(m[S.UU])
+    g.plp(saved)
+    if g.z:
+        return _yaw_diagonal(g)
+    _yaw_divide(g, a, S.RR, S.PP, S.SS, part2=False)
+
+
+def _yaw_divide(g, a, big_lo, small_lo, small_hi, part2):
+    """GetObjYawAngle parts 2 and 4: scale the deltas up, divide, and look
+    up the arctan. Part 2 is for |x-delta| > |z-delta|, part 4 the other."""
+    m = g.m
+    while True:
+        m[big_lo] = g.asl(m[big_lo])
+        a = g.rol(a)
+        if g.c:
+            break
+        m[small_lo] = g.asl(m[small_lo])
+        m[small_hi] = g.rol(m[small_hi])
+    a = m[S.V] = g.ror(a)
+    m[S.T] = g.nz(m[small_lo])
+    a = g.nz(m[small_hi])
+    g.cmp(a, m[S.V])
+    if g.z:
+        return _yaw_diagonal(g)
+    g.a = a
+    Divide16x16(g)
+    m[S.II] = g.nz(0)
+    g.y = g.nz(m[S.T])
+    a = m[S.M] = g.nz(m[S.arctanY + g.y])
+    for _ in range(3):
+        a = g.lsr(a)
+        m[S.II] = g.ror(m[S.II])
+    m[S.JJ] = a
+    g.nz(m[S.VV] ^ m[S.GG])
+    if g.n != part2:                        # (part 2 negates when the signs match)
+        g.c = 1
+        m[S.II] = g.sbc(0, m[S.II])
+        m[S.JJ] = g.sbc(0, m[S.JJ])
+    if part2:
+        a = g.nz(64)
+        g.bit(a, m[S.VV])
+        if g.n:
+            a = g.nz(0xC0)
+    else:
+        a = g.nz(0)
+        g.bit(a, m[S.GG])
+        if g.n:
+            a = g.nz(0x80)
+    g.c = 0
+    g.a = m[S.JJ] = g.adc(a, m[S.JJ])
+
+
+def _yaw_diagonal(g):
+    """GetObjYawAngle part 3: |x-delta| = |z-delta|, a diagonal."""
+    m = g.m
+    m[S.M] = g.nz(255)
+    a = m[S.II] = g.nz(0)
+    g.bit(a, m[S.VV])
+    if g.n:
+        g.bit(a, m[S.GG])
+        a = 0xA0 if g.n else 0xE0
+    else:
+        g.bit(a, m[S.GG])
+        a = 0x60 if g.n else 0x20
+    g.a = m[S.JJ] = g.nz(a)

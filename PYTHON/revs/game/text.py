@@ -144,3 +144,87 @@ def _print_character(g):
     g.y = g.nz(saved_y)
     g.x = g.nz(saved_x)
     g.a = g.nz(m[S.characterDef])
+
+
+@routine()
+def PrintSpaces(g):
+    """Print A spaces (1 to 39). Returns Z set."""
+    m = g.m
+    m[S.T] = g.a
+    while True:
+        g.a = g.nz(0x20)
+        PrintCharacter(g)
+        m[S.T] = g.dec(m[S.T])
+        if g.z:
+            break
+
+
+@routine()
+def PrintDriverName(g):
+    """Print the 12-character driver name at (Y A)."""
+    m = g.m
+    m[S.S] = g.y
+    m[S.R] = g.a
+    g.y = g.nz(0)
+    while True:
+        g.a = g.nz(m[((m[S.R] | (m[S.S] << 8)) + g.y) & 0xFFFF])
+        PrintCharacter(g)
+        g.y = g.inc(g.y)
+        g.cmp(g.y, 12)
+        if g.z:
+            break
+
+
+@routine()
+def PrintGearNumber(g):
+    """Print the current gear on the gear stick, in double-width
+    characters."""
+    m = g.m
+    g.a = g.nz(34)
+    m[S.xCursor] = m[S.W] = g.a
+    g.a = g.nz(215)
+    m[S.yCursor] = g.a
+    g.x = g.nz(m[S.gearNumber])
+    g.a = g.nz(m[S.gearNumberText + g.x])
+    PrintCharacter_minus6(g)                # left half
+    g.x = g.nz(0xFF)
+    m[S.W] = g.x
+    PrintCharacter_minus6(g)                # right half
+
+
+@routine("Print2DigitBCD", offset=-6)
+def Print2DigitBCD_minus6(g):
+    """Print2DigitBCD at character column X, pixel row Y."""
+    g.m[S.xCursor] = g.x
+    g.m[S.yCursor] = g.y
+    Print2DigitBCD(g)
+
+
+@routine()
+def Print2DigitBCD(g):
+    """Print the BCD number A as two digits: a leading zero as a space
+    unless bit 7 of G is set, and only the first digit if bit 6 is set.
+    G is shifted left two places. (Zeroes print as the letter O.)"""
+    m = g.m
+    pushed = g.a
+    a = g.lsr(g.lsr(g.lsr(g.lsr(g.a))))
+    if g.z:
+        a = g.nz(0x1F)                      # 'O' - '0'
+        g.bit(a, m[S.G])
+        if not g.n:
+            a = g.nz(0xF0)                  # LO(' ' - '0')
+    g.c = 0
+    g.a = g.adc(a, 0x30)
+    PrintCharacter(g)
+    m[S.G] = g.asl(m[S.G])
+    a = g.nz(pushed)
+    m[S.G] = g.asl(m[S.G])
+    if g.c:
+        g.a = a
+        return
+    a = g.nz(a & 0x0F)
+    if g.z:
+        a = g.nz(0x1F)
+    g.c = 0
+    g.a = g.adc(a, 0x30)
+    PrintCharacter(g)

@@ -523,3 +523,286 @@ def FillAfterObject(g):
             g.a = g.nz(m[S.W])
             m[(block + g.y) & 0xFFFF] = g.a
             return
+
+
+@routine()
+def UpdateMirrors(g):
+    """Show the car behind us in whichever wing mirror segment it falls in
+    (sized by its distance), and clear the segments it has left."""
+    m = g.m
+    y = m[S.positionBehind]
+    x = g.x = g.nz(m[S.driversInOrder + y])
+    a = g.nz(m[S.objectStatus + x])
+    if not g.n:                             # the car behind is visible
+        a = g.lsr(g.lsr(g.lsr(m[S.objectSize + x])))
+        m[T] = a
+        g.c = 0
+        m[S.TT] = g.adc(a, 0xB6)
+        g.c = 1
+        m[S.N] = g.sbc(0xB6, m[T])
+        g.c = 1
+        a = g.sbc(m[S.objYawAngleHi + x], m[S.playerYawAngleHi])
+        g.c = 1
+        a = g.lsr(g.lsr(g.lsr(g.sbc(a, 4))))
+    m[V] = a
+    y = 5
+    while True:
+        a = g.nz(m[V])
+        g.cmp(a, m[S.mirrorSegment + y])
+        draw = True
+        if g.z:
+            a = g.nz(m[S.TT])
+        else:
+            a = g.nz(m[S.mirrorContents + y])
+            if g.z:
+                draw = False
+            else:
+                a = g.nz(0)
+        if draw:
+            m[S.mirrorContents + y] = a
+            g.a, g.y = a, y
+            DrawCarInMirror(g)
+            a, y = g.a, g.y
+        y = g.dec(y)
+        if g.n:
+            break
+    g.a, g.y = a, y
+
+
+_STEP = {0xE8: ("x", 1), 0xCA: ("x", -1), 0xC8: ("y", 1), 0x88: ("y", -1)}
+
+
+def _step_op(g, addr, x, y):
+    """Run the INX, DEX, INY or DEY that DrawDashboardLine has written at
+    addr, and return the new (x, y)."""
+    op = g.m[addr]
+    if op not in _STEP:
+        raise RuntimeError(f"DrawDashboardLine: &{op:02X} at &{addr:04X}")
+    reg, d = _STEP[op]
+    if reg == "x":
+        return (g.inc(x) if d > 0 else g.dec(x)), y
+    return x, (g.inc(y) if d > 0 else g.dec(y))
+
+
+@routine()
+def DrawRevCounter(g):
+    """Draw the rev counter hand for revCount, falling through into
+    DrawDashboardLine."""
+    m = g.m
+    g.a = g.nz(0)
+    m[S.H] = 0
+    a = g.nz(m[S.revCount])
+    g.cmp(a, 30)
+    if not g.c:
+        a = g.nz(30)
+    m[T] = a
+    a = g.lsr(a)
+    g.c = 0
+    a = g.ror(g.adc(a, m[T]))
+    g.c = 1
+    a = g.sbc(a, 76)
+    if not g.c:
+        a = g.adc(a, 152)
+    x = g.nz(0xFF)
+    g.c = 1
+    while True:                             # X = quadrant, A = angle within it
+        x = g.inc(x)
+        a = g.sbc(a, 38)
+        if not g.c:
+            break
+    a = g.adc(a, 38)
+    g.cmp(a, 19)
+    if g.c:
+        a = g.sbc(a, 19)
+        a = g.nz(a ^ 0xFF)
+        g.c = 0
+        a = g.adc(a, 20)
+        g.c = 1
+    y = g.nz(a)
+    m[T] = y
+    x = g.nz(g.nz(g.nz(x) & 3))
+    a = m[V] = g.rol(g.nz(x))
+    a = g.nz(a & 0xFC)
+    if not g.z:
+        a = g.nz(7)
+    m[S.W] = a
+    m[S.SS] = m[U] = g.nz(m[S.handPixels + y])
+    m[P] = g.nz(g.nz(m[S.startDialLo + x]) & 0xF8)
+    y = g.nz(g.nz(m[S.startDialLo + x]) & 7)
+    g.a = m[Q] = g.nz(m[S.startDialHi + x])
+    g.x, g.y = x, y
+    DrawDashboardLine(g)                    # (the 6502 code falls through)
+
+
+@routine()
+def DrawDashboardLine(g):
+    """Draw a white rev counter hand or a black steering wheel line in mode
+    5 screen memory, saving each overwritten byte in the line buffer.
+    Writes the step instructions for slope V into itself, as the original
+    does."""
+    m = g.m
+    x = g.nz(m[V])
+    m[S.dlin2] = g.nz(m[S.shortAxis + x])
+    m[S.dlin8] = g.nz(m[S.stepAxis + x])
+    x = g.nz(m[S.W])
+    y = g.y
+    g.c = 1
+    a = g.sbc(0, m[S.SS])
+    g.c = 0
+    while True:
+        a = g.adc(a, m[T])                  # dlin1
+        if g.c:
+            a = g.sbc(a, m[S.SS])
+            x, y = _step_op(g, S.dlin2, x, y)   # (modified: the short axis)
+        m[S.II] = a                         # dlin3
+        a = g.nz(g.nz(g.lsr(g.nz(x)) & 3) | m[S.H])
+        m[V] = a
+        a = g.nz(x)
+        fall_to_dlin4 = not g.n
+        if g.n:                             # off the left of the character block
+            x = g.nz(7)
+            g.c = 1
+            a = m[P] = g.sbc(m[P], 8)
+            if not g.c:
+                m[Q] = g.dec(m[Q])
+                fall_to_dlin4 = True        # (the second BCS is not taken)
+        if fall_to_dlin4:                   # dlin4
+            g.cmp(a, 8)
+            if g.c:
+                x = g.nz(0)
+                g.c = 0
+                a = m[P] = g.adc(m[P], 8)
+                if g.c:
+                    m[Q] = g.inc(m[Q])
+        m[S.W] = x                          # dlin5
+        x = g.nz(m[S.lineBufferSize])
+        a = g.nz(y)
+        if g.n:                             # above the character row
+            g.c = 1
+            m[P] = g.sbc(m[P], 0x40)
+            m[Q] = g.sbc(m[Q], 1)
+            y = g.nz(7)
+            a = g.nz(y)
+        else:
+            g.cmp(a, 8)
+            if g.c:                         # below the character row
+                g.c = 0
+                m[P] = g.adc(m[P], 0x40)
+                m[Q] = g.adc(m[Q], 1)
+                y = g.nz(0)
+                a = g.nz(y)
+        m[S.lineBufferAddrLo + x] = g.nz(a | m[P])      # dlin7
+        m[S.lineBufferAddrHi + x] = g.nz(m[Q])
+        addr = ((m[P] | (m[Q] << 8)) + y) & 0xFFFF
+        a = m[S.lineBufferPixel + x] = g.nz(m[addr])
+        m[S.lineBufferSize] = g.inc(m[S.lineBufferSize])
+        x = g.nz(m[V])
+        a = g.nz(a & m[S.yLookupLo + 8 + x])
+        a = m[addr] = g.nz(a | m[S.pixelByte + x])
+        x = g.nz(m[S.W])
+        a = g.nz(m[S.II])
+        g.c = 0
+        x, y = _step_op(g, S.dlin8, x, y)   # (modified: the step axis)
+        m[U] = g.dec(m[U])
+        if g.n:
+            break
+    g.a, g.x, g.y = a, x, y
+
+
+@routine()
+def GetTyreDashEdges(g):
+    """For dash data blocks X to A - 1, from track line Y down, copy the
+    pixels along the tyre or dashboard edge into the table at (S R) and fill
+    the block to the right of the edge."""
+    m = g.m
+    m[S.blockCounter] = g.a
+    while True:
+        m[S.blockNumber] = g.x
+        m[S.topTrackLine] = g.y
+        m[S.blockOffset] = g.nz(m[S.dashDataOffset + g.x])
+        g.x = g.nz(R)
+        g.y = g.nz(0xDF)                    # (BNE edge1: copy)
+        g.a = g.nz(0)
+        GetTyreDashEdge(g)
+        g.x = g.nz(P)
+        g.y = g.nz(0xE7)                    # (BNE edge3: fill)
+        g.a = g.nz(0x55)
+        m[S.blockNumber] = g.inc(m[S.blockNumber])
+        GetTyreDashEdge(g)
+        g.x = g.nz(m[S.blockNumber])
+        g.cmp(g.x, m[S.blockCounter])
+        if g.z:
+            break
+
+
+@routine()
+def FillInsideObject(g):
+    """Fill X dash data blocks to the left of block blockNumber, between
+    topTrackLine and bottomTrackLine, with the pixel byte leftOfEdge."""
+    m = g.m
+    x = g.x
+    a = g.nz(m[S.leftOfEdge])
+    if g.z:
+        a = g.nz(0x55)
+    m[V] = a
+    g.c = 1
+    a = m[T] = g.sbc(0x7F, m[S.topTrackLine])
+    m[S.VV] = g.adc(a, m[S.bottomTrackLine])    # (with the carry from the SBC)
+    a = m[U] = g.nz(m[S.blockNumber])
+    g.c = 0
+    a = g.lsr(g.adc(a, (((S.dashData >> 8) << 1) - 1) & 0xFF))
+    m[Q] = m[S.S] = a
+    a = g.ror(g.nz(0))
+    g.c = 1
+    a = m[P] = g.sbc(a, m[T])
+    a = m[R] = g.nz(a ^ 0x80)
+    if g.n:
+        m[S.S] = g.dec(m[S.S])
+    first = True
+    while True:
+        if not (first and g.c):             # fill3 (skipped the first time if C)
+            m[Q] = g.dec(m[Q])
+            m[S.S] = g.dec(m[S.S])
+        first = False
+        y = m[U]                            # fill4
+        a = g.nz(m[S.fillDataOffset - 1 + y])
+        y = g.dec(g.dec(y))
+        m[U] = y
+        g.cmp(a, m[S.bottomTrackLine])
+        if g.c:
+            a = g.adc(a, m[T])
+            y = g.nz(a)
+            if g.n:
+                g.cmp(x, 2)
+                if not g.c:
+                    g.a, g.x, g.y = a, x, y
+                    return
+                x = g.dec(g.dec(x))         # fill8
+                if g.z:
+                    g.a, g.x, g.y = a, x, y
+                    return
+                continue
+        else:
+            y = g.nz(m[S.VV])               # fill5
+        a = g.nz(m[V])                      # fill6
+        g.cmp(x, 2)
+        pq = m[P] | (m[Q] << 8)
+        if not g.c:
+            while True:                     # fill9
+                m[(pq + y) & 0xFFFF] = a
+                y = g.inc(y)
+                if g.n:
+                    break
+            g.a, g.x, g.y = a, x, y
+            return
+        rs = m[R] | (m[S.S] << 8)
+        while True:                         # fill7
+            m[(pq + y) & 0xFFFF] = a
+            m[(rs + y) & 0xFFFF] = a
+            y = g.inc(y)
+            if g.n:
+                break
+        x = g.dec(g.dec(x))                 # fill8
+        if g.z:
+            g.a, g.x, g.y = a, x, y
+            return

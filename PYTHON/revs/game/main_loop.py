@@ -4,7 +4,9 @@ from ..harness import routine
 from .. import symbols as S
 from ..symbols import T
 from . import car_geometry  # (PlaceCarsOnTrack; car_geometry imports this module)
-from .drivers import AddTimeToTimer, SetDriverSpeed, SetPlayerPositions, SwapDriverPosition, ZeroTimer
+from .drivers import (AddTimeToTimer, ClearTotalRaceTime, ProcessOvertaking, SetDriverSpeed, SetPlayerPositions,
+                      SwapDriverPosition, ZeroTimer)
+from . import keyboard
 from .maths import ConvertNumberToBCD
 from .sound import DefineEnvelope
 from .text import PrintBestLapTime, PrintFirstLine, PrintGearNumber, PrintSecondLine, PrintSecondLineGap
@@ -131,3 +133,53 @@ def ProcessTime(g):
         if not g.z:
             return
     g.jsr(SetDriverSpeed)                   # tick5
+
+
+@routine(waits=(S.fini1,))
+def FinishRace(g):
+    """After the player stops: keep the other cars going until the race is
+    over (every car has finished or retired), or in practice and qualifying
+    for a while, unless a key stops it. The top of each pass is a wait
+    point, as the original lets interrupts and time pass there."""
+    m = g.m
+    g.a = g.nz(0)
+    m[S.playerMoving] = m[S.raceStarting] = 0
+    g.jsr(car_geometry.HideAllCars)
+    g.x = g.nz(m[S.currentPlayer])
+    g.jsr(ClearTotalRaceTime)
+    while True:
+        yield S.fini1                       # fini1
+        g.jsr(ProcessTime)
+        g.y = g.nz(0)
+        yield from keyboard.ProcessShiftedKeys(g)
+        g.a = g.nz(m[S.configStop])
+        if g.n:
+            return                          # fini4
+        g.jsr(car_geometry.MoveCars)
+        g.jsr(ProcessOvertaking)
+        g.jsr(SetPlayerPositions)
+        g.x = g.nz(19)
+        g.a = g.nz(m[S.raceStarted])
+        if not g.n:                         # practice or qualifying
+            g.cmp(g.x, m[S.currentPlayer])
+            if not g.z:
+                return
+            g.a = g.nz(m[S.mainLoopCounterHi])
+            g.cmp(g.a, 14)
+            if g.c:
+                return
+            continue
+        racing = False
+        while True:                         # fini2: is any car still racing?
+            g.a = g.nz(m[S.objectStatus + g.x] & 0b01000000)
+            if g.z:
+                g.a = g.nz(m[S.numberOfLaps])
+                g.cmp(g.a, m[S.driverLapNumber + g.x])
+                if g.c:
+                    racing = True
+                    break
+            g.x = g.dec(g.x)                # fini3
+            if g.n:
+                break
+        if not racing:
+            return                          # fini4

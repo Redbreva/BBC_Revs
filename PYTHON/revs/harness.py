@@ -730,6 +730,9 @@ class Harness:
             cycles = next(check)
         except StopIteration:
             return
+        if isinstance(cycles, tuple):           # ("handover", run item, cycles)
+            self._park(cycles[1], cycles[2])
+            return
         self._park(("check", check), cycles)
 
     def _check_waiting(self, addr: int):
@@ -840,6 +843,19 @@ class Harness:
             e.wait_measured.setdefault(w, []).append(elapsed)
             ms = e.wait_measured[w]
             e.wait_cycles[w] = sum(ms) // len(ms)
+            if self.sample > 1 and waits >= 400:
+                # A long call (FinishRace runs thousands of passes): like the
+                # sampling of calls, check its first 400 stretches and hand
+                # the rest to the Python, which carries on as in the game
+                # (--full checks every stretch)
+                e.calls += 1
+                if problems and len(e.failures) < 5:
+                    e.failures.append(f"call {e.calls} (A={r0['a']} X={r0['x']} Y={r0['y']}): "
+                                      + "; ".join(problems))
+                g.replay = None
+                cpu.set(s=s0)                   # the original's own stack is dropped
+                yield ("handover", ("run", e, it, g, r0), elapsed)
+                return
             yield elapsed                       # (parked: time passes)
             cpu.set(pc=w)
             start, start_vdu = bytes(mem), _vdu_state(mc)

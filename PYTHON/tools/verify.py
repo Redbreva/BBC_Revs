@@ -231,44 +231,61 @@ run(100)
 state("restarted")
 
 # Session 2: a Novice competition - qualifying, the grid, then the race
-boot()
-choose(KEY_2)
-choose(KEY_1)                   # Novice
-choose(KEY_1)                   # 5 minutes of qualifying
-type_in("MARK\r")               # driver name
-type_in("12\r")
-type_in("30\r")
-press(SPACE); run(200)
-drive()
-leave_track()                   # test shortcut: call time on qualifying now
-# A fast qualifying lap for the player (the game's own BCD lap time bytes), so
-# they start the race from pole with the whole field behind them
-p = mc.mem[sym.currentPlayer]
-mc.mem[sym.bestLapMinutes + p], mc.mem[sym.bestLapSeconds + p], mc.mem[sym.bestLapTenths + p] = 0, 0x30, 0
-space_until("START RACE")
-state("after qualifying")
-choose(KEY_2)                   # start race
-space_until("NUMBER OF LAPS")   # past the grid positions
-choose(KEY_1)                   # 5 laps
-space_until("WING SETTINGS")    # past the "DRIVER: name" screen
-type_in("20\r")
-type_in("20\r")
-press(SPACE)
-wait_for(lambda: not mc.ula_ctrl & 2)
-run(500)                        # on the grid, waiting for the lights
-state("on grid")
-# Lead away from pole at the green light, then brake hard with the pack right
-# behind, so the car following runs into us (ProcessContact pushes a car off
-# the track after a bad enough collision in a race: PushCarOffTrack)
-start_engine()
-mc.keys_down.add(S)
-wait_for(lambda: mc.mem[sym.raceStarting] < 41, 1500)
-press(Q, 6); run(150)
-press(Q, 6); run(100)
-mc.keys_down.discard(S)
-mc.keys_down.add(A); run(200); mc.keys_down.discard(A)
-run(300)
-state("race")
+def to_grid(qualify):
+    """Boot, enter a Novice competition and get to the grid (from pole)."""
+    boot()
+    choose(KEY_2)
+    choose(KEY_1)                   # Novice
+    choose(KEY_1)                   # 5 minutes of qualifying
+    type_in("MARK\r")              # driver name
+    type_in("12\r")
+    type_in("30\r")
+    press(SPACE); run(200)
+    if qualify:
+        drive()
+    leave_track()                   # test shortcut: call time on qualifying now
+    # A fast qualifying lap for the player (the game's own BCD lap time
+    # bytes), so they start the race from pole with the whole field behind
+    p = mc.mem[sym.currentPlayer]
+    mc.mem[sym.bestLapMinutes + p], mc.mem[sym.bestLapSeconds + p], mc.mem[sym.bestLapTenths + p] = 0, 0x30, 0
+    space_until("START RACE")
+    state("after qualifying")
+    choose(KEY_2)                   # start race
+    space_until("NUMBER OF LAPS")   # past the grid positions
+    choose(KEY_1)                   # 5 laps
+    space_until("WING SETTINGS")    # past the "DRIVER: name" screen
+    type_in("20\r")
+    type_in("20\r")
+    press(SPACE)
+    wait_for(lambda: not mc.ula_ctrl & 2)
+    run(500)                        # on the grid, waiting for the lights
+    state("on grid")
+
+
+def pushed_off():
+    """Has a car been pushed off the track (status &91)?"""
+    return any(mc.mem[sym.carStatus + i] == 0x91 for i in range(20))
+
+
+def race_start(brake_after):
+    """Lead away from pole at the green light, then brake hard with the pack
+    right behind, so the car following runs into us. After a bad enough
+    collision in a race, ProcessContact pushes that car off the track
+    (PushCarOffTrack). Whether it happens depends on timing."""
+    start_engine()
+    mc.keys_down.add(S)
+    wait_for(lambda: mc.mem[sym.raceStarting] < 41, 1500)
+    press(Q, 6); run(150)
+    press(Q, 6); run(brake_after)
+    mc.keys_down.discard(S)
+    mc.keys_down.add(A); run(200); mc.keys_down.discard(A)
+    run(300)
+    state("race")
+    return pushed_off()
+
+
+to_grid(True)
+collided = race_start(100)
 leave_track()                   # test shortcut: end the race early
 # Big points totals (the game's own BCD bytes) for two drivers, so the points
 # table prints them with Print4DigitBCD: 100 points goes through
@@ -279,6 +296,15 @@ mc.mem[sym.totalPointsHi + 6] = 0x01
 for _ in range(6):              # results tables
     press(SPACE); run(150)
 state("after race")
+
+# Session 3: only if no car was pushed off in the race, try the race start
+# again (fresh, skipping the qualifying drive), with other brake timings
+for brake_after in (250, 175, 50):
+    if collided:
+        break
+    to_grid(False)
+    collided = race_start(brake_after)
+print(f"collision in a race: {'yes' if collided else 'NO (PushCarOffTrack not reached)'}")
 
 print(h.report())
 if HYBRID:

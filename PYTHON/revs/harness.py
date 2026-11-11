@@ -41,6 +41,10 @@ NAMES = {v: k for k, v in sorted(vars(symbols).items(), reverse=True)
          if isinstance(v, int) and not k.startswith("_")}
 
 
+# Converted routines whose first byte the game itself rewrites
+PATCHED_ENTRIES = (symbols.DrawGrassLeft, symbols.DrawGrassRight)
+
+
 class Entry:
     def __init__(self, fn, name: str, offset: int, ignore: str):
         self.fn = fn
@@ -174,6 +178,22 @@ class G:
         self.n = value >> 7
         self.v = (value >> 6) & 1
         self.z = 0 if a & value else 1
+
+    def code(self, addr: int) -> int:
+        """The game's own byte at a code address (not a harness trap)."""
+        h = getattr(self.mc, "harness", None)
+        if h is not None and addr in h.planted and self.m[addr] == TRAP_OPCODE:
+            return h.saved[addr]
+        return self.m[addr]
+
+    def patch(self, addr: int, byte: int):
+        """Write a byte into code, as self-modifying code does, keeping any
+        harness trap at that address."""
+        h = getattr(self.mc, "harness", None)
+        if h is not None and addr in h.planted and self.m[addr] == TRAP_OPCODE:
+            h.saved[addr] = byte
+        else:
+            self.m[addr] = byte
 
     def jsr(self, fn):
         """Call another converted routine as a JSR would: g.s is two lower
@@ -317,6 +337,7 @@ class Harness:
 
     def install(self):
         mem = self.mc.mem
+        self.mc.harness = self
         parked = _dash_data_copy_map(mem)
         in_menus = bool(self.mc.ula_ctrl & 2)
         for addr, e in ROUTINES.items():
@@ -332,6 +353,7 @@ class Harness:
 
     def _set_traps(self, on: bool):
         mem = self.mc.mem
+        self._pick_up_patches()
         for addr, byte in self.saved.items():
             if addr in self.moving and not self.code_in_place:
                 continue                    # that memory is the mode 7 screen now
@@ -339,6 +361,16 @@ class Harness:
             if on:
                 self.planted.add(addr)
             else:
+                self.planted.discard(addr)
+
+    def _pick_up_patches(self):
+        """The game writes RTS or CPX into the first byte of DrawGrassLeft
+        and DrawGrassRight to turn them off and on. A byte written there
+        over a trap is the routine's real first byte from now on."""
+        mem = self.mc.mem
+        for addr in PATCHED_ENTRIES:
+            if addr in self.saved and mem[addr] != TRAP_OPCODE:
+                self.saved[addr] = mem[addr]
                 self.planted.discard(addr)
 
     def _hook(self, addr: int):

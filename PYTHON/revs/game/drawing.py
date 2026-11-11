@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .maths import Absolute16Bit
 from .screen_buffer import CheckDashData, DrawGrassLeft, DrawGrassRight, GetColour
 from ..symbols import P, Q, R, T, U, V, backgroundColour
 
@@ -1110,3 +1111,243 @@ def DrawShallowToRight(g):
              "shlr20", ("call", DrawGrassRight),
              ("next", +1, ((S.dashData39 >> 8) + 1) & 0xFF, False, "shlr2")]
     _run_edge(g, steps, _edge_entry(g, S.shlr1))
+
+
+@routine()
+def DrawShallowToLeft(g):
+    """Draw a shallow verge edge from right to left, from pixel X on track
+    line Y, filling with green where no edge byte is drawn; then finish by
+    updating the background colour (DrawSteepToLeft's strl10)."""
+    m = g.m
+    g.a = m[S.shrl1 + 1] = g.nz(m[S.jumpShallowLeft + g.x])
+    g.x = g.nz(128)
+    g.c = 0
+    g.a = g.adc(g.nz(m[S.SS] ^ 0xFF), 1)
+    g.c = 0
+    steps = ["shrl2", ("ldx", 128),
+             "shrl3", ("adc", S.TT, S.SS, "shrl5"),
+             "shrl4", ("ldx", 3), ("call", DrawVergeByteRight),
+             "shrl5", ("adc", S.TT, S.SS, "shrl7"),
+             "shrl6", ("ldx", 2), ("call", DrawVergeByteRight),
+             "shrl7", ("adc", S.TT, S.SS, "shrl9"),
+             "shrl8", ("ldx", 1), ("call", DrawVergeByteRight),
+             "shrl9", ("adc", S.TT, S.SS, "shrl11"),
+             "shrl10", ("ldx", 0), ("call", DrawVergeByteRight),
+             "shrl11", ("call", DrawGrassRight), ("dec", S.UU),
+             "shrl12", ("adc", S.TT, S.SS, "shrl14"),
+             "shrl13", ("ldx", 3), ("call", DrawVergeByteLeft),
+             "shrl14", ("adc", S.TT, S.SS, "shrl16"),
+             "shrl15", ("ldx", 2), ("call", DrawVergeByteLeft),
+             "shrl16", ("adc", S.TT, S.SS, "shrl18"),
+             "shrl17", ("ldx", 1), ("call", DrawVergeByteLeft),
+             "shrl18", ("adc", S.TT, S.SS, "shrl20"),
+             "shrl19", ("ldx", 0), ("call", DrawVergeByteLeft),
+             "shrl20", ("call", DrawGrassLeft),
+             ("next", -1, ((S.dashData0 >> 8) - 1) & 0xFF, True, "shrl2")]
+    if _run_edge(g, steps, _edge_entry(g, S.shrl1)):
+        _strl10(g)                          # (JMP strl10)
+
+
+@routine()
+def DrawSegmentEdge(g):
+    """Draw the verge edge from the previous segment's point (M, N) to this
+    segment's point (yaw X, pitch Y in the verge buffer) into the screen
+    buffer, setting up the edge routines (their entry/exit steps, colours
+    and background) first. A is the index into vergePixelMask. Does nothing
+    if C is set on entry."""
+    m = g.m
+    entry_flags = g.php()
+    m[S.pixelMaskIndex] = g.a
+    g.a = g.nz(0)
+    m[S.vergeOnScreenEdge] = 0
+    x, y = g.x, g.y
+    # Part 1: is the edge on screen, and its screen coordinates (W, RR)
+    g.c = 1
+    a = g.sbc(m[S.yVergeRight + y], 1)
+    g.cmp(a, 78)
+    if not g.c:
+        a = g.nz(m[S.xVergeRightHi + x])
+        if g.n:
+            a = g.nz(a ^ 0xFF)
+        g.cmp(a, 20)
+    m[S.GG] = g.ror(m[S.GG])                # bit 7 = off screen; bit 6 = the last one
+    m[S.W] = g.nz(m[S.xVergeRightHi + x])
+    a = g.asl(g.nz(m[S.xVergeRightLo + x]))
+    m[S.W] = g.rol(m[S.W])
+    a = g.asl(a)
+    m[S.W] = g.rol(m[S.W])
+    g.c = 0
+    m[S.W] = g.adc(g.nz(m[S.W]), 128)
+    a = m[S.RR] = g.nz(m[S.yVergeRight + y])
+    m[S.thisYawIndex] = x
+    m[S.thisPitchIndex] = y
+    g.plp(entry_flags)
+    step = "dver28" if g.c else "dver3"
+    if step == "dver3":
+        g.bit(a, m[S.GG])
+        if g.v:                             # the previous edge was off screen
+            if g.n:
+                step = "dver28"
+            else:                           # draw from this point to the last
+                x = g.nz(m[S.M])
+                y = g.nz(m[S.N])
+                m[S.M] = g.nz(m[S.W])
+                m[S.N] = g.nz(m[S.RR])
+                m[S.W] = x
+                m[S.RR] = y
+                m[S.vergeOnScreenEdge] = g.dec(m[S.vergeOnScreenEdge])
+    if step == "dver3":
+        # Part 2: the pitch delta TT and yaw delta SS, and the direction VV
+        g.c = 1
+        a = m[S.WW] = g.sbc(m[S.RR], m[S.N])
+        if g.n:
+            g.c = 1
+            a = g.sbc(0, m[S.WW])
+        m[S.TT] = a
+        a = g.nz(m[S.GG] & 0xC0)
+        if not g.z:                         # partly off screen: from the yaw angles
+            y = g.nz(m[S.thisYawIndex])
+            x = g.nz(m[S.prevYawIndex])
+            g.c = 1
+            m[T] = g.sbc(m[S.xVergeRightLo + y], m[S.xVergeRightLo + x])
+            g.a = m[S.VV] = g.sbc(m[S.xVergeRightHi + y], m[S.xVergeRightHi + x])
+            Absolute16Bit(g)
+            a = g.a
+            g.cmp(a, 64)
+            sub = "dver5"
+            if not g.c:
+                m[T] = g.asl(m[T])
+                a = g.rol(a)
+                g.cmp(a, 64)
+                sub = "dver6"
+                if not g.c:
+                    m[T] = g.asl(m[T])
+                    a = g.rol(a)
+                    sub = "dver5" if g.n else "dver7"
+            if sub == "dver5":
+                m[S.TT] = g.lsr(m[S.TT])
+                sub = "dver6"
+            if sub == "dver6":
+                m[S.TT] = g.lsr(m[S.TT])
+            m[S.SS] = a
+            m[S.VV] = g.nz(m[S.VV] ^ m[S.vergeOnScreenEdge])
+            a = g.nz(m[S.SS])
+        else:                               # dver9: from the screen coordinates
+            g.c = 1
+            a = g.sbc(m[S.M], m[S.W])
+            m[S.VV] = g.ror(m[S.VV])        # bit 7 = the direction
+            if not g.n:
+                a = g.nz(a ^ 0xFF)
+                g.c = 0
+                a = g.adc(a, 1)
+        m[S.SS] = a                         # dver10
+        if g.z:
+            if g.nz(a | m[S.TT]) == 0:
+                step = "dver28"
+    if step == "dver3":
+        # Part 3: background update, and the edge routines' step instructions
+        a = g.nz(m[S.GG] & 0xC0)
+        if not g.z:
+            a = g.nz(m[S.VV] & 0x80)
+        m[S.updateBackground] = a
+        a = g.nz(m[S.WW])
+        if g.z:
+            a = m[S.WW] = g.nz(m[S.vergeOnScreenEdge] ^ 0xFF)
+        a = g.nz(0x88) if g.n else g.nz(0xC8)  # DEY going down, INY going up
+        m[S.verl5] = m[S.verb5] = a
+        a = g.nz(0xEA)                      # NOP
+        m[S.verl1] = m[S.verb1] = a
+        y = g.nz(m[S.pixelMaskIndex])
+        x = g.nz(0)
+        while True:
+            a = m[S.objectPalette + x] = g.nz(m[S.vergePixelMask + y])
+            m[S.vergeEdgeRight + x] = g.nz(a & m[S.pixelsEdgeRight + x])
+            y = g.inc(y)
+            x = g.inc(x)
+            g.cmp(x, 4)
+            if g.z:
+                break
+        # Part 4: background colours for each side, the fill byte, and RR
+        a = g.asl(g.asl(g.asl(g.nz(m[S.vergeType]))))
+        m[T] = a
+        a = g.lsr(g.lsr(g.lsr(g.nz(m[S.objectPalette]))))
+        a = g.nz(g.nz(g.nz(a & 3) | m[T]) | 0x40)
+        m[S.backgroundRight] = a
+        a = g.nz(m[S.objectPalette])
+        if g.z:
+            a = m[S.objectPalette] = g.nz(0x55)
+        m[S.JJ] = a
+        a = g.nz(g.lsr(g.nz(m[S.objectPalette + 3])) & 1)
+        g.bit(a, m[S.objectPalette + 3])
+        if g.n:
+            a = g.nz(a | 2)
+        a = m[S.backgroundLeft] = g.nz(g.nz(a | 0x80) | m[T])
+        g.c = 0
+        a = g.adc(g.nz(m[S.thisPitchIndex]), 1)
+        g.cmp(a, m[S.vergeBufferEnd])
+        last = g.z
+        if not last:
+            a = g.nz(m[S.RR])
+            g.cmp(a, 80)
+            last = g.c
+        if last:                            # dver19: draw to the edge of the view
+            a = g.nz(0)
+            g.bit(a, m[S.WW])
+            if not g.n:
+                a = g.nz(79)
+        m[S.RR] = a
+        # Part 5: the dash data blocks to draw in
+        g.c = 1
+        a = m[U] = g.sbc(m[S.M], 48)
+        a = m[S.UU] = g.lsr(g.lsr(a))
+        g.cmp(a, 40)
+        if g.c:
+            step = "dver28"
+    if step == "dver3":
+        a = g.lsr(a)
+        g.c = 0
+        a = m[Q] = m[S.S] = g.adc(a, S.dashData >> 8)
+        g.c = 0
+        m[S.NN] = g.adc(a, 1)
+        x = g.nz(g.nz(m[U]) & 7)
+        y = g.nz(m[S.N])
+        # Part 6: choose shallow or steep, set up grass filling, and draw
+        g.cmp(g.nz(m[S.SS]), m[S.TT])
+        g.x, g.y = x, y
+        if g.c:                             # shallow
+            fill = False
+            g.cmp(g.nz(m[S.objectPalette]), 0xFF)
+            if g.z:
+                fill = True
+            else:
+                g.cmp(g.nz(g.nz(m[S.backgroundLeft]) & 3), 3)
+                fill = g.z
+            if not fill:
+                g.a = g.nz(0x60)            # RTS: switch the grass routines off
+                g.patch(S.DrawGrassLeft, 0x60)
+                g.patch(S.DrawGrassRight, 0x60)
+            else:
+                g.a = g.nz(0xE0)            # CPX: switch them on
+                g.patch(S.DrawGrassLeft, 0xE0)
+                g.patch(S.DrawGrassRight, 0xE0)
+                a = g.nz(m[S.vergeType])
+                g.cmp(a, 2)
+                a = g.nz(g.ror(a) ^ m[S.VV])
+                if g.n:
+                    # step Y on entry instead of on exit
+                    a = m[S.verl1] = m[S.verb1] = g.nz(m[S.verl5])
+                    a = m[S.verl5] = m[S.verb5] = g.nz(0xEA)
+                    g.a = g.nz(m[S.WW])
+                    g.y = g.dec(g.y) if not g.n else g.inc(g.y)
+            g.a = g.nz(m[S.VV])
+            g.jsr(DrawShallowToLeft if g.n else DrawShallowToRight)
+        else:                               # steep
+            g.a = g.nz(m[S.VV])
+            g.jsr(DrawSteepToLeft if g.n else DrawSteepToRight)
+    # Part 7: remember this point as the start of the next edge
+    g.a = g.nz(m[S.vergeOnScreenEdge])
+    if not g.n:
+        m[S.M] = g.nz(m[S.W])
+        g.a = m[S.N] = g.nz(m[S.RR])
+    g.x = g.nz(m[S.thisYawIndex])
+    g.y = g.nz(m[S.thisPitchIndex])

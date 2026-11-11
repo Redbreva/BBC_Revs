@@ -152,8 +152,13 @@ def SetBackground(g):
     g.a, g.x, g.y = a, x, y
 
 
-def _draw_grass(g, ptr):
+def _draw_grass(g, ptr, entry):
     m = g.m
+    op = g.code(entry)                      # DrawSegmentEdge switches these off
+    if op == 0x60:                          # RTS: switched off
+        return
+    if op != 0xE0:
+        raise RuntimeError(f"grass routine starts with &{op:02X}")
     g.cmp(g.x, 128)
     if g.z:
         g.cmp(g.y, 44)
@@ -175,13 +180,13 @@ def DrawGrassRight(g):
     """If no pixel byte has been drawn (X = 128), draw a green byte on track
     line Y in the dash data block at (Q P), where the block has dash data
     there. Returns X = 128 and C clear; A is preserved."""
-    _draw_grass(g, P)
+    _draw_grass(g, P, S.DrawGrassRight)
 
 
 @routine()
 def DrawGrassLeft(g):
     """As DrawGrassRight, for the dash data block at (S R)."""
-    _draw_grass(g, R)
+    _draw_grass(g, R, S.DrawGrassLeft)
 
 
 @routine()

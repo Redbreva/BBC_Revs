@@ -193,8 +193,10 @@ routine marked `----` is **not** proved.
   used to count every call, which overstated coverage). Rare frames usually fall between the
   samples, so the normal run shows `ApplyBounce`, `ApplyVergeJump`, `DrawFence`,
   `MovePlayerBack`, `PushCarOffTrack` and `SquealTyres` as not reached; `--full` proves them all.
-  `--full` took 21 minutes on 11 November 2026 (207 routines). The batch of that day was proved
-  with `--full` before it was committed; whether every batch should be is Mark's decision.
+  `--full` took 21 minutes on 11 November 2026 (207 routines). Mark's decision (that day): the
+  normal run is the gate for a batch; run `--full` only when needed, that is when a routine the
+  batch converts or changes shows as not reached in the normal run (or is reached only through
+  rare frames), and say in the report which run proved what.
 * Qualifying is ended by the game's own clock: `clockMinutes` is set to the last minute
   (`qualifyingTime`, 4 for five minutes) for the one-minute warning, then one past it, and the
   game leaves the track itself. This reaches both qualifying messages in `UpdateLapTimers`.

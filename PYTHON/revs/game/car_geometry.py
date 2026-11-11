@@ -2,7 +2,9 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .driving_model import GetCarInSegment
+from .driving_model import GetCarInSegment, SquealTyres
+from .screen_buffer import DrawFence
+from .sound import FlushSoundBuffers, MakeSound_minus3
 from .maths import Absolute8Bit, Divide16x16, GetObjectDistance
 from .track_geometry import MoveObjectBack, MoveObjectForward
 from ..symbols import SS, T, V, objectNumber, objectStatus
@@ -233,3 +235,42 @@ def GetObjPitchAngle(g):
     g.c = 1
     g.a = m[S.LL] = g.sbc(a, m[S.playerPitchAngle])
     g.c = 0
+
+
+@routine()
+def CheckForCrash(g):
+    """If the car is well off the track: spin out (squealing the tyres) if
+    the track is not behind it, or crash into the fence if it is (show the
+    fence, make the crash sound, stop the car and the engine)."""
+    m = g.m
+    a = g.nz(m[S.edgeDistanceHi])
+    g.cmp(a, 2)
+    if not g.c:
+        g.a = a
+        return
+    g.a = g.nz(m[S.edgeYawAngle])
+    Absolute8Bit(g)
+    g.cmp(g.a, 96)
+    if not g.c:                             # spin out on the grass
+        g.a = g.nz(20)
+        g.bit(g.a, m[S.spinYawAngleTop])    # spin the way we are spinning
+        Absolute8Bit(g)
+        SquealTyres(g)
+        return
+    m[S.crashedIntoFence] = g.dec(m[S.crashedIntoFence])
+    m[S.horizonLine] = g.inc(m[S.horizonLine])
+    DrawFence(g)
+    FlushSoundBuffers(g)
+    g.a = 4
+    MakeSound_minus3(g)
+    g.a = g.nz(0)
+    x = g.nz(30)
+    while True:
+        m[S.xPlayerSpeedHi + x] = 0
+        x = g.dec(x)
+        if g.n:
+            break
+    m[S.engineStatus] = m[S.yGravityDelta] = m[S.soundRevCount] = m[S.soundRevTarget] = 0
+    m[S.heightAboveTrack] = g.nz(127)
+    g.a = m[S.oddsOfEngineStart] = g.nz(31)
+    g.x = x

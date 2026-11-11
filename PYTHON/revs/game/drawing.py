@@ -2,7 +2,8 @@
 
 from ..harness import routine
 from .. import symbols as S
-from ..symbols import P, Q, T, U, V, backgroundColour
+from .screen_buffer import GetColour
+from ..symbols import P, Q, R, T, U, V, backgroundColour
 
 
 @routine()
@@ -244,3 +245,177 @@ def SetVergeBackground(g):
     x = m[S.vergeDepthOfField]
     y = g.inc(m[S.yVergeRight + x])
     g.a, g.x, g.y = a, x, y
+
+
+@routine()
+def AnimateTyres(g):
+    """Count an interrupt, and turn the tyres on the dashboard by flipping
+    their tread pattern when enough distance has been covered."""
+    m = g.m
+    m[S.irqCounter] = g.inc(m[S.irqCounter])
+    g.c = 0
+    a = g.adc(m[S.playerSpeedHi], 48)
+    g.a = m[S.tyreTravel] = g.adc(a, m[S.tyreTravel])
+    if not g.c:
+        return
+    g.a = g.nz(m[S.playerMoving])
+    if g.z:
+        return
+    x = 4
+    while True:
+        m[S.tyreLeft3 + x] = g.nz(m[S.tyreLeft3 + x] ^ m[S.tyreTreadLeft + x])
+        a = m[S.tyreRight3 + x] = g.nz(m[S.tyreRight3 + x] ^ m[S.tyreTreadRight + x])
+        g.cmp(x, 3)
+        both = g.c
+        if not g.c:
+            m[S.tyreLeft1 + x] = g.nz(m[S.tyreLeft1 + x] ^ 0xF0)
+            a = m[S.tyreRight1 + x] = g.nz(m[S.tyreRight1 + x] ^ 0xF0)
+            both = g.z                      # (BNE tyre3: a zero result falls through)
+        if both:
+            m[S.tyreLeft2 + x] = g.nz(m[S.tyreLeft2 + x] ^ 0xC0)
+            a = m[S.tyreRight2 + x] = g.nz(m[S.tyreRight2 + x] ^ 0x30)
+        x = g.dec(x)
+        if g.n:
+            break
+    g.a, g.x = a, x
+
+
+@routine()
+def ScaleObject(g):
+    """Scale the object scaffold entries QQ to II - 1 by scaleUp and
+    scaleDown into scaledScaffold (and negated at scaledScaffold + 8).
+    Returns C set if a measurement overflows."""
+    m = g.m
+    a = m[S.scaleRange] = m[S.scaleUp]
+    for i in range(1, 6):
+        a = m[S.scaleRange + i] = g.lsr(a)
+    y = m[S.QQ]
+    x = g.nz(0)
+    m[S.W] = 0
+    while True:
+        a = g.nz(m[S.objectScaffold + y])
+        if g.n:                             # the sum of two (or three) ranges
+            x = g.nz(a & 7)
+            m[T] = a = g.nz(m[S.scaleRange - 2 + x])
+            m[U] = a = g.nz(m[S.objectScaffold + y])
+            a = g.lsr(g.lsr(g.lsr(a)))
+            x = g.nz(a & 7)
+            a = g.nz(m[S.scaleRange - 2 + x])
+            g.c = 0
+            a = g.adc(a, m[T])
+            g.bit(a, m[U])
+            if g.v:
+                g.c = 0
+                a = g.adc(a, m[S.scaleRange + 1])
+        else:
+            x = g.nz(a)
+            a = g.nz(m[S.scaleRange - 2 + x])
+        x = g.nz(m[S.scaleDown])
+        if not g.z:
+            while True:
+                a = g.lsr(a)
+                x = g.dec(x)
+                if g.z:
+                    break
+            a = g.adc(a, 0)                 # round up with the bit shifted out
+        x = g.nz(m[S.W])
+        m[S.scaledScaffold + x] = a
+        a = g.nz(a ^ 0xFF)
+        if not g.n:                         # too big: do not draw the object
+            g.c = 1
+            break
+        g.c = 0
+        a = m[S.scaledScaffold + 8 + x] = g.adc(a, 1)
+        m[S.W] = g.inc(m[S.W])
+        y = g.inc(y)
+        g.cmp(y, m[S.II])
+        if g.z:
+            g.c = 0
+            break
+    g.a, g.x, g.y = a, x, y
+
+
+@routine()
+def GetTyreDashEdge(g):
+    """Patch FillAfterObject (the pointer it stores through, X; the branch
+    that chooses fill or copy, Y; the byte used for black, A) and run it."""
+    m = g.m
+    m[S.edge7 + 1] = g.x
+    m[S.edge11 + 1] = g.y
+    m[S.edge6 + 1] = g.a
+    FillAfterObject(g)                      # (the 6502 code falls through)
+
+
+@routine()
+def FillAfterObject(g):
+    """Fill dash data block blockNumber, from topTrackLine down to
+    blockOffset, with the colours of the screen buffer to the right of an
+    object (or, as patched by GetTyreDashEdge, copy them out)."""
+    m = g.m
+    a = g.nz(m[S.blockNumber])
+    g.cmp(a, 40)
+    if g.c:
+        g.a = a
+        return
+    g.c = 0
+    a = g.adc(a, ((S.dashData >> 8) << 1) & 0xFF)
+    m[Q] = m[S.edge9 + 2] = a = g.lsr(a)    # (Q P) and edge9's address: the block
+    a = g.ror(g.nz(0))
+    m[P] = m[S.edge9 + 1] = a
+    block = m[P] | (m[Q] << 8)
+    y = m[S.blockOffset]
+    m[S.W] = g.nz(m[(block + y) & 0xFFFF])
+    g.nz(0xAA)
+    m[(block + y) & 0xFFFF] = 0xAA          # a marker at the bottom
+    g.y = m[S.topTrackLine]
+    step = "edge4"
+    while True:
+        if step == "edge1":
+            g.cmp(g.a, 0x55)
+            if g.z:
+                g.a = g.nz(0)
+            m[((m[R] | (m[S.S] << 8)) + g.y) & 0xFFFF] = g.a
+            step = "edge3"
+        if step == "edge3":
+            g.y = g.dec(g.y)
+            step = "edge4"
+        if step == "edge4":
+            g.a = g.nz(m[(block + g.y) & 0xFFFF])
+            step = "edge10" if g.a else "edge5"
+        if step == "edge5":
+            GetColour(g)
+            step = "edge7" if not g.z else "edge6"
+        if step == "edge6":
+            g.a = g.nz(m[S.edge6 + 1])      # (patched)
+            step = "edge7"
+        if step == "edge7":
+            zp = m[S.edge7 + 1]             # (patched: which pointer)
+            m[((m[zp] | (m[(zp + 1) & 0xFF] << 8)) + g.y) & 0xFFFF] = g.a
+            g.y = g.dec(g.y)
+            g.x = g.nz(m[(m[S.edge9 + 1] | (m[S.edge9 + 2] << 8)) + g.y])
+            if g.z:
+                step = "edge7"
+                continue
+            g.a = g.nz(g.x)
+            step = "edge10"
+        if step == "edge10":
+            g.cmp(g.a, 0xAA)
+            if not g.z:
+                # (patched) BNE edge1 or BNE edge3
+                target = (S.edge11 + 2 + m[S.edge11 + 1] - (256 if m[S.edge11 + 1] & 0x80 else 0)) & 0xFFFF
+                if target == S.edge1:
+                    step = "edge1"
+                elif target == S.edge3:
+                    step = "edge3"
+                else:
+                    raise RuntimeError(f"FillAfterObject: edge11 branches to &{target:04X}")
+                continue
+            g.a = g.nz(0)
+            m[(block + g.y) & 0xFFFF] = 0
+            g.cmp(g.y, m[S.blockOffset])
+            if not g.z:
+                step = "edge5"
+                continue
+            g.a = g.nz(m[S.W])
+            m[(block + g.y) & 0xFFFF] = g.a
+            return

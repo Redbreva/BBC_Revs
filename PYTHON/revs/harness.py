@@ -231,10 +231,25 @@ class G:
 
     def oswrch(self):
         self._os("oswrch", (self.a,), lambda: self.mc.vdu(self.a))
+        if self.replay is not None:
+            # The character's effect on the mode 7 screen and the cursor is
+            # part of the routine's result, so the replayed call draws it too
+            # (verify puts the VDU state back to where the original started)
+            self.mc.vdu(self.a)
 
     def sheila(self, reg: int) -> int:
         """Read a hardware register at SHEILA+reg."""
         return self._os("sheila", (reg,), lambda: self.mc.io_read(0xFE00 + reg))
+
+
+def _vdu_state(mc) -> tuple:
+    """The MOS text driver's state outside memory (cursor, part-sent command)."""
+    return mc.cx, mc.cy, mc.vdu_need, list(mc.vdu_queue)
+
+
+def _set_vdu_state(mc, state: tuple):
+    mc.cx, mc.cy, mc.vdu_need = state[:3]
+    mc.vdu_queue[:] = state[3]
 
 
 def _describe(addr: int) -> str:
@@ -292,6 +307,7 @@ class Harness:
             return
         r0 = cpu.get()
         before = bytes(mem)
+        vdu0 = _vdu_state(mc)
         s0 = r0["s"]
         ret = (mem[0x101 + s0] | (mem[0x102 + s0] << 8)) + 1
 
@@ -317,9 +333,11 @@ class Harness:
             self._set_traps(True)
         r1 = cpu.get()
         after = bytes(mem)
+        vdu1 = _vdu_state(mc)
 
         # 2. The Python routine from the same starting state
         mem[:] = before
+        _set_vdu_state(mc, vdu0)
         g.load(r0)
         g.replay = list(log)
         problems: list[str] = []
@@ -352,6 +370,7 @@ class Harness:
         # interrupts held off, so wind the clock back and spend that time
         # again in the normal, interruptible way.
         mem[:] = after
+        _set_vdu_state(mc, vdu1)
         self._set_traps(True)
         elapsed = r1["cyc"] - r0["cyc"]
         if elapsed > 150:

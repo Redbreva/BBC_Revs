@@ -301,7 +301,8 @@ def DrawCarInMirror(g):
             g.cmp(y, m[S.N])
             if g.c:
                 g.x = g.nz(g.sheila(0x68))
-                a = g.nz(a & m[0x2000 + g.x])
+                # random speckle from program code (g.code: past any trap)
+                a = g.nz(a & g.code(0x2000 + g.x))
                 a = g.nz(a & m[S.engineStatus])
         m[((m[P] | (m[Q] << 8)) + y) & 0xFFFF] = a
         y = g.dec(y)
@@ -1351,3 +1352,371 @@ def DrawSegmentEdge(g):
         g.a = m[S.N] = g.nz(m[S.RR])
     g.x = g.nz(m[S.thisYawIndex])
     g.y = g.nz(m[S.thisPitchIndex])
+
+
+@routine()
+def DrawVergeEdge(g):
+    """Draw one verge edge (type Y: 0 leftVergeStart, 1 leftTrackStart,
+    2 rightVergeStart, 3 rightGrassStart) into the screen buffer, from
+    verge buffer entry A to vergeBufferEnd, choosing each segment's colour
+    from the verge marks and the depth of field."""
+    m = g.m
+    m[S.vergeType] = g.y
+    a = m[S.prevPitchIndex] = g.a
+    g.cmp(a, m[S.vergeBufferEnd])
+    if g.c:
+        return
+    g.c = 0
+    m[S.prevYawIndex] = g.adc(a, m[S.vergeEdgeInOut + g.y])
+    # self-modifying: which verge table the verge byte routines write to
+    a = g.nz(m[S.vergeTableHi + g.y])
+    m[S.verl2 + 2] = m[S.verb2 + 2] = a
+    a = g.nz(m[S.vergeTableLo + g.y])
+    m[S.verl2 + 1] = m[S.verb2 + 1] = a
+    g.a = a
+    g.x = g.nz(m[S.prevYawIndex])
+    g.y = g.nz(m[S.prevPitchIndex])
+    g.c = 1                                 # first point: set up, do not draw
+    g.jsr(DrawSegmentEdge)
+    while True:                             # vedg1
+        g.x = g.inc(g.x)
+        g.y = g.inc(g.y)
+        g.cmp(g.y, m[S.vergeBufferEnd])
+        if g.c:
+            return
+        g.a = g.nz(m[S.vergeDataRight + g.y])
+        if g.n:                             # hidden behind a hill
+            continue
+        g.a = g.nz(m[S.prevPitchIndex])
+        g.cmp(g.a, m[S.vergeDepthOfField])
+        if not g.c:
+            step = "vedg2"
+        elif not g.z:
+            step = "vedg3"
+        else:                               # right at the depth of field
+            g.a = g.nz(m[S.vergeDataRight - 1 + g.y] & 3)
+            if not g.z:
+                step = "vedg4"
+            else:
+                m[S.vergeDepthOfField] = g.y
+                g.c = 1
+                g.a = g.nz(m[S.vergeType])
+                step = "vedg5" if g.z else "vedg2"
+        if step == "vedg2":
+            g.a = g.nz(m[S.pixelMaskNoVerge])
+            g.c = 0
+            step = "vedg5"
+        elif step == "vedg3":
+            g.a = g.nz(m[S.vergeDataRight - 1 + g.y] & 3)
+            if not g.z:
+                step = "vedg4"
+            else:
+                g.a = g.nz(m[S.vergeType])
+                g.cmp(g.a, 1)
+                if g.z:
+                    step = "vedg5"
+                else:
+                    g.cmp(g.a, 2)
+                    if g.z:
+                        step = "vedg5"
+                    else:
+                        g.a = g.nz(0)
+                        step = "vedg4"
+        if step == "vedg4":
+            g.a = g.asl(g.asl(g.a))
+            g.c = 0
+            g.a = g.adc(g.a, m[S.pixelMaskVerge])
+        g.jsr(DrawSegmentEdge)              # vedg5
+        m[S.prevPitchIndex] = g.y
+        m[S.prevYawIndex] = g.x
+
+
+# DrawTrackBytes is 40 copies of the DRAW_BYTE macro, one per pixel byte
+# across the track view, in three runs at fixed addresses. Each copy is
+#   LDY dashData+&80*I,X : BEQ +10 : LDA #0 : STA dashData+&80*I,X
+#   LDA zeroIfYIs55,Y : LDY #LO(8*I) : STA (P),Y   (STA (R),Y from I = 32)
+# and DrawTrackView turns one copy's STA into an RTS (opcode &60) to stop
+# the line part-way across. After copy 39 comes byte3 (CPX #44 : BEQ RTS :
+# DEX, also sometimes turned into an RTS), then DrawTrackLine, which moves
+# to the next pixel row and comes back round to copy 0.
+
+def _draw_byte_addr(i):
+    if i < 16:
+        return S.DrawTrackBytes + 17 * i
+    if i < 26:
+        return S.byte1 + 17 * (i - 16)
+    return S.byte2 + 17 * (i - 26)
+
+
+def _draw_track_bytes(g, i, at=0):
+    """Run the DRAW_BYTE copies from copy i (entering at offset at: 0 for
+    its LDY, 5 for its LDA #0 with the pixel byte's index already in Y),
+    then byte3 and DrawTrackLine round again, until an RTS. A is the pixel
+    byte carried along."""
+    m = g.m
+    while True:
+        while i < 40:
+            addr = _draw_byte_addr(i)
+            dash = (S.dashData + 0x80 * i + g.x) & 0xFFFF
+            if at == 0:
+                g.y = g.nz(m[dash])
+            if at == 5 or g.y:              # (BEQ skips these when Y = 0)
+                g.nz(0)
+                m[dash] = 0
+                g.a = g.nz(m[S.zeroIfYIs55 + g.y])
+            at = 0
+            g.y = g.nz((8 * i) & 0xFF)
+            op = m[addr + 15]
+            if op == 0x60:                  # turned into RTS
+                return
+            if op != 0x91:
+                raise RuntimeError(f"DRAW_BYTE {i}: &{op:02X} at &{addr + 15:04X}")
+            zp = R if i >= 32 else P
+            base = m[zp] | (m[zp + 1] << 8)
+            m[(base + g.y) & 0xFFFF] = g.a
+            i += 1
+        op = m[S.byte3]                     # byte3
+        if op == 0x60:
+            return
+        if op != 0xE0:
+            raise RuntimeError(f"byte3: &{op:02X}")
+        g.cmp(g.x, 44)
+        if g.z:
+            return                          # byte4: RTS
+        g.x = g.dec(g.x)
+        _draw_track_line_start(g)
+        i = 0
+
+
+def _jsr_draw_bytes(g, jsr):
+    """Run the JSR at address jsr, whose target DrawTrackView has pointed
+    into one of the DRAW_BYTE copies."""
+    m = g.m
+    if m[jsr] != 0x20:
+        raise RuntimeError(f"expected JSR at &{jsr:04X}, found &{m[jsr]:02X}")
+    target = m[jsr + 1] | (m[jsr + 2] << 8)
+    for i in range(40):
+        at = target - _draw_byte_addr(i)
+        if at in (0, 5):
+            return _draw_track_bytes(g, i, at)
+    raise RuntimeError(f"JSR at &{jsr:04X} to &{target:04X}, not a DRAW_BYTE entry")
+
+
+def _sta_at(g, sta, value):
+    """Run the STA abs at address sta (its operand set by self-modifying
+    code), storing value."""
+    m = g.m
+    g.m[m[sta + 1] | (m[sta + 2] << 8)] = value
+
+
+def _draw_track_line_start(g):
+    """DrawTrackLine and prow2: move (Q P) and (S R) down a pixel row and
+    set A to the background colour byte for dash data entry X."""
+    m = g.m
+    y = g.inc(m[P])
+    g.a = g.nz(y)
+    g.a = g.nz(g.a & 7)
+    if not g.z:
+        m[P] = m[R] = y
+    else:                                   # prow1: next character row
+        g.a = g.nz(y)
+        g.c = 0
+        g.a = m[P] = m[R] = g.adc(g.a, 0x38)
+        g.a = m[Q] = g.adc(g.nz(m[Q]), 1)
+        g.a = m[S.S] = g.adc(g.a, 1)
+    g.a = g.nz(m[backgroundColour + g.x])   # prow2
+    g.y = g.nz(g.a & 3)
+    g.a = g.nz(m[S.colourPalette + g.y])
+
+
+@routine()
+def DrawTrackLine(g):
+    """Draw the next pixel row of the track view: move (Q P) down a row and
+    draw the bytes from dash data entry X across, carrying on down the rows
+    until X reaches 44 or a byte has been turned into an RTS."""
+    _draw_track_line_start(g)
+    DrawTrackBytes(g)                       # (prow2 falls into it)
+
+
+@routine()
+def DrawTrackBytes(g):
+    """Draw pixel bytes 0 to 39 of a track line from dash data entry X,
+    starting with pixel byte A, carrying on down the rows as DrawTrackLine
+    does."""
+    _draw_track_bytes(g, 0)
+
+
+@routine()
+def DrawTrack(g):
+    """Draw the track into the screen buffer: map the left and right verges
+    to track lines, draw their four edges, and fill in the background to
+    each side."""
+    m = g.m
+    m[P] = g.nz(0x80)
+    g.c = 0
+    g.a = g.adc(g.nz(m[S.horizonListIndex]), 40)
+    g.x = g.nz(g.a)
+    g.cmp(g.a, 49)
+    if not g.c:
+        g.a = g.nz(49)
+    m[S.vergeDepthOfField] = g.a            # dtra1
+    g.a = g.nz(S.leftSegment & 0xFF)
+    m[R] = m[S.MM] = g.a
+    g.y = g.nz(m[S.segmentListPointer])
+    g.jsr(MapSegmentsToLines)
+    g.y = g.nz(0)
+    m[S.pixelMaskVerge] = g.y
+    g.a = g.nz(m[S.vergeDepthOfField])
+    g.jsr(DrawVergeEdge)                    # left edge of the left verge
+    m[S.pixelMaskVerge] = g.a = g.nz(8)
+    g.y = g.nz(0)
+    m[S.pixelMaskNoVerge] = g.y
+    g.y = g.inc(g.y)
+    g.c = 0
+    g.a = g.adc(g.nz(m[S.horizonListIndex]), 40)
+    g.jsr(DrawVergeEdge)                    # right edge of the left verge
+    g.a = g.nz(m[S.vergeDepthOfField])
+    g.x = g.nz(0b00000100)
+    g.jsr(SetVergeBackground)
+    m[S.vergeTopLeft] = g.y
+    g.a = g.nz(m[S.horizonListIndex])
+    g.x = g.nz(g.a)
+    g.cmp(g.a, 9)
+    if not g.c:
+        g.a = g.nz(9)
+    m[S.vergeDepthOfField] = g.a            # dtra2
+    g.x = g.nz(m[S.horizonListIndex])
+    g.a = g.nz(S.rightSegment & 0xFF)
+    g.y = g.nz(m[S.segmentListRight])
+    g.jsr(MapSegmentsToLines)
+    m[S.pixelMaskNoVerge] = g.a = g.nz(28)
+    m[S.pixelMaskVerge] = g.a = g.nz(16)
+    g.y = g.nz(2)
+    g.a = g.nz(m[S.horizonListIndex])
+    g.jsr(DrawVergeEdge)                    # left edge of the right verge
+    m[S.pixelMaskVerge] = g.a = g.nz(28)
+    g.y = g.nz(3)
+    g.a = g.nz(m[S.vergeDepthOfField])
+    g.jsr(DrawVergeEdge)                    # right edge of the right verge
+    g.a = g.nz(m[S.vergeDepthOfField])
+    g.x = g.nz(0b00010100)
+    g.jsr(SetVergeBackground)
+    m[S.vergeTopRight] = g.y
+
+
+@routine()
+def DrawTrackView(g):
+    """Copy the track view from the dash data blocks to the screen: the top
+    lines across the whole width, then the lines that fit around the
+    dashboard, then those that fit around the dashboard and the tyres. It
+    stops each line early by turning one DRAW_BYTE copy's STA into an RTS,
+    and puts the code back as it was at the end."""
+    m = g.m
+    g.a = g.nz(0)
+    m[P] = m[R] = g.a
+    g.x = g.nz(0x67)
+    m[Q] = g.x
+    g.x = g.inc(g.x)
+    m[S.S] = g.x
+    g.x = g.nz(79)
+    g.jsr(DrawTrackLine)                    # lines 79 to 44, full width
+    g.a = g.nz(0x60)                        # view1: byte3 becomes an RTS
+    m[S.byte3] = g.a
+    while True:                             # view2: around the dashboard
+        g.x = g.dec(g.x)
+        g.y = g.nz(m[S.staDrawByte + g.x])
+        g.cmp(g.y, m[S.view3 + 1])
+        if not g.z:
+            g.a = g.nz(0x91)                # put back the last STA (P),Y
+            _sta_at(g, S.view3, g.a)
+            m[S.view4 + 1] = g.y
+            m[S.view3 + 1] = g.y
+            g.a = g.nz(0x60)                # and stop this line with an RTS
+            _sta_at(g, S.view4, g.a)
+            g.y = g.nz(m[S.ldaDrawByte + g.x])
+            m[S.view6 + 1] = g.y
+        g.jsr(DrawTrackLine)                # view5: the left part
+        g.a = g.nz(g.a & m[S.leftDashMask + g.x])
+        g.a = g.nz(g.a | m[S.leftDashPixels + g.x])
+        m[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
+        g.a = g.nz(m[S.dashRightEdge + g.x])
+        g.a = g.nz(g.a & m[S.rightDashMask + g.x])
+        g.a = g.nz(g.a | m[S.rightDashPixels + g.x])
+        g.y = g.nz(g.a)
+        _jsr_draw_bytes(g, S.view6)         # the right part
+        g.cmp(g.x, 28)
+        if g.z:
+            break
+    while True:                             # view7: around the tyres too
+        g.x = g.dec(g.x)
+        g.y = g.nz(m[S.staDrawByte + g.x])
+        g.cmp(g.y, m[S.view8 + 1])
+        if not g.z:
+            g.a = g.nz(0x91)
+            _sta_at(g, S.view8, g.a)
+            m[S.view9 + 1] = g.y
+            m[S.view8 + 1] = g.y
+            g.a = g.nz(0x60)
+            _sta_at(g, S.view9, g.a)
+        g.y = g.inc(m[P])                   # view10: next pixel row down
+        g.a = g.nz(g.y)
+        g.a = g.nz(g.a & 7)
+        row_above = g.z
+        if row_above:                       # into the next character row
+            g.a = g.nz(g.y)
+            g.c = 0
+            g.a = m[P] = m[R] = g.adc(g.a, 0x38)
+            g.a = m[Q] = g.adc(g.nz(m[Q]), 1)
+            g.a = m[S.S] = g.adc(g.a, 1)
+        if not row_above or g.c:            # view11 (BCC view12 skips it)
+            m[P] = m[R] = g.y
+        g.c = 1                             # view12: the left tyre's edge
+        g.a = g.sbc(g.nz((S.byte3 + 3) & 0xFF), m[S.staDrawByteTyre + g.x])
+        m[S.view13 + 1] = g.a
+        g.y = g.nz(m[S.tyreEdgeIndex + g.x])
+        g.a = g.nz(m[S.tyreRightEdge + g.x])
+        g.a = g.nz(g.a & m[S.leftTyreMask + g.y])
+        g.a = g.nz(g.a | m[S.leftTyrePixels + g.y])
+        g.y = g.nz(g.a)
+        _jsr_draw_bytes(g, S.view13)        # the middle part
+        g.a = g.nz(g.a & m[S.leftDashMask + g.x])
+        g.a = g.nz(g.a | m[S.leftDashPixels + g.x])
+        m[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
+        g.y = g.nz(m[S.staDrawByteTyre + g.x])
+        g.cmp(g.y, m[S.view14 + 1])
+        if not g.z:
+            g.a = g.nz(0x91)
+            _sta_at(g, S.view14, g.a)
+            m[S.view15 + 1] = g.y
+            m[S.view14 + 1] = g.y
+            g.a = g.nz(0x60)
+            _sta_at(g, S.view15, g.a)
+        g.y = g.nz(m[S.ldaDrawByte + g.x])  # view16
+        m[S.view17 + 1] = g.y
+        g.a = g.nz(m[S.dashRightEdge + g.x])
+        g.a = g.nz(g.a & m[S.rightDashMask + g.x])
+        g.a = g.nz(g.a | m[S.rightDashPixels + g.x])
+        g.y = g.nz(g.a)
+        _jsr_draw_bytes(g, S.view17)        # the right part
+        m[U] = g.y
+        g.y = g.nz(m[S.tyreEdgeIndex + g.x])
+        g.a = g.nz(g.a & m[S.rightTyreMask + g.y])
+        g.a = g.nz(g.a | m[S.rightTyrePixels + g.y])
+        g.y = g.nz(m[U])
+        m[((m[R] | (m[S.S] << 8)) + g.y) & 0xFFFF] = g.a
+        g.cmp(g.x, 3)
+        if g.z:
+            break
+    # view19: put back the three STAs and byte3
+    g.a = g.nz(m[S.view3 + 1])
+    m[S.view20 + 1] = g.a
+    g.a = g.nz(m[S.view8 + 1])
+    m[S.view21 + 1] = g.a
+    g.a = g.nz(m[S.view14 + 1])
+    m[S.view22 + 1] = g.a
+    g.a = g.nz(0x91)
+    _sta_at(g, S.view20, g.a)
+    _sta_at(g, S.view21, g.a)
+    _sta_at(g, S.view22, g.a)
+    g.a = g.nz(0xE0)
+    m[S.byte3] = g.a

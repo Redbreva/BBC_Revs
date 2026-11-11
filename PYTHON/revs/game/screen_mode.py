@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .sound import FlushSoundBuffers
 from .text import PrintToken
 
 
@@ -43,3 +44,18 @@ def SetScreenMode7(g):
     g.a = m[S.printMode] = g.nz(128)
     g.x = g.nz(46)
     g.jsr(PrintToken)
+
+
+@routine()
+def KillCustomScreen(g):
+    """Switch off the custom screen: put back the MOS interrupt handler,
+    stop the User VIA timer 1 interrupts, flush the sound buffers, and
+    change to mode 7 (falls into SetScreenMode7)."""
+    m = g.m
+    # SEI ... CLI: a Python routine runs in one go, so nothing can interrupt
+    g.a = m[S.IRQ1V] = g.nz(m[S.irq1Address])
+    g.a = m[S.IRQ1V + 1] = g.nz(m[S.irq1Address + 1])
+    g.a = g.nz(0b01000000)
+    g.sheila_write(0x6E, g.a)               # User VIA IER: timer 1 off
+    g.jsr(FlushSoundBuffers)
+    SetScreenMode7(g)

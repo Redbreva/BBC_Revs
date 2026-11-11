@@ -129,8 +129,8 @@ class VIA:
 class Machine:
     def __init__(self, font: bytes | None = None):
         self.mem = bytearray(0x10000)
-        # Called through lambdas so the harness can wrap io_read and trap
-        self.cpu = CPU(self.mem, lambda a: self.io_read(a), self.io_write,
+        # Called through lambdas so the harness can wrap io_read, io_write and trap
+        self.cpu = CPU(self.mem, lambda a: self.io_read(a), lambda a, v: self.io_write(a, v),
                        lambda a: self.trap(a))
         self.hooks: dict = {}               # address -> Python replacement (harness)
         self.sysvia = VIA(self)

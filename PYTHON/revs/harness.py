@@ -295,6 +295,11 @@ class G:
         """Read a hardware register at SHEILA+reg."""
         return self._os("sheila", (reg,), lambda: self.mc.io_read(0xFE00 + reg))
 
+    def sheila_write(self, reg: int, value: int):
+        """Write a hardware register at SHEILA+reg (replayed in verify: the
+        original's write has already reached the hardware)."""
+        self._os("sheila_write", (reg, value & 0xFF), lambda: self.mc.io_write(0xFE00 + reg, value & 0xFF))
+
 
 def _dash_data_copy_map(mem) -> dict[int, int]:
     """The addresses CopyDashData copies between, worked out as it does:
@@ -452,7 +457,7 @@ class Harness:
         self._set_traps(False)
         g = G(mc)
         log: list = []
-        real_trap, real_io = mc.trap, mc.io_read
+        real_trap, real_io, real_write = mc.trap, mc.io_read, mc.io_write
         self._record(mc, log)
         cpu.set(pc=addr)
         steps = 0
@@ -468,7 +473,7 @@ class Harness:
                 if steps > 2_000_000:
                     raise RuntimeError(f"{e.name}: original did not return")
         finally:
-            mc.trap, mc.io_read = real_trap, real_io
+            mc.trap, mc.io_read, mc.io_write = real_trap, real_io, real_write
             self._set_traps(True)
         r1 = cpu.get()
         after = bytes(mem)
@@ -526,7 +531,7 @@ class Harness:
 
     def _record(self, mc, log: list):
         """While the original runs, note every MOS call and hardware read."""
-        real_trap, real_io = mc.trap, mc.io_read
+        real_trap, real_io, real_write = mc.trap, mc.io_read, mc.io_write
         from .oracle import machine as M
 
         def trap(addr: int):
@@ -554,7 +559,12 @@ class Harness:
                 log.append(("sheila", (addr & 0xFF,), v))
             return v
 
-        mc.trap, mc.io_read = trap, io_read
+        def io_write(addr: int, v: int):
+            real_write(addr, v)
+            if addr < 0xFF00:
+                log.append(("sheila_write", (addr & 0xFF, v), None))
+
+        mc.trap, mc.io_read, mc.io_write = trap, io_read, io_write
 
     # -- reporting ----------------------------------------------------------
 

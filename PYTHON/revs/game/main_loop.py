@@ -4,7 +4,7 @@ from ..harness import routine
 from .. import symbols as S
 from ..symbols import T
 from . import car_geometry  # (PlaceCarsOnTrack; car_geometry imports this module)
-from .drivers import SetPlayerPositions, SwapDriverPosition, ZeroTimer
+from .drivers import AddTimeToTimer, SetDriverSpeed, SetPlayerPositions, SwapDriverPosition, ZeroTimer
 from .maths import ConvertNumberToBCD
 from .sound import DefineEnvelope
 from .text import PrintBestLapTime, PrintFirstLine, PrintGearNumber, PrintSecondLine, PrintSecondLineGap
@@ -100,3 +100,34 @@ def ResetVariables(g):
     g.a = g.nz(m[S.currentPosition])
     g.jsr(ConvertNumberToBCD)
     m[S.positionChangeBCD] = g.a
+
+
+@routine()
+def ProcessTime(g):
+    """Once per main loop: count down the timer adjustment, add time to the
+    clock (unless the race is starting), count the main loop, and update the
+    drivers' speeds once a second or so (every loop before the clock
+    starts)."""
+    m = g.m
+    g.x = g.nz(m[S.timerAdjust])
+    store = True
+    if g.z:
+        g.x = g.nz(m[S.trackTimerAdjust])
+        g.x = g.inc(g.x)
+        store = not g.z
+    if store:
+        g.x = g.dec(g.x)                    # tick1
+        m[S.timerAdjust] = g.x
+    g.a = g.nz(m[S.raceStarting])           # tick2
+    if not g.n:
+        g.x = g.nz(0)
+        g.jsr(AddTimeToTimer)
+    m[S.mainLoopCounterLo] = g.inc(m[S.mainLoopCounterLo])  # tick3
+    if g.z:
+        m[S.mainLoopCounterHi] = g.inc(m[S.mainLoopCounterHi])
+    g.a = g.nz(m[S.clockSeconds])           # tick4
+    if not g.z:
+        g.a = g.nz(m[S.mainLoopCounterLo] & 31)
+        if not g.z:
+            return
+    g.jsr(SetDriverSpeed)                   # tick5

@@ -336,6 +336,18 @@ verify tool for ever; they are the proof):
 
 Only when that comparison holds is the base version finished. Tell Mark plainly at that point.
 
+### Mark's requests for after the conversion (keep things as they are until then)
+
+Asked on 11 November 2026, both for the window, not the game:
+
+* **Pause and resume on easier keys.** The pause is SHIFT+COPY and resume is DELETE, as on the
+  BBC; COPY is the End key in the window (fn + right arrow on a Mac laptop), which is awkward.
+* **RETURN to do what SPACE does to continue in the menus.** RETURN must still end typed input
+  (names, wing settings) as it does now.
+
+Both change only how the window maps keys; the game itself must stay exactly the original, and
+must still pass verification.
+
 ## 8. Stage two: F12 Hi-Res mode (do not start before the base version is finished)
 
 Mark's requirements, in his words where it matters:

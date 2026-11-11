@@ -229,6 +229,11 @@ class Teletext:
 
 def render(mc, start, log, teletext: Teletext) -> pygame.Surface:
     """One finished frame, as a surface (320x256 bitmap or 480x500 teletext)."""
-    if start[1][0] & 0x02 and mc.ula_ctrl & 0x02:
+    # Drawn in the mode the ULA is in at the end of the frame: the CRTC
+    # registers used for the picture are those at the end too. (A frame that
+    # began on the track and ended in mode 7, on the way to the menus, was
+    # drawn as a bitmap from mode 7's screen address, which runs past the end
+    # of memory, and the window crashed.)
+    if mc.ula_ctrl & 0x02:
         return teletext.render(mc.mem)
     return render_bitmap(mc, start, log)

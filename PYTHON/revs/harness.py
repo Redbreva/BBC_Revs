@@ -242,6 +242,25 @@ class G:
         return self._os("sheila", (reg,), lambda: self.mc.io_read(0xFE00 + reg))
 
 
+def _dash_data_copy_map(mem) -> dict[int, int]:
+    """The addresses CopyDashData copies between, worked out as it does:
+    {screen-memory address: dash data block address}."""
+    p = mem[symbols.dashDataAddress] | (mem[symbols.dashDataAddress + 1] << 8)
+    r = mem[symbols.dashDataAddress + 2] | (mem[symbols.dashDataAddress + 3] << 8)
+    pairs = {}
+    for x in range(41):
+        y, v = 79, 0
+        while True:
+            pairs[(r + y) & 0xFFFF] = (p + y) & 0xFFFF
+            v += 1
+            y = (y - 1) & 0xFF
+            if y == mem[symbols.dashDataOffset + x]:
+                break
+        r = (r - v) & 0xFFFF
+        p = (p + 0x80) & 0xFFFF
+    return pairs
+
+
 def _vdu_state(mc) -> tuple:
     """The MOS text driver's state outside memory (cursor, part-sent command)."""
     return mc.cx, mc.cy, mc.vdu_need, list(mc.vdu_queue)
@@ -266,20 +285,64 @@ class Harness:
         # In verify mode, check the first 400 calls of each routine and then
         # one call in every `sample`; the rest just run the Python routine
         self.sample = sample
-        self.saved: dict[int, int] = {}
+        self.saved: dict[int, int] = {}     # trap address -> the byte it replaces
+        self.planted: set[int] = set()      # trap addresses that hold a trap now
+        # Code from &7B00 to &7FFF is only in place while driving: CopyDashData
+        # copies it there from the tail ends of the dash data blocks on the way
+        # to the track (A bit 7 clear), and back again on the way to the menus
+        # (A bit 7 set), where mode 7 then uses that memory as its screen.
+        # Traps in that code are planted after it arrives and taken out before
+        # it is copied back, so the parked copy never picks up a trap byte and
+        # the mode 7 screen is never written to.
+        self.moving: dict[int, int] = {}    # run address -> parked address
         self.g = G(mc)
 
     def install(self):
         mem = self.mc.mem
+        parked = _dash_data_copy_map(mem)
+        in_menus = bool(self.mc.ula_ctrl & 2)
         for addr, e in ROUTINES.items():
-            self.saved[addr] = mem[addr]
-            mem[addr] = TRAP_OPCODE
-            self.mc.hooks[addr] = self._verify if self.verify else self._run
+            self.mc.hooks[addr] = self._hook
+            if addr in parked:
+                self.moving[addr] = parked[addr]
+                # In the menus the code is parked; on the track it is in place
+                self.saved[addr] = mem[parked[addr]] if in_menus else mem[addr]
+            else:
+                self.saved[addr] = mem[addr]
+        self.code_in_place = not in_menus
+        self._set_traps(True)
 
     def _set_traps(self, on: bool):
         mem = self.mc.mem
         for addr, byte in self.saved.items():
+            if addr in self.moving and not self.code_in_place:
+                continue                    # that memory is the mode 7 screen now
             mem[addr] = TRAP_OPCODE if on else byte
+            if on:
+                self.planted.add(addr)
+            else:
+                self.planted.discard(addr)
+
+    def _hook(self, addr: int):
+        copy = addr == symbols.CopyDashData
+        to_menus = copy and self.mc.cpu.get()["a"] & 0x80
+        if to_menus and self.code_in_place:
+            # Take the traps out of the code before it is copied back
+            for run in self.moving:
+                self.mc.mem[run] = self.saved[run]
+                self.planted.discard(run)
+            self.code_in_place = False
+        (self._verify if self.verify else self._run)(addr)
+        if copy and not to_menus:
+            # The code has just been copied into place: plant its traps
+            mem = self.mc.mem
+            self.code_in_place = True
+            for run in self.moving:
+                if mem[run] not in (self.saved[run], TRAP_OPCODE):
+                    raise RuntimeError(f"moved code at &{run:04X} is &{mem[run]:02X}, "
+                                       f"expected &{self.saved[run]:02X}")
+                mem[run] = TRAP_OPCODE
+                self.planted.add(run)
 
     # -- normal running: Python replaces the 6502 routine -------------------
 
@@ -354,7 +417,7 @@ class Harness:
                 problems.append(f"{name.upper()}={getattr(g, name)} but original {getattr(want, name)}")
         if bytes(mem) != after:
             diffs = [i for i in range(0x10000)
-                     if mem[i] != after[i] and not 0x100 <= i < 0x200 and i not in self.saved]
+                     if mem[i] != after[i] and not 0x100 <= i < 0x200 and i not in self.planted]
             for i in diffs[:6]:
                 problems.append(f"{_describe(i)} = &{mem[i]:02X} but original &{after[i]:02X}")
             if len(diffs) > 6:

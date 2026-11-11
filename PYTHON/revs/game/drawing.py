@@ -281,6 +281,110 @@ def AnimateTyres(g):
 
 
 @routine()
+def DrawCarInMirror(g):
+    """Draw the lines N to A - 1 of mirror segment Y as a car (randomly
+    speckled, and blank with the engine off), and the rest as mirror; or
+    clear the segment if A = 0. Y is preserved."""
+    m = g.m
+    m[S.RR] = g.a
+    m[S.G] = g.y
+    y = g.y
+    m[Q] = m[S.mirrorAddressHi + y]
+    m[P] = m[S.mirrorAddressLo + y]
+    m[S.W] = m[S.startMirror + y]
+    y = g.nz(m[S.endMirror + y])
+    while True:
+        a = g.nz(0xF0)
+        g.cmp(y, m[S.RR])
+        if not g.c:
+            g.cmp(y, m[S.N])
+            if g.c:
+                g.x = g.nz(g.sheila(0x68))
+                a = g.nz(a & m[0x2000 + g.x])
+                a = g.nz(a & m[S.engineStatus])
+        m[((m[P] | (m[Q] << 8)) + y) & 0xFFFF] = a
+        y = g.dec(y)
+        if g.n:
+            a = g.nz(g.nz(y) & 7)
+            g.cmp(a, 7)
+            if g.c:                         # into the character row above
+                g.c = 1
+                m[P] = a = g.sbc(m[P], 0x38)
+                m[Q] = a = g.sbc(m[Q], 1)
+        g.cmp(y, m[S.W])
+        if not g.c:
+            break
+    g.a = a
+    g.y = g.nz(m[S.G])
+
+
+@routine()
+def ShowStartingLights(g):
+    """Count the starting lights down once the engine is running, and show
+    them on the dashboard: off, blue, then green, then gone."""
+    m = g.m
+    g.a = g.nz(m[S.raceStarted])
+    if not g.n:
+        return
+    x = g.nz(m[S.raceStarting])
+    if g.z:
+        g.x = x
+        return
+    step = "star2"
+    if g.n:
+        g.cmp(x, 128)
+        if g.z:
+            g.bit(g.a, m[S.engineStatus])
+            if g.n:                         # the engine has started
+                x = g.nz(240)
+            step = "star1"
+    if step == "star2":
+        g.cmp(x, 160)
+        if g.z:
+            a = g.nz(g.nz(m[S.mainLoopCounterLo]) & 63)
+            if g.z:
+                x = g.nz(40)
+                step = "star5"
+            else:
+                step = "star3"
+        else:
+            x = g.dec(x)
+            if not g.n:
+                step = "star5"
+            else:
+                g.cmp(x, 192)
+                step = "star1" if g.c else "star3"
+    if step == "star1":                     # black lights
+        y = g.nz(0)
+        a = g.nz(0x80)
+    elif step == "star3":                   # blue lights
+        a = g.nz(0xA5)
+        y = g.nz(0x77)
+    else:                                   # green lights
+        a = g.nz(0xF2)
+        y = g.nz(0x05)
+    m[S.raceStarting] = x
+    pushed = a
+    m[T] = y
+    a = g.nz(0xF0)
+    x = 9
+    while True:
+        m[S.dashData37 + 36 + x] = a
+        x = g.dec(x)
+        if g.n:
+            break
+    a = g.nz(pushed)
+    x = 5
+    while True:
+        m[S.dashData37 + 38 + x] = a
+        a = g.nz(a ^ m[T])
+        x = g.dec(x)
+        if g.n:
+            break
+    g.a, g.x, g.y = a, x, y
+
+
+@routine()
 def ScaleObject(g):
     """Scale the object scaffold entries QQ to II - 1 by scaleUp and
     scaleDown into scaledScaffold (and negated at scaledScaffold + 8).

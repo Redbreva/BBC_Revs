@@ -142,7 +142,22 @@ def space_until(text):
         press(SPACE); run(100)
 
 
+def check_moving_code():
+    """In the menus, the code that moves (&7B00-&7FFF) is parked in the dash
+    data blocks: no trap byte may have been carried into the parked copy, or
+    left in the mode 7 screen that now uses that memory."""
+    if not mc.ula_ctrl & 2:
+        return
+    from revs.oracle.cpu6502 import TRAP_OPCODE
+    for run, parked in h.moving.items():
+        if mc.mem[parked] != h.saved[run] or mc.mem[run] == TRAP_OPCODE:
+            raise SystemExit(f"moving code: &{run:04X} parked at &{parked:04X} holds "
+                             f"&{mc.mem[parked]:02X} (want &{h.saved[run]:02X}), "
+                             f"screen byte &{mc.mem[run]:02X}")
+
+
 def state(tag):
+    check_moving_code()
     print(f"{tag}: speed {mc.mem[sym.playerSpeedHi]}, gear {mc.mem[sym.gearNumber]}, "
           f"engine {'on' if mc.mem[sym.engineStatus] else 'off'}, "
           f"{'on track' if not mc.ula_ctrl & 2 else 'in menus'}")

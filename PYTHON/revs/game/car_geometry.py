@@ -2,7 +2,11 @@
 
 from ..harness import routine
 from .. import symbols as S
-from .drivers import CompareSegments
+from .drivers import (CompareSegments, GetPositionAhead, GetPositionBehind, ProcessOvertaking, PushCarOffTrack,
+                      SetPlayerPositions)
+from .main_loop import Delay
+from .maths import Absolute16Bit
+from .objects import DrawCars
 from .driving_model import GetCarInSegment, SquealTyres
 from .maths import Multiply8x8
 from .screen_buffer import DrawFence
@@ -1080,3 +1084,87 @@ def BuildPlayerCar(g):
     BuildCarObjects(g)
     m[S.playerYawAngleLo] = g.nz(m[S.objYawAngleLo + g.x])
     g.a = m[S.playerYawAngleHi] = g.nz(g.nz(m[S.objYawAngleHi + g.x]) ^ m[S.directionFacing])
+
+
+@routine()
+def ProcessContact(g):
+    """If there has been contact with another car (processContact), push
+    that car off the track if it was hard enough during a race, speed it up
+    if it was behind us, and squeal the tyres with a yaw push in the
+    direction of the contact."""
+    m = g.m
+    g.a = g.nz(m[S.processContact])
+    if g.z:
+        return                              # (DrawObjectEdge-1 is an RTS)
+    g.a = m[S.processContact] = g.nz(0)
+    g.c = 1
+    m[V] = g.ror(m[V])
+    g.c = 1
+    g.a = g.sbc(37, m[S.objectDistanceLo])
+    if not g.c:
+        g.a = g.nz(5)
+    g.a = m[U] = g.asl(g.a)                 # cont1
+    g.x = g.nz(m[S.collisionDriver])
+    g.y = g.nz(m[S.currentPlayer])
+    g.cmp(g.a, 40)
+    if g.c:
+        g.a = g.nz(m[S.raceStarted])
+        if g.n:
+            g.jsr(PushCarOffTrack)
+    g.c = 1                                 # cont2
+    g.a = g.sbc(m[S.objYawAngleHi + g.x], m[S.playerYawAngleHi])
+    g.a = g.asl(g.asl(g.a))
+    saved = g.php()
+    g.a = g.nz(m[S.carSpeedHi + g.y])
+    g.cmp(g.x, 20)
+    if not g.c:
+        g.cmp(g.a, m[S.carSpeedHi + g.x])
+        speed_up = g.c
+        if not speed_up:
+            g.a = g.nz(m[S.carSpeedHi + g.x])
+            speed_up = g.z
+        if speed_up:                        # cont3
+            g.a = m[S.carSpeedHi + g.x] = g.adc(g.a, 11)
+    g.jsr(Multiply8x8)                      # cont4
+    g.cmp(g.a, 16)
+    if g.c:
+        g.a = g.nz(16)
+    g.plp(saved)                            # cont5
+    g.jsr(Absolute16Bit)
+    SquealTyres(g)                          # (falls through)
+
+
+@routine()
+def MoveAndDrawCars(g):
+    """Move the cars round the track, build the visible ones and draw them
+    (or, in qualifying with no cars, pause for the same time)."""
+    m = g.m
+    g.a = g.nz(m[S.qualifyingTime])
+    if g.n:
+        return Delay(g)                     # (a branch to Delay)
+    g.x = g.nz(m[S.positionBehind])
+    g.y = g.nz(m[S.driversInOrder + g.x])
+    g.a = m[S.objectStatus + g.y] = g.nz(m[S.objectStatus + g.y] & 0b01111111)
+    g.jsr(MoveCars)
+    g.jsr(ProcessOvertaking)
+    g.jsr(HideAllCars)
+    g.jsr(SetPlayerPositions)
+    g.x = g.nz(m[S.currentPosition])
+    g.y = g.nz(5)
+    while True:
+        g.bit(g.a, m[S.directionFacing])    # dcar1
+        if g.n:
+            g.jsr(GetPositionBehind)
+        else:
+            g.jsr(GetPositionAhead)         # dcar2
+        m[S.thisDriverNumber] = g.y         # dcar3
+        m[S.thisPosition] = g.x
+        g.jsr(BuildVisibleCar)
+        g.x = g.nz(m[S.thisPosition])
+        g.y = g.nz(m[S.thisDriverNumber])
+        g.y = g.dec(g.y)
+        if g.n:
+            break
+    g.jsr(DrawCars)
+    g.x = g.nz(m[S.positionBehind])
+    g.jsr(BuildVisibleCar)

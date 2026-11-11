@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .text import PrintToken
 
 
 @routine()
@@ -32,3 +33,13 @@ def MoveHorizon(g):
     g.c = 0
     m[S.screenTimer1] = g.adc(a, 0xD8)
     g.a = m[S.screenTimer1 + 1] = g.adc(0x04, m[S.U])
+
+
+@routine()
+def SetScreenMode7(g):
+    """Switch to mode 7 for the menus (printing token 46, which changes
+    mode with VDU codes), and print with OSWRCH from now on."""
+    m = g.m
+    g.a = m[S.printMode] = g.nz(128)
+    g.x = g.nz(46)
+    g.jsr(PrintToken)

@@ -3,7 +3,8 @@
 from ..harness import routine
 from .. import symbols as S
 from .drawing import GetScreenAddress_minus2
-from .drivers import GetDriverAddress
+from .drivers import AddTimeToTimer, GetDriverAddress, ZeroTimer
+from .maths import ConvertNumberToBCD
 
 
 @routine()
@@ -370,3 +371,193 @@ def UpdatePositionInfo(g):
         g.a = g.nz(33)
         PrintNearestDriver(g)
     m[S.updateDriverInfo] = g.lsr(m[S.updateDriverInfo])
+
+
+@routine()
+def PrintToken(g):
+    """Print token X: its characters, runs of spaces (bytes 160 to 199)
+    and other tokens (200 + n; token 54 is printed as header 0), up to a
+    255 terminator."""
+    m = g.m
+    g.y = g.nz(0)
+    while True:
+        g.a = m[S.S] = g.nz(m[S.tokenHi + g.x])     # toke1
+        g.a = m[S.R] = g.nz(m[S.tokenLo + g.x])
+        while True:
+            g.a = g.nz(m[((m[S.R] | (m[S.S] << 8)) + g.y) & 0xFFFF])   # toke2
+            g.cmp(g.a, 255)
+            if g.z:
+                return                      # toke8
+            g.cmp(g.a, 200)
+            if g.c:
+                break                       # a token within the token
+            g.cmp(g.a, 160)                 # toke5
+            if g.c:
+                g.a = g.sbc(g.a, 160)
+                PrintSpaces(g)
+                if not g.z:
+                    PrintCharacter(g)
+            else:
+                PrintCharacter(g)           # toke6
+            g.y = g.inc(g.y)                # toke7
+        g.c = 1
+        g.a = m[S.T] = g.sbc(g.a, 200)
+        saved_x = g.a = g.nz(g.x)           # TXA : PHA
+        saved_y = g.a = g.nz(g.y)           # TYA : PHA
+        g.x = g.nz(m[S.T])
+        g.cmp(g.x, 54)
+        if g.z:
+            g.x = g.nz(0)
+            g.jsr(PrintHeader)
+        else:
+            g.jsr(PrintToken)               # toke3
+        g.a = g.nz(saved_y)                 # toke4
+        g.y = g.nz(g.a)
+        g.a = g.nz(saved_x)
+        g.x = g.nz(g.a)
+        g.y = g.inc(g.y)
+
+
+@routine()
+def PrintHeader(g):
+    """Print header X: token 33 with the header's position, padding and
+    colours patched into it, then token 200 + X."""
+    m = g.m
+    g.a = m[S.token33 + 2] = g.nz(m[S.xHeader + g.x])
+    g.a = m[S.token33 + 3] = g.nz(m[S.yHeader + g.x])
+    g.a = m[S.token33 + 5] = g.nz(m[S.headerSpaces + g.x])
+    g.a = m[S.token34 + 1] = g.nz(m[S.headerBackground + g.x])
+    g.a = m[S.token34 + 3] = g.nz(m[S.headerForeground + g.x])
+    g.a = g.nz(g.x)
+    g.c = 0
+    g.a = m[S.token34 + 4] = g.adc(g.a, 200)
+    g.x = g.nz(33)
+    g.jsr(PrintToken)
+
+
+def _print_line(g):
+    """PrintFirstLine+2: print token X at column 1 of text row A."""
+    m = g.m
+    m[S.yCursor] = g.a
+    g.a = m[S.xCursor] = g.nz(1)
+    PrintToken(g)                           # (falls through)
+
+
+@routine()
+def PrintFirstLine(g):
+    """Print token X on the first line of the screen, at (1, 24)."""
+    g.a = g.nz(24)
+    _print_line(g)
+
+
+@routine()
+def PrintSecondLine(g):
+    """Print token X on the second line of the screen, at (1, 33)."""
+    g.a = g.nz(33)
+    _print_line(g)                          # (BNE PrintFirstLine+2)
+
+
+@routine()
+def PrintSecondLineGap(g):
+    """Print token X on the second line, and token 45 (a gap) on the
+    first line."""
+    g.jsr(PrintSecondLine)
+    g.x = g.nz(45)
+    g.jsr(PrintFirstLine)
+
+
+@routine()
+def PrintRaceClass(g):
+    """Print the race class (Novice, Amateur or Professional)."""
+    g.c = 0
+    g.a = g.adc(g.nz(g.m[S.raceClass]), 7)
+    g.x = g.nz(g.a)
+    g.jsr(PrintToken)
+
+
+@routine()
+def UpdateLapTimers(g):
+    """Update the lap timer and the lap and qualifying messages on the
+    first and second lines (in a race: the laps to go, then the position
+    information). (In the Drivers category; here because it prints.)"""
+    m = g.m
+    g.a = g.nz(m[S.raceStarted])
+    if g.n:
+        g.bit(g.a, m[S.updateDrivingInfo])
+        if g.n:
+            g.a = g.nz(0)
+            m[S.updateDrivingInfo] = m[S.G] = 0
+            g.x = g.nz(m[S.currentPlayer])
+            g.a = g.nz(m[S.driverLapNumber + g.x])
+            g.cmp(g.a, 1)
+            g.a = g.nz(g.a ^ 0xFF)
+            g.a = g.adc(g.a, m[S.numberOfLaps])     # laps to go
+            saved = g.php()
+            g.jsr(ConvertNumberToBCD)
+            g.x = g.nz(12)
+            g.y = g.nz(33)
+            g.jsr(Print2DigitBCD_minus6)
+            g.plp(saved)
+            if g.n:
+                g.x = g.nz(53)
+                g.jsr(PrintSecondLineGap)
+        g.a = g.nz(m[S.leaveTrackTimer])    # laps1
+        if not g.z:
+            return
+        g.jsr(UpdatePositionInfo)
+        return
+    g.x = g.nz(1)                           # laps2
+    g.jsr(AddTimeToTimer)
+    g.bit(g.a, m[S.updateDrivingInfo])
+    if g.v:
+        step = "laps4"
+    elif not g.n:
+        step = "laps6"
+    else:
+        m[S.updateDrivingInfo] = g.lsr(m[S.updateDrivingInfo])
+        g.a = g.nz(33)
+        g.c = 0
+        g.a = m[S.firstLapStarted] = g.adc(g.a, m[S.firstLapStarted])
+        if not g.z:
+            g.a = g.nz(0b00100110)
+            g.jsr(PrintLapTime_plus2)
+        g.x = g.nz(1)                       # laps3
+        g.jsr(ZeroTimer)
+        step = "laps6" if g.z else "laps4"
+    if step == "laps4":
+        g.a = g.nz(m[S.firstLapStarted])
+        if g.z:
+            step = "laps5"
+        else:
+            m[S.firstLapStarted] = g.dec(m[S.firstLapStarted])
+            if not g.z:
+                step = "laps6"
+            else:
+                g.jsr(PrintBestLapTime)
+                g.a = g.nz(2)
+                g.jsr(PrintSpaces)
+                step = "laps6" if g.z else "laps5"
+    if step == "laps5":
+        if g.c:
+            g.jsr(PrintLapTime)
+    g.a = g.nz(m[S.qualifyingTime])         # laps6
+    if g.n:
+        return
+    g.cmp(g.a, m[S.clockMinutes])
+    if not g.c:                             # laps7: qualifying is over
+        g.a = g.nz(m[S.qualifyTimeEnding])
+        if g.n:
+            return
+        g.a = m[S.qualifyTimeEnding] = g.nz(0b11000000)
+        g.a = m[S.leaveTrackTimer] = g.nz(60)
+        g.x = g.nz(42)
+        g.jsr(PrintFirstLine)
+        return
+    if not g.z:
+        return
+    g.bit(g.a, m[S.qualifyTimeEnding])
+    if g.v:
+        return
+    g.a = m[S.qualifyTimeEnding] = g.nz(0b01000000)  # a minute to go
+    g.x = g.nz(41)
+    g.jsr(PrintFirstLine)

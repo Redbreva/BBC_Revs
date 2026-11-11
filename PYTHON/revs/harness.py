@@ -74,8 +74,11 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
 
         def counted(g):
             # Calls from other converted routines come straight here; they are
-            # proved as part of the calling routine's comparison
-            e.inner += 1
+            # proved as part of the calling routine's comparison, so they only
+            # count when that call is being checked (g.replay is set then, and
+            # not in the unchecked runs between samples)
+            if g.replay is not None:
+                e.inner += 1
             fn(g)
         counted.__name__, counted.__doc__ = fn.__name__, fn.__doc__
         return counted

@@ -512,3 +512,129 @@ def GetVergeAndMarkers(g):
             m[S.horizonListIndex] = y
     g.a, g.y = a, y
 
+
+
+@routine()
+def UpdateCurveVector(g):
+    """On a curved section, move thisVectorNumber on to the next segment
+    vector in the direction we are facing (falls into UpdateVectorNumber);
+    on a straight, do nothing."""
+    g.a = g.nz(g.m[S.thisSectionFlags] & 1)
+    if g.z:
+        return                              # (ChangeDirection-1 is an RTS)
+    UpdateVectorNumber(g)
+
+
+@routine()
+def GetTrackSegment(g):
+    """Add a new segment to the front of the track segment buffer: move the
+    front segment on (or back, facing backwards), and work out its flags,
+    vectors, inner and outer coordinates and steering."""
+    m = g.m
+    g.a = m[S.prevSegmentIndex] = g.nz(m[S.frontSegmentIndex])
+    g.c = 0
+    g.a = g.adc(g.a, 3)
+    g.cmp(g.a, 120)
+    if g.c:
+        g.a = g.nz(0)
+    m[S.frontSegmentIndex] = g.a            # gets1
+    g.x = g.nz(23)
+    g.a = g.nz(m[S.directionFacing])
+    first_segment_done = False
+    if not g.n:
+        g.a = g.nz(g.lsr(m[S.trackSectionCount]) & 0b11111000)
+        g.cmp(g.a, m[S.objTrackSection + g.x])
+        if g.z:
+            g.a = m[S.pastHalfway] = g.nz(1)
+        g.jsr(MoveObjectForward)            # gets2
+        if g.c:
+            g.jsr(GetFirstSegment)
+            first_segment_done = True
+    else:                                   # gets3
+        g.a = m[S.sectionBehind] = g.nz(m[S.objTrackSection + 23])
+        g.jsr(MoveObjectBack)
+        if g.c:
+            g.jsr(GetFirstSegment)
+    if not first_segment_done:
+        g.y = g.nz(m[S.thisVectorNumber])   # gets4
+        g.jsr(GetSegmentVector)
+        # Part 2: the segment's flags
+        g.x = g.nz(m[S.frontSegmentIndex])
+        g.a = g.lsr(g.nz(m[S.thisSectionFlags]))
+        saved = g.php()
+        g.a = g.nz(m[S.thisSectionFlags])
+        if not g.c:
+            g.y = g.nz(m[S.objSectionSegmt + 23])
+            g.cmp(g.y, 1)
+            clear = not g.c
+            if not clear:
+                g.cmp(g.y, 10)
+                clear = g.c
+            if clear:
+                g.a = g.nz(g.a & 0b11111001)    # gets5
+        m[S.W] = g.a                          # gets6
+        g.y = g.nz(m[S.objTrackSection + 23])
+        g.a = g.nz(m[S.trackSectionSize + g.y])
+        g.plp(saved)
+        if g.c:
+            g.a = g.lsr(g.a)
+            g.y = g.nz(g.a)
+            g.a = g.nz(m[S.W])
+            g.cmp(g.y, m[S.objSectionSegmt + 23])
+            step = "gets10" if g.z else "gets8"
+        else:                               # gets7
+            g.c = 1
+            g.a = g.sbc(g.a, m[S.objSectionSegmt + 23])
+            g.y = g.nz(g.a)
+            g.a = g.nz(m[S.W])
+            g.cmp(g.y, 7)
+            if g.z:
+                step = "gets10"
+            else:
+                g.cmp(g.y, 14)
+                if g.z:
+                    step = "gets9"
+                else:
+                    g.cmp(g.y, 21)
+                    step = "gets9" if g.z else "gets8"
+        if step == "gets8":
+            g.a = g.nz(g.a & 0b11100111)
+            step = "gets9"
+        if step == "gets9":
+            g.a = g.nz(g.a & 0b11011111)
+        g.a = g.nz(g.a & m[S.thisSectionFlags])     # gets10
+        m[S.segmentFlags + g.x] = g.a
+        # Part 3: the vectors and the outer coordinates
+        g.y = g.nz(m[S.prevSegmentIndex])
+        g.jsr(AddVectors)
+        g.jsr(CopySectionData)
+        g.y = g.nz(m[S.thisVectorNumber])
+        g.a = g.nz(0)
+        m[S.SS] = m[S.UU] = 0
+        g.a = g.nz(m[S.xTrackSegmentO + g.y])
+        if g.n:
+            m[S.SS] = g.dec(m[S.SS])
+        g.a = g.asl(g.a)                    # gets11
+        m[S.SS] = g.rol(m[S.SS])
+        g.a = g.asl(g.a)
+        m[S.SS] = g.rol(m[S.SS])
+        g.c = 0
+        g.a = m[S.xSegmentCoordOLo + g.x] = g.adc(g.a, m[S.xSegmentCoordILo + g.x])
+        g.a = g.nz(m[S.SS])
+        g.a = m[S.xSegmentCoordOHi + g.x] = g.adc(g.a, m[S.xSegmentCoordIHi + g.x])
+        g.a = g.nz(m[S.zTrackSegmentO + g.y])
+        if g.n:
+            m[S.UU] = g.dec(m[S.UU])
+        g.a = g.asl(g.a)                    # gets12
+        m[S.UU] = g.rol(m[S.UU])
+        g.a = g.asl(g.a)
+        m[S.UU] = g.rol(m[S.UU])
+        g.c = 0
+        g.a = m[S.zSegmentCoordOLo + g.x] = g.adc(g.a, m[S.zSegmentCoordILo + g.x])
+        g.a = g.nz(m[S.UU])
+        g.a = m[S.zSegmentCoordOHi + g.x] = g.adc(g.a, m[S.zSegmentCoordIHi + g.x])
+        g.jsr(UpdateCurveVector)
+    g.x = g.nz(m[S.frontSegmentIndex])      # gets13
+    g.a = m[S.segmentVector + g.x] = g.nz(m[S.thisVectorNumber])
+    g.jsr(GetPlayerIndex)
+    g.jsr(GetSegmentSteering)

@@ -134,6 +134,17 @@ def leave_track():
     run(50)
 
 
+def run_down_qualifying():
+    """Set the game's own clock to the last minute of qualifying (the
+    one-minute warning), then past it, so the game ends qualifying itself."""
+    q = mc.mem[sym.qualifyingTime]          # minutes, less one (4 for 5 minutes)
+    mc.mem[sym.clockMinutes] = q
+    run(100)
+    mc.mem[sym.clockMinutes] = q + 1        # (BCD, and q is at most 25)
+    wait_for(lambda: mc.ula_ctrl & 2)
+    run(50)
+
+
 def space_until(text):
     """Press SPACE through the tables until a screen containing `text`."""
     for _ in range(12):
@@ -262,7 +273,10 @@ def to_grid(qualify):
     press(SPACE); run(200)
     if qualify:
         drive()
-    leave_track()                   # test shortcut: call time on qualifying now
+    if qualify:
+        run_down_qualifying()       # the game's clock: warning, then time up
+    else:
+        leave_track()               # test shortcut: call time on qualifying now
     # A fast qualifying lap for the player (the game's own BCD lap time
     # bytes), so they start the race from pole with the whole field behind
     p = mc.mem[sym.currentPlayer]

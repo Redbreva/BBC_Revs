@@ -13,6 +13,7 @@ from .screen_buffer import DrawFence
 from .sound import FlushSoundBuffers, MakeSound_minus3
 from .maths import Absolute8Bit, Divide16x16, GetObjectDistance
 from .track_geometry import AddVectors, GetSegmentDetails, GetSegmentVector, GetVergeAndMarkers
+from .track_geometry import GetTrackSegment, UpdateCurveVector
 from .track_geometry import (AddScaledVector, GetSectionCoord, GetSectionYawAngle, MoveObjectBack,
                              MoveObjectForward, SetSectionPointers, ShuffleSectionList,
                              SpinTrackSection)
@@ -1168,3 +1169,172 @@ def MoveAndDrawCars(g):
     g.jsr(DrawCars)
     g.x = g.nz(m[S.positionBehind])
     g.jsr(BuildVisibleCar)
+
+
+@routine()
+def TurnPlayerAround(g):
+    """Turn the player round to face the other way, and rebuild X segments
+    of the track segment buffer in the new direction."""
+    m = g.m
+    g.a = m[S.directionFacing] = g.nz(m[S.directionFacing] ^ 0b10000000)
+    g.jsr(UpdateCurveVector)
+    m[S.segmentCounter] = g.x
+    while True:
+        g.jsr(GetTrackSegment)              # turn1
+        m[S.segmentCounter] = g.dec(m[S.segmentCounter])
+        if g.z:
+            break
+
+
+@routine()
+def ChangeDirection(g):
+    """Turn the player round (the car has spun to face the other way)."""
+    m = g.m
+    g.a = m[S.sectionListValid] = g.nz(6)
+    g.x = m[S.debugSpinning] = g.nz(64)
+    g.jsr(TurnPlayerAround)
+    g.a = m[S.debugSpinning] = g.nz(0)
+
+
+@routine()
+def MovePlayerForward(g):
+    """Move the player forward a segment, and add a segment to the front
+    of the track segment buffer (falls into GetTrackSegment)."""
+    g.c = 0
+    g.jsr(MovePlayer)
+    GetTrackSegment(g)
+
+
+@routine()
+def MovePlayerBack(g):
+    """Move the player back a segment, rebuilding the track segment buffer
+    by turning round twice."""
+    m = g.m
+    g.c = 1
+    g.jsr(MovePlayer)
+    g.x = m[S.resetSectionList] = g.nz(40)
+    g.jsr(TurnPlayerAround)
+    g.x = g.nz(39)
+    g.jsr(TurnPlayerAround)
+    g.a = m[S.resetSectionList] = g.nz(0)
+
+
+@routine()
+def MovePlayerSegment(g):
+    """Turn the player round if the car is now facing the other way along
+    the track, or else move forward or back a segment if needed."""
+    m = g.m
+    g.c = 1
+    g.a = g.sbc(m[S.playerHeading], m[S.spinYawAngleTop])
+    if g.n:
+        g.a = g.nz(g.a ^ 0xFF)
+    g.a = g.asl(g.a)                        # mpla1
+    g.cmp(g.a, 128)
+    g.a = g.nz(g.a ^ m[S.directionFacing])
+    if g.n:
+        if g.c:
+            g.a = g.nz(g.a ^ 0b01111111)
+        g.cmp(g.a, 252)                     # mpla2
+        if not g.c:
+            g.jsr(ChangeDirection)
+            return
+    g.a = g.nz(m[S.edgeSegmentNumber])      # mpla3
+    g.cmp(g.a, 12)
+    if g.z or not g.c:
+        if not g.z:
+            g.jsr(MovePlayerForward)
+        g.bit(g.a, m[S.playerPastSegment])  # mpla4
+        if g.n:
+            g.jsr(MovePlayerForward)
+        return
+    g.cmp(g.a, 14)                          # mpla5
+    if not g.c:
+        return
+    if not g.z:
+        g.jsr(MovePlayerBack)
+    g.jsr(MovePlayerBack)                   # mpla6
+
+
+@routine()
+def PlaceCarsOnTrack(g):
+    """Place the cars on the starting grid, in the order of driversInOrder
+    with gaps of A segments, and build the track segment buffer for the
+    player's position."""
+    m = g.m
+    m[V] = g.a
+    g.c = 1
+    m[S.updateLapTimes] = g.ror(m[S.updateLapTimes])
+    while True:                             # rcar1: to the start line
+        g.x = g.nz(19)
+        while True:
+            g.jsr(MoveObjectForward)        # rcar2
+            g.x = g.dec(g.x)
+            if g.n:
+                break
+        g.a = g.nz(m[S.objectSegmentLo] | m[S.objectSegmentHi])
+        if g.z:
+            break
+    g.a = m[S.G] = g.nz(0xFF)
+    while True:                             # rcar5
+        m[S.G] = g.inc(m[S.G])
+        g.x = g.nz(m[S.G])
+        g.cmp(g.x, 20)
+        if not g.c:
+            while True:                     # rcar3: move cars X to 19 back
+                g.a = m[S.W] = g.nz(m[V])
+                while True:                 # rcar4
+                    g.a = g.nz(g.x)
+                    saved_x = g.a           # (TXA : PHA)
+                    g.a = g.nz(m[S.driversInOrder + g.x])
+                    g.x = g.nz(g.a)
+                    g.jsr(MoveObjectBack)
+                    g.a = g.nz(saved_x)     # (PLA : TAX)
+                    g.x = g.nz(g.a)
+                    m[S.W] = g.dec(m[S.W])
+                    if g.n:
+                        break
+                g.x = g.inc(g.x)
+                g.cmp(g.x, 20)
+                if g.c:
+                    break
+            continue
+        break
+    while True:                             # rcar6: object 23 to the player
+        g.x = g.nz(23)
+        g.jsr(MoveObjectForward)
+        g.y = g.nz(23)
+        g.x = g.nz(m[S.currentPlayer])
+        g.c = 1
+        g.jsr(CompareSegments)
+        if g.c:
+            continue
+        g.cmp(g.a, 32)
+        if g.z:
+            break
+    g.x = g.nz(23)
+    g.a = m[V] = m[S.segmentCounter] = g.nz(49)
+    while True:                             # rcar7
+        g.jsr(MoveObjectBack)
+        m[V] = g.dec(m[V])
+        if g.z:
+            break
+    while True:                             # rcar8: back to a section start
+        m[S.segmentCounter] = g.inc(m[S.segmentCounter])
+        g.jsr(MoveObjectBack)
+        if g.c:
+            break
+    g.a = g.nz(80)
+    g.y = g.nz(19)
+    while True:                             # rcar9: alternate racing lines
+        g.x = g.nz(m[S.driversInOrder + g.y])
+        g.a = m[S.carRacingLine + g.x] = g.nz(g.a ^ 0xFF)
+        g.y = g.dec(g.y)
+        if g.n:
+            break
+    g.a = m[S.frontSegmentIndex] = g.nz(0)
+    while True:                             # rcar10
+        g.jsr(GetTrackSegment)
+        m[S.segmentCounter] = g.dec(m[S.segmentCounter])
+        if g.z:
+            break
+    m[S.updateLapTimes] = g.lsr(m[S.updateLapTimes])

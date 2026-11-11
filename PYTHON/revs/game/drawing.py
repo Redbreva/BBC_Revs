@@ -874,3 +874,17 @@ def UpdateDashboard(g):
     g.a = m[S.H] = g.nz(4)
     g.a = m[U] = g.nz(6)
     DrawDashboardLine(g)
+
+
+@routine(levels_up=1)
+def StopDrawingEdge(g):
+    """Stop drawing the current verge edge: return from the routine that
+    called this one (DrawVergeByteLeft or DrawVergeByteRight), updating the
+    background colour first if updateBackground is set."""
+    m = g.m
+    # TSX : INX : INX : TXS drops the caller's return address (the harness
+    # does the stack change itself, as declared by levels_up)
+    g.x = g.inc(g.inc(g.s))
+    g.a = g.nz(m[S.updateBackground])
+    if not g.z:
+        UpdateBackground(g)                 # (a tail jump in the original)

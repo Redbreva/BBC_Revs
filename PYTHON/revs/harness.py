@@ -42,8 +42,9 @@ NAMES = {v: k for k, v in sorted(vars(symbols).items(), reverse=True)
 
 
 class Entry:
-    def __init__(self, fn, name: str, offset: int, ignore: str):
+    def __init__(self, fn, name: str, offset: int, ignore: str, levels_up: int = 0):
         self.fn = fn
+        self.levels_up = levels_up      # extra return addresses it discards
         self.name = name + (f"{offset:+d}" if offset else "")
         self.addr = getattr(symbols, name) + offset
         self.ignore = set(ignore.split())
@@ -55,12 +56,15 @@ class Entry:
         self.inner = 0                  # calls made by other converted routines
 
 
-def routine(name: str | None = None, offset: int = 0, ignore: str = ""):
+def routine(name: str | None = None, offset: int = 0, ignore: str = "", levels_up: int = 0):
     """Register a converted routine. `offset` selects an alternative entry
     point (e.g. MakeSound-3). `ignore` lists registers/flags (from "a x y c z
-    n v") whose exit values are scratch in the original and not reproduced."""
+    n v") whose exit values are scratch in the original and not reproduced.
+    `levels_up` is for a routine that removes its caller's return address
+    from the stack as well as returning (StopDrawingEdge): it returns to its
+    caller's caller."""
     def deco(fn):
-        e = Entry(fn, name or fn.__name__, offset, ignore)
+        e = Entry(fn, name or fn.__name__, offset, ignore, levels_up)
         ROUTINES[e.addr] = e
 
         def counted(g):
@@ -80,12 +84,13 @@ class Mismatch(Exception):
 class G:
     """What a converted routine sees: registers, flags, memory, the machine."""
 
-    __slots__ = ("m", "a", "x", "y", "c", "z", "n", "v", "mc", "replay", "io_log")
+    __slots__ = ("m", "a", "x", "y", "s", "c", "z", "n", "v", "mc", "replay", "io_log")
 
     def __init__(self, mc):
         self.mc = mc
         self.m = mc.mem
         self.a = self.x = self.y = 0
+        self.s = 0xFF               # the stack pointer on entry (read only)
         self.c = self.z = self.n = self.v = 0
         self.replay = None          # in verify mode: the original's MOS/IO calls
         self.io_log = None
@@ -184,7 +189,7 @@ class G:
     # -- registers <-> CPU -------------------------------------------------
 
     def load(self, r: dict):
-        self.a, self.x, self.y = r["a"], r["x"], r["y"]
+        self.a, self.x, self.y, self.s = r["a"], r["x"], r["y"], r["s"]
         p = r["p"]
         self.c, self.z, self.v, self.n = p & 1, (p >> 1) & 1, (p >> 6) & 1, (p >> 7) & 1
 
@@ -353,6 +358,8 @@ class Harness:
         e.fn(g)
         e.calls += 1
         cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]))
+        if e.levels_up:
+            cpu.set(s=(r["s"] + 2 * e.levels_up) & 0xFF)   # drop the caller's return address
         if e.cycles > 150:
             self.mc.spend(e.cycles)                 # stays interruptible
         else:
@@ -372,7 +379,9 @@ class Harness:
         before = bytes(mem)
         vdu0 = _vdu_state(mc)
         s0 = r0["s"]
-        ret = (mem[0x101 + s0] | (mem[0x102 + s0] << 8)) + 1
+        up = 2 * e.levels_up                    # where it returns to, and the stack then
+        lo, hi = 0x100 + ((s0 + 1 + up) & 0xFF), 0x100 + ((s0 + 2 + up) & 0xFF)
+        ret = (mem[lo] | (mem[hi] << 8)) + 1
 
         # 1. The original, single-stepped, with its MOS and hardware calls logged
         self._set_traps(False)
@@ -387,7 +396,7 @@ class Harness:
                 cpu.step()
                 steps += 1
                 r = cpu.get()
-                if r["pc"] == ret and r["s"] == (s0 + 2) & 0xFF:
+                if r["pc"] == ret and r["s"] == (s0 + 2 + up) & 0xFF:
                     break
                 if steps > 2_000_000:
                     raise RuntimeError(f"{e.name}: original did not return")

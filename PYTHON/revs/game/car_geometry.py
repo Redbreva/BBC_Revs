@@ -1052,3 +1052,31 @@ def BuildCarObjects(g):
                 g.x = g.nz(coord)
                 GetObjectAngles(g)
     g.x = g.nz(m[S.thisDriver])
+
+
+@routine()
+def BuildPlayerCar(g):
+    """Build the player's car: its 3D coordinates (copied to xPlayerCoord)
+    from its own segment, then its yaw angle from the segment ahead."""
+    m = g.m
+    g.x = g.nz(m[S.currentPlayer])
+    m[S.thisDriver] = m[objectNumber] = g.x
+    g.y = g.nz(m[S.playerSegmentIndex])
+    BuildCarObjects(g)
+    x = 2
+    while True:
+        m[S.xPlayerCoordHi + x] = g.nz(m[S.xCoord2Lo + x])
+        m[S.xPlayerCoordTop + x] = g.nz(m[S.xCoord2Hi + x])
+        x = g.dec(x)
+        if g.n:
+            break
+    g.c = 0
+    a = g.adc(g.nz(m[S.playerSegmentIndex]), 3)
+    g.cmp(a, 120)
+    if g.c:
+        a = g.nz(0)
+    g.y = g.nz(a)
+    g.x = g.nz(m[S.thisDriver])
+    BuildCarObjects(g)
+    m[S.playerYawAngleLo] = g.nz(m[S.objYawAngleLo + g.x])
+    g.a = m[S.playerYawAngleHi] = g.nz(g.nz(m[S.objYawAngleHi + g.x]) ^ m[S.directionFacing])

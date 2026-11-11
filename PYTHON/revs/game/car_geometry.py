@@ -2,11 +2,13 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .drivers import CompareSegments
 from .driving_model import GetCarInSegment, SquealTyres
+from .maths import Multiply8x8
 from .screen_buffer import DrawFence
 from .sound import FlushSoundBuffers, MakeSound_minus3
 from .maths import Absolute8Bit, Divide16x16, GetObjectDistance
-from .track_geometry import GetVergeAndMarkers
+from .track_geometry import AddVectors, GetSegmentDetails, GetSegmentVector, GetVergeAndMarkers
 from .track_geometry import (AddScaledVector, GetSectionCoord, GetSectionYawAngle, MoveObjectBack,
                              MoveObjectForward, SetSectionPointers, ShuffleSectionList,
                              SpinTrackSection)
@@ -846,3 +848,207 @@ def MoveCars(g):
             if g.z:
                 continue
             step = "mcar1"
+
+
+@routine()
+def GetTrackAndMarkers(g):
+    """Work out the angles of the track sections and of both verges'
+    segments ahead, the corner markers, the horizon line and the width of
+    the track at the horizon."""
+    m = g.m
+    g.a = g.nz(0)
+    m[S.horizonLine] = 0
+    GetSectionAngles(g)
+    g.a = m[S.edgeDistanceHi] = g.nz(255)
+    g.a = m[S.edgeSegmentNumber] = g.nz(13)
+    g.a = g.nz(0)
+    GetSegmentDetails(g)                    # the right verge
+    g.a = g.nz(6)
+    GetSegmentAngles(g)
+    g.a = m[S.segmentListRight] = g.nz(m[S.segmentListPointer])
+    g.a = g.nz(0x80)
+    GetSegmentDetails(g)                    # the left verge
+    g.a = g.nz(46)
+    GetSegmentAngles(g)
+    a = g.nz(m[S.horizonListIndex])
+    g.cmp(a, 40)
+    if g.c:
+        g.c = 1
+        a = m[S.horizonListIndex] = g.sbc(a, 40)
+    y = g.nz(a)
+    m[S.prevHorizonIndex] = y
+    a = g.nz(m[S.horizonLine])
+    g.cmp(a, 79)
+    if g.c:
+        a = m[S.horizonLine] = g.nz(78)
+    m[S.yVergeRight + y] = a
+    m[S.yVergeLeft + y] = a
+    g.c = 1
+    g.a = g.sbc(m[S.xVergeRightHi + y], m[S.xVergeLeftHi + y])
+    Absolute8Bit(g)
+    g.a = m[S.horizonTrackWidth] = g.lsr(g.a)
+    g.y = y
+
+
+@routine()
+def BuildVisibleCar(g):
+    """Build the car of the driver in race position X if it is within 40
+    segments ahead, steering it as the track demands; otherwise hide it."""
+    m = g.m
+    a = m[S.thisDriver] = m[objectNumber] = g.nz(m[S.driversInOrder + g.x])
+    g.x = g.nz(a)
+    g.y = g.nz(23)
+    g.c = 1
+    CompareSegments(g)
+    hide = True
+    if not g.c:
+        g.nz(g.a ^ m[S.directionFacing])
+        if not g.n:
+            g.a = g.nz(m[T])
+            Absolute8Bit(g)
+            m[T] = g.a
+            g.cmp(g.a, 40)
+            hide = g.c
+    if hide:
+        return HideObject(g)
+    a = g.asl(g.a)
+    g.c = 0
+    a = g.nz(g.adc(a, m[T]) ^ 0xFF)
+    g.c = 1
+    a = g.adc(a, m[S.frontSegmentIndex])
+    if g.n:
+        g.c = 0
+        a = g.adc(a, 120)
+    g.y = g.nz(a)
+    x = g.x
+    g.a = g.nz(g.nz(m[S.carStatus + x]) & 0x10)
+    if g.z:
+        g.a = g.nz(m[S.carSpeedHi + x])
+        g.cmp(g.a, 50)
+        if g.c:
+            g.a = m[S.carSteering + x] = g.nz(m[S.segmentSteering + g.y])
+    BuildCarObjects(g)                      # (branches to, or falls through)
+
+
+def _car_axis(g, x):
+    """BuildCarObjects: (A V) = VV+X * U / 256, signed."""
+    m = g.m
+    g.a = m[V] = g.nz(0)
+    a = g.nz(m[S.VV + x])
+    if g.n:
+        g.c = 0
+        g.a = g.adc(g.nz(a ^ 0xFF), 1)
+        Multiply8x8(g)
+        g.c = 0
+        g.a = g.adc(g.nz(g.a ^ 0xFF), 1)
+        if not g.c:
+            m[V] = g.dec(m[V])
+    else:
+        g.a = a
+        Multiply8x8(g)
+
+
+@routine()
+def BuildCarObjects(g):
+    """Work out the 3D coordinates of driver X's car from its progress
+    along segment Y / 3 and its racing line, and its angles; for the car
+    just ahead of us, close up, build its four objects."""
+    m = g.m
+    y = g.y
+    a = m[S.vectorNumber] = g.nz(m[S.segmentVector + y])
+    m[T] = y
+    y = g.nz(a)
+    m[S.TT] = g.nz(m[S.carProgress + g.x])
+    m[S.UU] = g.nz(m[S.carRacingLine + g.x])
+    m[S.VV] = g.nz(m[S.xTrackSegmentI + y])
+    m[S.VV + 1] = g.nz(m[S.yTrackSegmentI + y])
+    m[S.VV + 2] = g.nz(m[S.zTrackSegmentI + y])
+    x = g.nz(0)
+    m[U] = g.nz(m[S.TT])
+    y = g.nz(m[T])
+    while True:                             # along the inside edge of the track
+        g.x = x
+        _car_axis(g, x)
+        g.c = 0
+        m[S.xCoord2Lo + x] = g.adc(g.a, m[S.xSegmentCoordILo + y])
+        a = g.nz(m[S.xSegmentCoordIHi + y])
+        saved = g.php()
+        g.cmp(x, 1)
+        if g.z:
+            a = g.nz(a & 31)                # the y-coordinate, mod 8192
+        g.plp(saved)
+        m[S.xCoord2Hi + x] = g.adc(a, m[V])
+        y = g.inc(y)
+        x = g.inc(x)
+        g.cmp(x, 3)
+        if g.z:
+            break
+    # Part 2: out across the track by the racing line, and up off it
+    y = g.nz(m[S.vectorNumber])
+    m[S.VV] = g.nz(m[S.xTrackSegmentO + y])
+    m[S.VV + 2] = g.nz(m[S.zTrackSegmentO + y])
+    x = g.nz(0)
+    m[U] = g.nz(m[S.UU])
+    while True:
+        g.x = x
+        _car_axis(g, x)
+        a = g.asl(g.a)
+        m[V] = g.rol(m[V])
+        a = g.asl(a)
+        m[V] = g.rol(m[V])
+        g.c = 0
+        m[S.xCoord2Lo + x] = g.adc(a, m[S.xCoord2Lo + x])
+        m[S.xCoord2Hi + x] = g.adc(g.nz(m[S.xCoord2Hi + x]), m[V])
+        x = g.inc(g.inc(x))
+        g.cmp(x, 4)
+        if g.z:
+            break
+    g.c = 0
+    g.a = m[S.yCoord2Lo] = g.adc(g.nz(m[S.yCoord2Lo]), 144)
+    if g.c:
+        m[S.yCoord2Hi] = g.inc(m[S.yCoord2Hi])
+    # Part 3: its angles, and its four objects if it is the car just ahead
+    g.x, g.y = x, y
+    g.a = g.nz(4)
+    GetObjectAngles_minus2(g)
+    x = g.x = g.nz(m[S.thisDriver])
+    a = g.nz(m[S.objectDistanceHi])
+    g.cmp(a, 3)
+    if g.c:                                 # bcar11: too far for four objects
+        g.cmp(a, 5)
+        if g.c:
+            a = g.nz(m[objectStatus + x])
+            if not g.n:
+                m[objectStatus + x] = g.inc(m[objectStatus + x])
+                g.a = a
+                return
+        g.a = a
+        g.x = g.nz(m[S.thisDriver])
+        return
+    g.a = g.nz(m[S.thisPosition])
+    g.cmp(g.a, m[S.positionAhead])
+    if g.z:
+        g.nz(m[objectStatus + x])
+        if not g.n:
+            m[objectStatus + x] = g.dec(m[objectStatus + x])
+        g.y = g.nz(m[S.vectorNumber])
+        GetSegmentVector(g)
+        HalveCoordinate(g)
+        g.y = g.nz(0xFD)
+        g.x = g.nz(0xFA)
+        AddVectors(g)                       # front tyres
+        HalveCoordinate(g)
+        g.x = g.nz(0xF4)
+        AddVectors(g)                       # body and helmet
+        HalveCoordinate(g)
+        g.x = g.nz(0xFD)
+        AddVectors(g)                       # rear tyres
+        for number, kind, coord in ((20, 2, None), (21, 1, 0xF4), (22, 0, 0xFA)):
+            g.a = m[objectNumber] = g.nz(number)
+            g.a = g.nz(kind)
+            if coord is None:
+                GetObjectAngles_minus2(g)
+            else:
+                g.x = g.nz(coord)
+                GetObjectAngles(g)
+    g.x = g.nz(m[S.thisDriver])

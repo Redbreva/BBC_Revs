@@ -33,7 +33,7 @@ FONT = ROOT.parent / "REFERENCE" / "fonts" / "mos_font.bin"
 HYBRID = "--hybrid" in sys.argv
 FULL = "--full" in sys.argv       # check every single call (slow)
 SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
-SHIFT, RIGHT = 1, 122
+SHIFT, RIGHT, F1, F2 = 1, 122, 114, 115
 
 mc = None
 h = None
@@ -200,6 +200,29 @@ mc.keys_down.add(SEMI); run(40); mc.keys_down.discard(SEMI)
 run(400)
 mc.keys_down.discard(S); run(50)
 state("after spin-out")
+# A stint on the BBC's analogue joystick (SHIFT+f2), fed as revs/pad.py
+# feeds a controller: axis 1 steers, axis 2 is throttle (high) and brake
+# (low), and the fire button changes gear (up only at full throttle). The
+# engine is started first, as the gears then move on the fire button.
+def fire():
+    mc.fire_buttons = 1; run(6); mc.fire_buttons = 0; run(40)
+
+
+start_engine()
+mc.keys_down.update((SHIFT, F2)); run(10); mc.keys_down.difference_update((SHIFT, F2)); run(10)
+mc.adc[2] = 0xFFFF; run(40)                 # full throttle
+fire(); run(60)                             # up into first
+fire(); run(60)                             # and second
+mc.adc[1] = 0x3000; run(40)                 # steer one way
+mc.keys_down.add(SPACE); run(30)            # with SPACE: the finer steering
+mc.adc[1] = 0xD000; run(30)                 # and the other way
+mc.keys_down.discard(SPACE)
+mc.adc[1] = 0x8000; run(30)
+mc.adc[2] = 0x0001; run(60)                 # brake
+fire(); run(30)                             # change down
+mc.adc[2] = 0x8000; run(30)
+mc.keys_down.update((SHIFT, F1)); run(10); mc.keys_down.difference_update((SHIFT, F1)); run(10)
+state("after joystick stint")
 # SHIFT and right arrow restart the game from the main menu, which runs
 # InitialiseDrivers and PrintHeaderChecks with the harness installed
 mc.keys_down.update((SHIFT, RIGHT)); run(20); mc.keys_down.difference_update((SHIFT, RIGHT))

@@ -6,7 +6,9 @@ from .driving_model import GetCarInSegment, SquealTyres
 from .screen_buffer import DrawFence
 from .sound import FlushSoundBuffers, MakeSound_minus3
 from .maths import Absolute8Bit, Divide16x16, GetObjectDistance
-from .track_geometry import MoveObjectBack, MoveObjectForward
+from .track_geometry import (AddScaledVector, GetSectionCoord, GetSectionYawAngle, MoveObjectBack,
+                             MoveObjectForward, SetSectionPointers, ShuffleSectionList,
+                             SpinTrackSection)
 from ..symbols import SS, T, V, objectNumber, objectStatus
 
 
@@ -389,3 +391,182 @@ def _yaw_diagonal(g):
         g.bit(a, m[S.GG])
         a = 0x60 if g.n else 0x20
     g.a = m[S.JJ] = g.nz(a)
+
+
+@routine()
+def GetSegmentYawAngle(g):
+    """The yaw angle of segment coordinate X (from xPlayerCoord), stored in
+    the verge buffer at segmentListPointer, with its distance in (L K)."""
+    GetObjYawAngle_minus2(g)
+    g.y = g.nz(g.m[S.segmentListPointer])
+    GetSectionYawAngle(g)                   # (the 6502 code falls through)
+
+
+@routine("GetObjectAngles", offset=-2)
+def GetObjectAngles_minus2(g):
+    """GetObjectAngles for the coordinates in xCoord2 (X = &FD)."""
+    g.x = g.nz(0xFD)
+    GetObjectAngles(g)
+
+
+@routine()
+def GetObjectAngles(g):
+    """Set object objectNumber's type (A), yaw angle, contact with the
+    player, pitch angle and size, from segment coordinate X."""
+    m = g.m
+    m[S.objectType] = g.a
+    GetObjYawAngle_minus2(g)
+    g.y = y = g.nz(m[objectNumber])
+    m[S.objYawAngleLo + y] = g.nz(m[S.II])
+    g.a = m[S.objYawAngleHi + y] = g.nz(m[S.JJ])
+    CheckForContact_minus2(g)
+    GetObjPitchAngle_minus2(g)
+    SetObjectDetails(g)                     # (the 6502 code falls through)
+
+
+@routine()
+def BuildRoadSign(g):
+    """Place the road sign for the player's track section (or the next one,
+    if that sign has been passed) as object 23."""
+    m = g.m
+    x = g.nz(m[S.currentPlayer])
+    y = g.nz(m[S.objTrackSection + x])
+    a = g.lsr(g.lsr(g.lsr(g.lsr(m[S.trackSectionData + y]))))
+    m[S.thisSignNumber] = a
+    g.cmp(a, m[S.previousSignNumber])
+    if g.z:
+        a = g.nz(g.adc(a, 0) & 15)          # (C is set: the next sign)
+    g.x = g.nz(a)
+    g.y = g.nz(2)
+    m[S.W] = 2
+    for axis, vector in ((2, S.zTrackSignVector), (4, S.yTrackSignVector),
+                         (2, S.xTrackSignVector)):
+        g.y = g.nz(axis)
+        g.a = g.nz(m[vector + g.x])
+        AddScaledVector(g)
+    g.c = 0
+    m[S.objectType] = g.adc(g.nz(g.nz(m[S.trackSignData + g.x]) & 7), 7)
+    g.y = g.nz(g.nz(m[S.trackSignData + g.x]) & 0xF8)
+    g.x = g.nz(0xFD)
+    GetSectionCoord(g)
+    g.y = g.nz(6)
+    GetObjYawAngle(g)
+    m[S.objYawAngleLo + 23] = g.nz(m[S.II])
+    a = m[S.objYawAngleHi + 23] = g.nz(m[S.JJ])
+    g.c = 1
+    g.a = g.sbc(a, m[S.playerYawAngleHi])
+    Absolute8Bit(g)
+    a = g.a
+    g.cmp(a, 64)
+    if g.c:                                 # well behind us: on to the next sign
+        g.y = g.nz(m[S.thisSignNumber])
+        m[S.previousSignNumber] = g.y
+    g.y = g.nz(37)
+    g.cmp(a, 110)
+    if g.c:
+        g.y = g.nz(80)
+    g.a = g.nz(23)
+    m[objectNumber] = 23
+    CheckForContact(g)
+    g.y = g.nz(6)
+    GetObjPitchAngle(g)
+    SetObjectDetails(g)
+
+
+@routine()
+def GetSectionAngles(g):
+    """Update the yaw and pitch angles of the six entries in the track
+    section list (both verges), adding the newly fetched section, and the
+    horizon line and its entry."""
+    m = g.m
+    g.a = g.nz(m[S.newSectionFetched])
+    if not g.z:
+        ShuffleSectionList(g)
+        g.a = g.nz(0)
+        m[S.newSectionFetched] = 0
+    g.y = g.nz(m[S.sectionListStart])
+    g.cmp(g.y, 6)
+    if g.z:
+        return
+    g.y = g.nz(m[S.sectionListValid])
+    g.cmp(g.y, 6)
+    if not g.z:
+        while True:                         # spin the valid entries
+            g.cmp(g.y, m[S.sectionListPointer])
+            if not g.z:
+                m[T] = g.y
+                g.c = 0
+                g.y = g.nz(g.adc(g.nz(g.y), 40))
+                SpinTrackSection(g)
+                g.y = g.nz(m[T])
+                SpinTrackSection(g)
+            g.y = g.inc(g.y)
+            g.cmp(g.y, 6)
+            if g.c:
+                break
+    # Part 2: the number of the track section at sectionListPointer
+    g.c = 1
+    a = g.sbc(6, m[S.sectionListPointer])
+    a = g.asl(g.asl(g.asl(a)))
+    g.bit(a, m[S.directionFacing])
+    if g.n:
+        m[T] = a
+        g.c = 0
+        a = g.adc(m[S.objTrackSection + 23], 8)
+        g.c = 1
+        a = g.sbc(a, m[T])
+        if not g.c:
+            a = g.adc(a, m[S.trackSectionCount])
+    else:
+        g.c = 0
+        a = g.adc(a, m[S.objTrackSection + 23])
+        g.cmp(a, m[S.trackSectionCount])
+        if g.c:
+            a = g.sbc(a, m[S.trackSectionCount])
+    # Part 3: its angles, inner (right) verge then outer (left)
+    y = g.nz(a)
+    m[S.thisSectionNumber] = y
+    x = g.nz(m[S.sectionListPointer])
+    while True:
+        m[S.sectionCounter] = x
+        g.x, g.y = g.nz(0xFD), y
+        GetSectionCoord(g)
+        GetObjYawAngle_minus2(g)
+        g.y = g.nz(m[S.sectionCounter])
+        g.bit(g.a, m[S.directionFacing])
+        if g.n:
+            g.y = g.nz(g.nz(g.y) ^ 40)
+        GetSectionYawAngle(g)
+        x = g.x = g.nz(m[S.sectionCounter])
+        g.cmp(x, 40)
+        if not g.c:
+            g.x = g.nz(0xFD)
+            GetObjPitchAngle_minus2(g)
+            x = g.x = g.nz(m[S.sectionCounter])
+            a = g.nz(m[S.LL])
+            m[S.yVergeRight + x] = a
+            m[S.yVergeLeft + x] = a
+            g.a = a
+            g.cmp(a, m[S.horizonLine])
+            if g.c:
+                higher = not g.z
+                if not higher:
+                    g.cmp(x, m[S.horizonListIndex])
+                    higher = g.c
+                if higher:
+                    m[S.horizonLine] = a
+                    m[S.horizonListIndex] = x
+        g.c = 0
+        a = g.adc(g.nz(x), 40)
+        g.cmp(a, 60)
+        if g.c:
+            break
+        x = g.nz(a)
+        g.c = 0
+        y = g.nz(g.adc(g.nz(m[S.thisSectionNumber]), 3))
+    g.x = g.dec(g.nz(m[S.sectionListPointer]))
+    SetSectionPointers(g)
+    g.a = g.nz(7)
+    g.cmp(7, m[S.prevHorizonIndex])
+    if not g.c:
+        m[S.horizonLine] = 7

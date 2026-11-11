@@ -806,3 +806,71 @@ def FillInsideObject(g):
         if g.z:
             g.a, g.x, g.y = a, x, y
             return
+
+
+@routine()
+def CopyTyreDashEdges(g):
+    """Copy the pixels along the tyre and dashboard edges into their edge
+    tables, and fill the blocks to the right of them."""
+    m = g.m
+    for table, top, first, after in ((S.tyreRightEdge, 27, 3, 6), (S.dashRightEdge, 43, 26, 34)):
+        m[S.S] = g.nz(table >> 8)
+        m[R] = g.nz(table & 0xFF)
+        g.y = g.nz(top)
+        g.x = g.nz(first)
+        g.a = g.nz(after)
+        GetTyreDashEdges(g)
+
+
+@routine()
+def UpdateDashboard(g):
+    """Redraw the rev counter hand and the line on the steering wheel."""
+    m = g.m
+    EraseRevCounter(g)
+    DrawRevCounter(g)
+    a = m[T] = g.nz(m[S.steeringLo])
+    a = g.lsr(a)
+    saved = g.php()                         # C = the direction of steering
+    a = g.nz(2) if g.c else g.nz(5)
+    m[V] = a
+    a = g.nz(m[S.steeringHi])
+    m[T] = g.asl(m[T])
+    a = g.rol(a)
+    step = "upda2" if g.c else None
+    if step is None:
+        g.cmp(a, 38)
+        if not g.c:
+            step = "upda4"
+        else:
+            g.cmp(a, 61)
+            step = "upda3" if not g.c else "upda2"
+    if step == "upda2":
+        a = g.nz(60)
+        step = "upda3"
+    if step == "upda3":
+        a = g.adc(g.nz(a ^ 0xFF), 76)
+        y = g.nz(a)
+        m[T] = y
+        x = g.nz(m[S.wheelPixels + y])
+        m[S.SS] = x
+    else:                                   # upda4
+        x = g.nz(a)
+        m[T] = x
+        m[V] = g.nz(g.nz(m[V]) ^ 1)
+        a = m[S.SS] = g.nz(m[S.wheelPixels + x])
+    a = g.asl(a)                            # upda5
+    g.c = 0
+    a = g.nz(g.adc(a, 4) ^ 0xFF)
+    y = g.nz(a)
+    a = g.nz(x)
+    g.plp(saved)
+    if g.c:
+        a = g.nz(a ^ 0xFF)
+    g.c = 0
+    a = m[S.W] = g.adc(a, 80)
+    g.a, g.x, g.y = g.nz(a & 0xFC), x, y
+    GetScreenAddress(g)
+    m[S.W] = g.nz(g.nz(g.asl(m[S.W])) & 7)
+    g.a = m[S.H] = g.nz(4)
+    g.a = m[U] = g.nz(6)
+    DrawDashboardLine(g)

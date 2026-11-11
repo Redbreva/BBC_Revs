@@ -234,6 +234,12 @@ drive()
 run(300)
 state("race")
 leave_track()                   # test shortcut: end the race early
+# Big points totals (the game's own BCD bytes) for two drivers, so the points
+# table prints them with Print4DigitBCD: 100 points goes through
+# Print234DigitBCD, and 10100 is sent there by PrintDriverTable directly
+mc.mem[sym.totalPointsHi + 5] = 0x01
+mc.mem[sym.totalPointsTop + 6] = 0x01
+mc.mem[sym.totalPointsHi + 6] = 0x01
 for _ in range(6):              # results tables
     press(SPACE); run(150)
 state("after race")

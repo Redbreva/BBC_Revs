@@ -3,6 +3,7 @@
 from ..harness import routine
 from .. import symbols as S
 from .drawing import GetScreenAddress_minus2
+from .drivers import GetDriverAddress
 
 
 @routine()
@@ -228,3 +229,81 @@ def Print2DigitBCD(g):
     g.c = 0
     g.a = g.adc(a, 0x30)
     PrintCharacter(g)
+
+
+@routine()
+def PrintPositionName(g):
+    """Print the name of the driver in race position Y."""
+    m = g.m
+    g.x = g.nz(m[S.driversInOrder + g.y])
+    m[S.driverPrinted] = g.x
+    GetDriverAddress(g)
+    PrintDriverName(g)
+
+
+@routine()
+def PrintNearestDriver(g):
+    """Print the name of the driver in position Y in the header's "In
+    front" (A = 24) or "Behind" (A = 33) slot."""
+    m = g.m
+    m[S.yCursor] = g.a
+    g.a = g.nz(27)
+    m[S.xCursor] = 27
+    PrintPositionName(g)                    # (the 6502 code falls through)
+
+
+@routine()
+def Print4DigitBCD(g):
+    """Print the BCD number (A totalPointsLo,X) as four digits and a
+    space, in the format in G."""
+    Print2DigitBCD(g)
+    _print4_plus3(g)
+
+
+def _print4_plus3(g):
+    """Print4DigitBCD+3: the low two digits and the space."""
+    g.a = g.nz(g.m[S.totalPointsLo + g.x])
+    Print2DigitBCD(g)
+    g.a = g.nz(1)
+    PrintSpaces(g)
+
+
+@routine()
+def Print234DigitBCD(g):
+    """Print driver X's total points, right-aligned, as two to four
+    digits."""
+    m = g.m
+    g.a = g.nz(2)
+    PrintSpaces(g)
+    g.a = g.nz(0x20)
+    m[S.G] = 0x20
+    g.a = g.nz(m[S.totalPointsHi + g.x])
+    if not g.z:
+        return Print4DigitBCD(g)
+    g.a = g.nz(2)
+    PrintSpaces(g)
+    m[S.G] = g.lsr(m[S.G])
+    if not g.z:
+        return _print4_plus3(g)
+    Print4DigitBCD(g)                       # (falls through; G is never 0 here)
+
+
+@routine()
+def PrintTimer(g):
+    """Print driver X's best lap time as minutes:seconds.tenths, in the
+    format in A (bit 5 set: leave off the tenths)."""
+    m = g.m
+    m[S.G] = g.a
+    g.a = g.nz(m[S.bestLapMinutes + g.x])
+    Print2DigitBCD(g)
+    g.a = g.nz(0x3A)
+    PrintCharacter(g)
+    g.a = g.nz(m[S.bestLapSeconds + g.x])
+    Print2DigitBCD(g)
+    m[S.G] = g.asl(m[S.G])
+    if g.c:
+        return
+    g.a = g.nz(0x2E)
+    PrintCharacter(g)
+    g.a = g.nz(m[S.bestLapTenths + g.x])
+    Print2DigitBCD(g)

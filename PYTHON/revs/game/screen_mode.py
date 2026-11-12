@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from .drawing import AnimateTyres
 from .sound import FlushSoundBuffers
 from .text import PrintToken
 
@@ -141,3 +142,177 @@ def SetCustomScreen(g):
     g.a = m[S.IRQ1V + 1] = g.nz(S.ScreenHandler >> 8)
     g.a = m[S.IRQ1V] = g.nz(S.ScreenHandler & 0xFF)
     g.i = 0                                 # CLI
+
+
+# ScreenHandler's timed writes. Each is a wait point, so the Python makes the
+# write on the same cycle as the original (the renderer switches palette at
+# the scanline the write's cycle falls on, and timer 2, started at
+# _SH_TIMER2, is where the game's random numbers come from). The routine is
+# timed (costed by path), as each loop's first pass costs less than the rest.
+_SH_ULA_TOP = S.hand1 + 2                   # STA &FE20: mode 4 for the text
+_SH_PALETTE0 = S.hand2 + 3                  # STA &FE21 in the hand2 loop
+_SH_ULA_SKY = S.hand5 + 2                   # STA &FE20: mode 5 for the sky
+_SH_SKY = S.hand6                           # STA &FE21 in the hand6 loop
+_SH_PALETTE2 = S.hand8 + 3
+_SH_PALETTE3 = S.hand10 + 3
+_SH_PALETTE4 = S.hand12 + 3
+_SH_TIMER2 = S.hand13 - 7                   # STA &FE69: start User VIA timer 2
+_SH_LATCH = S.hand13                        # STX &FE67: the next section's time
+
+
+def _check_store(g, addr, opcode, reg):
+    if (g.code(addr), g.code(addr + 1), g.code(addr + 2)) != (opcode, reg, 0xFE):
+        raise RuntimeError(f"ScreenHandler: expected a store to &FE{reg:02X} at &{addr:04X}")
+
+
+_SH_STORES = ((_SH_ULA_TOP, 0x8D, 0x20), (_SH_PALETTE0, 0x8D, 0x21), (_SH_ULA_SKY, 0x8D, 0x20),
+              (_SH_SKY, 0x8D, 0x21), (_SH_PALETTE2, 0x8D, 0x21), (_SH_PALETTE3, 0x8D, 0x21),
+              (_SH_PALETTE4, 0x8D, 0x21), (_SH_TIMER2, 0x8D, 0x69), (_SH_LATCH, 0x8E, 0x67))
+
+
+@routine(waits=tuple(a for a, _, _ in _SH_STORES), timed=True, interrupt=S.irq1Address)
+def ScreenHandler(g):
+    """The interrupt handler for the custom screen. On a User VIA timer 1
+    interrupt it sets up the next section of the screen (screenSection 0:
+    mode 4 and the text palette; 1: mode 5, all blue for the sky, and the
+    horizon's timer; 2: the track palette; 3 and 4: the dashboard palette,
+    then animate the tyres and restart timer 2) and latches the time to the
+    next section into the timer. Any other interrupt goes on to the MOS's
+    handler (JMP (irq1Address), at ScreenHandler-3).
+
+    Entered by an interrupt (the MOS has saved A in &FC). The original
+    ends with RTI, which the harness does when this returns."""
+    m = g.m
+    if g.replay is None and not getattr(ScreenHandler, "_checked", False):
+        for addr, opcode, reg in _SH_STORES:
+            _check_store(g, addr, opcode, reg)
+        ScreenHandler._checked = True
+    g.a = g.nz(g.sheila(0x6D))              # User VIA IFR
+    g.a = g.nz(g.a & 0b01000000)            # timer 1?
+    if g.z:
+        # ScreenHandler-3: JMP (irq1Address)
+        g.jump(m[S.irq1Address] | (m[S.irq1Address + 1] << 8), g.s)
+    g.sheila_write(0x6D, g.a)               # clear the timer 1 interrupt
+    g.a = g.nz(g.x)                         # TXA : PHA
+    pushed = g.a        # (kept here: below S the stack is scratch, and the
+                        # harness parks this routine there at each wait)
+    # CLD: binary arithmetic from here (g.adc and g.sbc are binary; RTI puts
+    # the interrupted code's D flag back)
+    g.a = g.nz(m[S.screenSection])
+    if g.z:
+        label = "hand1"
+    elif g.n:
+        label = "hand4"
+    else:
+        g.cmp(g.a, 2)
+        if not g.c:
+            label = "hand5"
+        elif g.z:
+            label = "hand7"
+        else:
+            g.cmp(g.a, 3)
+            label = "hand9" if g.z else "hand11"    # (BCS hand11: C is set)
+
+    if label == "hand4":                    # screenSection negative
+        g.cmp(g.a, 0xFF)
+        if not g.z:
+            label = "hand14"                # not -1: do nothing
+        else:
+            m[S.screenSection] = g.inc(m[S.screenSection])  # -1 -> 0
+            label = "hand3"                 # (BEQ: always)
+
+    if label == "hand1":                    # section 0: the text lines
+        g.a = g.nz(0b10001000)              # mode 4
+        yield _SH_ULA_TOP
+        g.sheila_write(0x20, g.a)
+        g.x = g.nz(15)
+        while True:                         # hand2
+            g.a = g.nz(m[S.paletteSection0 + g.x])
+            yield _SH_PALETTE0
+            g.sheila_write(0x21, g.a)
+            g.x = g.dec(g.x)
+            if g.n:
+                break
+        label = "hand3"
+
+    if label == "hand3":
+        g.a = g.nz(0xC4)                    # (X A) = &0FC4
+        g.x = g.nz(0x0F)
+        label = "hand13"                    # (BNE: X is not zero)
+
+    if label == "hand5":                    # section 1: the sky
+        g.a = g.nz(0b11000100)              # mode 5
+        yield _SH_ULA_SKY
+        g.sheila_write(0x20, g.a)
+        g.c = 0
+        g.a = g.nz(0x03)                    # &03, &13 ... &F3: all blue
+        while True:                         # hand6
+            yield _SH_SKY
+            g.sheila_write(0x21, g.a)
+            g.a = g.adc(g.a, 0x10)
+            if g.c:
+                break
+        g.c = 1                             # screenTimer2 = &153C - screenTimer1
+        g.a = m[S.screenTimer2] = g.sbc(0x3C, m[S.screenTimer1])
+        g.a = m[S.screenTimer2 + 1] = g.sbc(0x15, m[S.screenTimer1 + 1])
+        g.a = g.nz(m[S.screenTimer1])       # (X A) = screenTimer1
+        g.x = g.nz(m[S.screenTimer1 + 1])
+        label = "hand13" if g.c else "hand7"    # BCS hand13, else fall in
+
+    if label == "hand7":                    # section 2: the track
+        g.x = g.nz(15)
+        while True:                         # hand8
+            g.a = g.nz(m[S.paletteSection2 + g.x])
+            yield _SH_PALETTE2
+            g.sheila_write(0x21, g.a)
+            g.x = g.dec(g.x)
+            if g.n:
+                break
+        g.a = g.nz(m[S.screenTimer2])       # (X A) = screenTimer2
+        g.x = g.nz(m[S.screenTimer2 + 1])
+        label = "hand13" if not g.z else "hand9"    # BNE hand13, else fall in
+
+    if label == "hand9":                    # section 3: the dashboard
+        g.x = g.nz(3)
+        while True:                         # hand10
+            g.a = g.nz(m[S.paletteSection3 + g.x])
+            yield _SH_PALETTE3
+            g.sheila_write(0x21, g.a)
+            g.x = g.dec(g.x)
+            if g.n:
+                break
+        g.a = g.nz(0x00)                    # (X A) = &1E00
+        g.x = g.nz(0x1E)
+        label = "hand13"                    # (BNE: X is not zero)
+
+    if label == "hand11":                   # section 4: the rest of the dashboard
+        g.x = g.nz(3)
+        while True:                         # hand12
+            g.a = g.nz(m[S.paletteSection4 + g.x])
+            yield _SH_PALETTE4
+            g.sheila_write(0x21, g.a)
+            g.x = g.dec(g.x)
+            if g.n:
+                break
+        m[S.screenSection] = g.x            # -1
+        g.jsr(AnimateTyres)
+        g.a = g.nz(0xFF)                    # start timer 2 counting from &FFxx
+        yield _SH_TIMER2
+        g.sheila_write(0x69, g.a)
+        g.a = g.nz(0x16)                    # (X A) = &0B16
+        g.x = g.nz(0x0B)
+        label = "hand13"
+
+    if label == "hand13":
+        yield _SH_LATCH
+        g.sheila_write(0x67, g.x)           # timer 1 latches = (X A)
+        g.sheila_write(0x66, g.a)
+        m[S.screenSection] = g.inc(m[S.screenSection])
+
+    # hand14
+    g.a = g.nz(pushed)                      # PLA : TAX
+    g.x = g.nz(g.a)
+    g.a = m[0xFC]                           # LDA &FC (the A the MOS saved)
+    g.nz(g.a)
+    # RTI (done by the harness)
+

@@ -61,6 +61,13 @@ RESUME = 0xFF30                 # a trap the parked routine's time ends at
 # back where it belongs means the original has returned, one level up or two
 SENTINELS = (0xFF40, 0xFF50)
 
+# A trap a Python interrupt handler leaves through, once its time has passed:
+# it does the RTI (or the JMP to the next handler)
+IRQ_EXIT = 0xFF60
+
+# The oracle's cycles for RTS and RTI (the idle loop and IRQ_EXIT end with one)
+RTS_CYCLES = RTI_CYCLES = 6
+
 
 # Places the game jumps to after resetting the stack pointer (RestartGame
 # does LDX startingStack : TXS : JMP MainLoop). A Python routine does that
@@ -98,9 +105,27 @@ class _WaitingCall:
                   file=sys.stderr)
 
 
+def _wait_name(v) -> str:
+    return "start" if v is None else (v if isinstance(v, str) else f"{v:04X}")
+
+
+def _wait_value(s: str):
+    return None if s == "start" else (s if s in ("end", "jump") else int(s, 16))
+
+
 class Entry:
-    def __init__(self, fn, name: str, offset: int, ignore: str, waits: tuple = ()):
+    def __init__(self, fn, name: str, offset: int, ignore: str, waits: tuple = (),
+                 timed: bool = False, interrupt: int | None = None):
         self.fn = fn
+        # A timed routine's stretches are costed by path, (previous wait,
+        # this wait), with "end" and "jump" for its last stretch: the first
+        # pass and later passes round a loop cost different amounts, and its
+        # hardware writes must land on the original's cycles (ScreenHandler)
+        self.timed = timed
+        # An interrupt handler: entered by an interrupt, not a JSR, and left
+        # by RTI, or by JMP (vector) to the next handler, where `interrupt`
+        # is the address of that vector (see Harness._irq_exit)
+        self.interrupt = interrupt
         # Its own wait points (not those of routines it calls): only these
         # count towards handing a long call over (see _check_waiting)
         self.own_waits = set(waits)
@@ -116,21 +141,56 @@ class Entry:
         self.waits = inspect.isgeneratorfunction(fn)
         # For a waiting routine: `cycles` is its last stretch (after the last
         # wait), and wait_cycles[W] the average stretch that ends at wait W
-        self.wait_cycles: dict[int, int] = {}
-        self.wait_measured: dict[int, list] = {}
+        # (for a timed routine, wait_cycles[(previous, W)])
+        self.wait_cycles: dict = {}
+        self.wait_measured: dict = {}       # key -> [total, count]
         prefix = self.name + "@"
         for k, v in COSTS.items():
             if k.startswith(prefix):
-                self.wait_cycles[int(k[len(prefix):], 16)] = v
+                key = k[len(prefix):]
+                if ">" in key:
+                    a, b = key.split(">")
+                    self.wait_cycles[(_wait_value(a), _wait_value(b))] = v
+                else:
+                    self.wait_cycles[int(key, 16)] = v
+
+    def wait_cost(self, prev, w) -> int:
+        """The time of the stretch that ends at wait w (prev: the wait it
+        started at, None at the start)."""
+        return self.wait_cycles.get((prev, w) if self.timed else w, 8)
+
+    def end_cost(self, prev, how: str = "end") -> int:
+        """The time of the last stretch, from wait prev to the return
+        ("end") or the jump ("jump")."""
+        if self.timed:
+            return self.wait_cycles.get((prev, how), self.cycles)
+        return self.cycles
+
+    def note(self, prev, w, elapsed: int):
+        """A measured stretch, from prev to w (a wait, "end" or "jump")."""
+        if not self.timed:
+            if not isinstance(w, int):
+                return
+            key = w
+        else:
+            key = (prev, w)
+        t = self.wait_measured.setdefault(key, [0, 0])
+        t[0] += elapsed
+        t[1] += 1
+        self.wait_cycles[key] = t[0] // t[1]
 
     def costs(self) -> dict[str, int]:
         out = {self.name: self.cycles}
         for w, c in self.wait_cycles.items():
-            out[f"{self.name}@{w:04X}"] = c
+            if isinstance(w, tuple):
+                out[f"{self.name}@{_wait_name(w[0])}>{_wait_name(w[1])}"] = c
+            else:
+                out[f"{self.name}@{w:04X}"] = c
         return out
 
 
-def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: tuple = ()):
+def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: tuple = (),
+            timed: bool = False, interrupt: int | None = None):
     """Register a converted routine. `offset` selects an alternative entry
     point (e.g. MakeSound-3). `ignore` lists registers/flags (from "a x y c z
     n v") whose exit values are scratch in the original and not reproduced.
@@ -142,11 +202,17 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: t
 
     A routine that waits is a generator (see WAIT_POINTS); `waits` lists the
     addresses it yields at, other than OSRDCH. Callers run it with
-    `yield from`, and so are waiting routines themselves."""
+    `yield from`, and so are waiting routines themselves.
+
+    `timed` costs its stretches by path (see Entry); `interrupt` marks an
+    interrupt handler, giving the address of the vector it passes
+    interrupts on through. Its Python ends with a plain return where the
+    original has RTI (the harness does the RTI: the flags come back from
+    the stack), and does JMP (vector) with g.jump(target, g.s)."""
     WAIT_POINTS.update(waits)
 
     def deco(fn):
-        e = Entry(fn, name or fn.__name__, offset, ignore, waits)
+        e = Entry(fn, name or fn.__name__, offset, ignore, waits, timed, interrupt)
         ROUTINES[e.addr] = e
         if e.waits:
             def waiting(g):
@@ -483,7 +549,7 @@ class _Regs:
         self.i = (p >> 2) & 1
 
 
-def _costed(e, it):
+def _costed(e, it, prev=None):
     """Run a waiting routine called from Python, turning each of its own
     waits into ("spend", W, cycles) with the time measured for that routine
     at W, so the routine driving the caller lets the right time pass (the
@@ -494,7 +560,19 @@ def _costed(e, it):
             w = next(it)
         except StopIteration as stop:
             return stop.value
-        yield ("spend", w, e.wait_cycles.get(w, 8)) if isinstance(w, int) else w
+        if isinstance(w, int):
+            cost = e.wait_cost(prev, w)
+            prev = w
+            yield ("spend", w, cost)
+        else:
+            prev = w[1]
+            yield w
+
+
+def _rti_flags(g, p: int):
+    """The flags RTI takes off the stack."""
+    g.c, g.z, g.i = p & 1, (p >> 1) & 1, (p >> 2) & 1
+    g.v, g.n = (p >> 6) & 1, (p >> 7) & 1
 
 
 def _same_memory(mem, want: bytes, s_low: int) -> bool:
@@ -533,6 +611,10 @@ class Harness:
         # Waiting routines (and, in verify, their checks) parked while time
         # passes: each resumes when the CPU reaches the RESUME trap
         self.parked: list = []
+        # Python interrupt handlers on their way out: (time the interrupted
+        # code still had to spend, what to do at IRQ_EXIT)
+        self.irq_saved: list[int] = []
+        self.irq_exits: list = []
 
     def install(self):
         mem = self.mc.mem
@@ -551,6 +633,8 @@ class Harness:
         self._set_traps(True)
         mem[RESUME] = TRAP_OPCODE
         self.mc.hooks[RESUME] = self._resume
+        mem[IRQ_EXIT] = TRAP_OPCODE
+        self.mc.hooks[IRQ_EXIT] = self._irq_exit_trap
 
     def _set_traps(self, on: bool):
         mem = self.mc.mem
@@ -629,6 +713,8 @@ class Harness:
     def _run(self, addr: int):
         e, g, cpu = ROUTINES[addr], self.g, self.mc.cpu
         r = cpu.get()
+        if e.interrupt is not None:
+            self._irq_enter()
         if e.waits:
             g = G(self.mc)                  # its own: other routines run while it waits
             g.load(r)
@@ -646,28 +732,69 @@ class Harness:
             return
         self._finish(e, g, r)
 
-    def _jump(self, e, g, r, j: Jump):
+    def _jump(self, e, g, r, j: Jump, prev=None):
         """A Python routine has done TXS : JMP: set the registers and the new
         stack pointer, and go there once the routine's time has passed."""
         cpu, mem = self.mc.cpu, self.mc.mem
+        cycles = e.end_cost(prev, "jump") if e.waits else e.cycles
         cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]), s=j.s)
+        if e.interrupt is not None:
+            self._irq_leave(("pc", j.pc), cycles)
+            return
         mem[0x100 + j.s] = (j.pc - 1) >> 8      # for the idle loop's RTS
         mem[0x100 + ((j.s - 1) & 0xFF)] = (j.pc - 1) & 0xFF
         cpu.set(s=(j.s - 2) & 0xFF)
-        self.mc.spend(e.cycles)
+        self.mc.spend(cycles)
 
-    def _finish(self, e, g, r):
+    def _finish(self, e, g, r, prev=None):
         """Hand a finished Python routine's registers back and return to its
         caller, spending the routine's 6502 time."""
         cpu = self.mc.cpu
+        cycles = e.end_cost(prev) if e.waits else e.cycles
         cpu.set(a=g.a, x=g.x, y=g.y, p=g.flags(r["p"]))
+        if e.interrupt is not None:
+            cpu.set(s=r["s"])
+            self._irq_leave(("rti",), cycles - RTI_CYCLES)
+            return
         if g.up:
             cpu.set(s=(r["s"] + 2 * g.up) & 0xFF)          # drop the caller's return address
-        if e.cycles > 150 or e.waits:
-            self.mc.spend(e.cycles)                 # stays interruptible
+        if cycles > 150 or e.waits:
+            self.mc.spend(cycles)                   # stays interruptible
         else:
-            cpu.set(cyc=r["cyc"] + e.cycles)
+            # (the measured cost includes the RTS, and so does this RTS)
+            cpu.set(cyc=r["cyc"] + max(0, cycles - RTS_CYCLES))
             cpu.rts()
+
+    # -- interrupt handlers ---------------------------------------------------
+
+    def _irq_enter(self):
+        """A Python interrupt handler starts. If the interrupt came while
+        Python time was being spent (the idle loop), the rest of that time
+        is put aside: the handler spends its own, with interrupts masked,
+        and the interrupted code gets its time back when the handler leaves."""
+        self.irq_saved.append(self.mc.idle_cycles)
+        self.mc.idle_cycles = 0
+
+    def _irq_leave(self, action: tuple, cycles: int):
+        """Leave a Python interrupt handler, with the CPU's registers (and
+        stack pointer) set as they are just before its RTI or JMP: spend the
+        rest of its time, then at IRQ_EXIT do the RTI (action ("rti",)) or
+        go to the next handler (("pc", address))."""
+        cpu, mem = self.mc.cpu, self.mc.mem
+        s = cpu.get()["s"]
+        mem[0x100 + s] = (IRQ_EXIT - 1) >> 8
+        mem[0x100 + ((s - 1) & 0xFF)] = (IRQ_EXIT - 1) & 0xFF
+        cpu.set(s=(s - 2) & 0xFF)
+        self.irq_exits.append(action)
+        self.mc.spend(max(0, cycles))
+
+    def _irq_exit_trap(self, addr: int):
+        action = self.irq_exits.pop()
+        self.mc.idle_cycles += self.irq_saved.pop()
+        if action[0] == "rti":
+            self.mc.cpu.rti()
+        else:
+            self.mc.cpu.set(pc=action[1])
 
     def _park(self, item, cycles: int):
         """Let `cycles` of time pass (interrupts and all), then resume `item`
@@ -688,25 +815,27 @@ class Harness:
         else:
             self._drive(*item[1:])
 
-    def _drive(self, e, it, g, r):
+    def _drive(self, e, it, g, r, prev=None):
         """Run a waiting routine on to its next wait (park it there) or to
-        its end (return to its caller)."""
+        its end (return to its caller). prev: the wait it is parked at."""
         try:
             w = next(it)
         except StopIteration:
-            self._finish(e, g, r)
+            self._finish(e, g, r, prev)
             return
         except Jump as j:
-            self._jump(e, g, r, j)
+            self._jump(e, g, r, j, prev)
             return
         if isinstance(w, tuple):                # ("spend", W, cycles) from a check
             cycles = w[2]                       # of a call made from Python
+            prev = w[1]
         else:
-            cycles = e.wait_cycles.get(w, 8)
+            cycles = e.wait_cost(prev, w)
+            prev = w
         # While it waits, interrupts are masked or not as its own SEI/CLI left them
         cpu = self.mc.cpu
         cpu.set(p=(cpu.get()["p"] & ~0x04) | (g.i << 2))
-        self._park(("run", e, it, g, r), cycles)
+        self._park(("run", e, it, g, r, prev), cycles)
 
     # -- verification: run both and compare ---------------------------------
 
@@ -852,8 +981,18 @@ class Harness:
         r0 = cpu.get()
         vdu0 = _vdu_state(mc)
         s0 = r0["s"]
-        lo, hi = 0x100 + ((s0 + 1) & 0xFF), 0x100 + ((s0 + 2) & 0xFF)
-        ret = ((mem[lo] | (mem[hi] << 8)) + 1, (s0 + 2) & 0xFF)
+        chain = None
+        if e.interrupt is not None:
+            # Entered by an interrupt: P, then the return address (not less
+            # one), are on the stack, and RTI takes all three. The other way
+            # out is JMP (vector) to the next handler, with the stack as it was
+            self._irq_enter()
+            lo, hi = 0x100 + ((s0 + 2) & 0xFF), 0x100 + ((s0 + 3) & 0xFF)
+            ret = (mem[lo] | (mem[hi] << 8), (s0 + 3) & 0xFF)
+            chain = mem[e.interrupt] | (mem[e.interrupt + 1] << 8)
+        else:
+            lo, hi = 0x100 + ((s0 + 1) & 0xFF), 0x100 + ((s0 + 2) & 0xFF)
+            ret = ((mem[lo] | (mem[hi] << 8)) + 1, (s0 + 2) & 0xFF)
         real = mc.trap, mc.io_read, mc.io_write
         problems: list[str] = []
         g = G(mc)
@@ -863,6 +1002,7 @@ class Harness:
         start, start_vdu = bytes(mem), vdu0     # where both start this stretch
         seg_cyc = r0["cyc"]
         waits = own = 0
+        prev = None
         s_low = s0
         cpu.set(pc=addr)
         while True:
@@ -883,7 +1023,7 @@ class Harness:
                         break
                     if r["pc"] == COPY_DASH:
                         self._watch(r)
-                    if r["pc"] in JUMP_TARGETS:
+                    if r["pc"] in JUMP_TARGETS or (r["pc"] == chain and r["s"] == s0):
                         w = ("jump", r["pc"], r["s"])
                         break
                     if r["pc"] in WAIT_POINTS:
@@ -908,6 +1048,9 @@ class Harness:
                         got = next(it)
                     except StopIteration:
                         got = None
+                        if e.interrupt is not None:
+                            # (the harness's RTI: the flags come off the stack)
+                            _rti_flags(g, mem[0x100 + ((s0 + 1) & 0xFF)])
                     except Jump as j:
                         got = ("jump", j.pc, j.s)
                     if isinstance(got, tuple) and got[0] == "spend":
@@ -948,13 +1091,13 @@ class Harness:
             # time in the interruptible way (it was stepped with interrupts off)
             cpu.set(cyc=seg_cyc)
             if not isinstance(w, int):
+                e.note(prev, "end" if w is None else "jump", elapsed)
                 break
             waits += 1
             if w in e.own_waits or not e.own_waits:
                 own += 1
-            e.wait_measured.setdefault(w, []).append(elapsed)
-            ms = e.wait_measured[w]
-            e.wait_cycles[w] = sum(ms) // len(ms)
+            e.note(prev, w, elapsed)
+            prev = w
             if self.sample > 1 and own >= 400:
                 # A long call (FinishRace runs thousands of passes): like the
                 # sampling of calls, check its first 400 stretches and hand
@@ -966,7 +1109,7 @@ class Harness:
                                       + "; ".join(problems))
                 g.replay = None
                 cpu.set(s=s0)                   # the original's own stack is dropped
-                yield ("handover", ("run", e, it, g, r0), elapsed)
+                yield ("handover", ("run", e, it, g, r0, w), elapsed)
                 return
             yield elapsed                       # (parked: time passes)
             cpu.set(pc=w)
@@ -979,6 +1122,10 @@ class Harness:
         if problems and len(e.failures) < 5:
             e.failures.append(f"call {e.calls} (A={r0['a']} X={r0['x']} Y={r0['y']}): "
                               + "; ".join(problems))
+        if e.interrupt is not None:
+            # (the CPU has r1's registers, with the clock wound back)
+            self._irq_leave(("pc", ret[0] if w is None else w[1]), elapsed)
+            return
         m_ret = (ret[0] if w is None else w[1]) - 1     # (or where it jumped to)
         s = r1["s"]
         mem[0x100 + s] = m_ret >> 8                 # put the return address back
@@ -1171,6 +1318,7 @@ class Harness:
         start, start_vdu = bytes(mem), _vdu_state(mc)
         seg_cyc = r0["cyc"]
         waits = own = 0
+        prev = None
         s_low = s0
         while True:
             # 1. The original, to its next wait or its end
@@ -1239,13 +1387,13 @@ class Harness:
 
             cpu.set(cyc=seg_cyc)
             if not isinstance(w, int):
+                e.note(prev, "end" if w is None else "jump", elapsed)
                 break
             waits += 1
             if w in e.own_waits or not e.own_waits:
                 own += 1
-            e.wait_measured.setdefault(w, []).append(elapsed)
-            ms = e.wait_measured[w]
-            e.wait_cycles[w] = sum(ms) // len(ms)
+            e.note(prev, w, elapsed)
+            prev = w
             if self.sample > 1 and own >= 400:
                 # A long call: hand the rest to the Python (see _check_waiting)
                 e.calls += 1
@@ -1256,7 +1404,7 @@ class Harness:
                 for a, v in zip(slots, kept):
                     mem[a] = v
                 cpu.set(s=c_out["s"])
-                return (yield from _costed(e, it))
+                return (yield from _costed(e, it, w))
             yield ("spend", w, elapsed)         # (parked: time passes)
             cpu.set(pc=w, a=r1["a"], x=r1["x"], y=r1["y"], p=r1["p"], s=r1["s"])
             start, start_vdu = bytes(mem), _vdu_state(mc)

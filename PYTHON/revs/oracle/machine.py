@@ -307,8 +307,13 @@ class Machine:
         """Make the CPU take `cycles` of 6502 time before returning to its
         caller, with interrupts still being serviced on schedule. Used when a
         Python routine stands in for 6502 code: the BBC's interrupt-driven
-        screen and the game's pacing both depend on that time passing."""
-        self.idle_cycles += cycles
+        screen and the game's pacing both depend on that time passing.
+        `cycles` includes the RTS the idle loop ends with (6 cycles): the
+        time measured for a routine includes its own RTS, and for a wait it
+        is the time until the wait is reached. (Until 12 November 2026 the
+        RTS came on top, so every Python routine and every wait ran 6
+        cycles long.)"""
+        self.idle_cycles += max(0, cycles - 6)
         self.cpu.set(pc=IDLE)
 
     def _idle(self):

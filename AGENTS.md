@@ -470,8 +470,10 @@ do, and still wait until the base version is finished.
 * He tests in the game window himself. Give him the exact command and what to try.
 * Commits: he has said to commit each **verified** conversion batch to the `exact-conversion`
   branch as you go, without asking each time. Anything he has to try by hand (the window, sound,
-  the controller, anything visual) waits until he confirms it works. Nothing has been pushed and
-  `main` is untouched; pushing or merging has not been discussed, so ask first.
+  the controller, anything visual) waits until he confirms it works. On 12 November 2026, at his
+  request, `exact-conversion` was pushed, released on GitHub as **Revs 1.00** (tag `v1.00`, at
+  the native runner commit) and fast-forwarded into `main`. Each later push, merge or release
+  needs his say-so again: ask first.
 * End commit messages with a `Co-Authored-By:` line naming the model.
 * Report honestly. Say what was verified and how, what was not reached, and what you have not
   tested. He caught two real faults (scrambled graphics, wrong engine pitch) that screenshots of

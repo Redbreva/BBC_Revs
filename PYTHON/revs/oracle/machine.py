@@ -495,9 +495,13 @@ class Machine:
 
 def boot_revs(reference_dir: Path, font: bytes | None = None,
               variant: str = "acornsoft", cpu=CPU) -> Machine:
-    """Load the original game and track exactly as the disc loader does."""
+    """Load the original game and track exactly as the disc loader does.
+    reference_dir is the Revs source folder, or a folder holding Revs2.bin
+    and Silverstone.bin themselves (PYTHON/Data/, see revs/gamedata.py)."""
     mc = Machine(font, cpu)
-    bins = Path(reference_dir) / "4-reference-binaries" / variant
+    bins = Path(reference_dir)
+    if not (bins / "Revs2.bin").is_file():
+        bins = bins / "4-reference-binaries" / variant
     mc.load(bins / "Revs2.bin", 0x1200)
     mc.load(bins / "Silverstone.bin", 0x70DB)
     mc.cpu.set(pc=0x1200, s=0xFF, p=0x00)

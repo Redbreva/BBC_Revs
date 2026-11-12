@@ -10,6 +10,9 @@ frame for frame, as running the same Python on the 6502 reference oracle.
     ../.venv/bin/python main.py             # the native runner
     ../.venv/bin/python main.py --oracle    # the same Python on the 6502 oracle
 
+The original game data is not part of this repository: install_data.py
+fetches it into Data/ (main.py offers to run it on the first start).
+
 Keys are the original ones (see CONTROLS.md): S throttle, A brake, L and ;
 steer, Q and TAB change gear, T start engine, SPACE amplify steering.
 The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
@@ -31,10 +34,7 @@ from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness, ROUTINES
 from revs.pad import Pad
-
-HERE = Path(__file__).resolve().parent
-REFERENCE = HERE.parent / "REFERENCE" / "revs-source-code-bbc-micro"
-FONT_FILE = HERE.parent / "REFERENCE" / "fonts" / "mos_font.bin"
+from revs import gamedata
 
 K = pygame
 # pygame key -> BBC INKEY number (the positive form of the negative INKEY value)
@@ -67,18 +67,43 @@ SCALE = 3
 WIN = (video.W * SCALE, video.H * SCALE)
 
 
+def find_data() -> dict[str, Path] | None:
+    """The game data files, offering to download them if they are missing."""
+    files = gamedata.find()
+    if files:
+        return files
+    print("Revs needs the original game data (two Acornsoft files and two fonts, about 70 KB),\n"
+          "downloaded from Mark Moxon's Revs source and jsbeeb on GitHub into Data/.")
+    try:
+        answer = input("Download it now? [Y/n] ").strip().lower()
+    except EOFError:
+        answer = "n"
+    if answer not in ("", "y", "yes"):
+        print("Not downloaded. Run install_data.py to fetch it.")
+        return None
+    import install_data
+    try:
+        install_data.install()
+    except install_data.DataError as e:
+        print(f"Failed: {e}")
+        return None
+    return gamedata.find()
+
+
 def main():
+    files = find_data()
+    if files is None:
+        sys.exit(1)
     pygame.mixer.pre_init(22050, -16, 1, 512)
     pygame.init()
     screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
     clock = pygame.time.Clock()
 
-    font = FONT_FILE.read_bytes() if FONT_FILE.exists() else bytes(768)
+    font = files["mos_font.bin"].read_bytes()
     oracle = "--oracle" in sys.argv
-    mc = (boot_revs if oracle else boot_native)(REFERENCE, font=font)
+    mc = (boot_revs if oracle else boot_native)(files["Revs2.bin"].parent, font=font)
     mc.on_sound = BBCSound()
-    tt_font = FONT_FILE.with_name("teletext_font.bin")
-    teletext = video.Teletext(tt_font.read_bytes() if tt_font.exists() else None)
+    teletext = video.Teletext(files["teletext_font.bin"].read_bytes())
     frame = {}
     mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
 

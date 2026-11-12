@@ -19,3 +19,6 @@ Cargo.lock.orig
 
 # Reference material (Mark Moxon source, original binaries) - never commit
 REFERENCE/
+
+# The original game data fetched by PYTHON/install_data.py - never commit
+PYTHON/Data/

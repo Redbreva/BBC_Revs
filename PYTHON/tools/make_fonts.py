@@ -12,27 +12,16 @@ Sources (downloaded once into REFERENCE/jsbeeb/):
 
     ../.venv/bin/python -I tools/make_fonts.py
 """
-import re
+import sys
 from pathlib import Path
 
-REF = Path(__file__).resolve().parent.parent.parent / "REFERENCE"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from revs import gamedata  # noqa: E402
+
+REF = gamedata.REFERENCE_DIR
 out = REF / "fonts"
 out.mkdir(exist_ok=True)
-
-rom = (REF / "jsbeeb" / "os.rom").read_bytes()
-assert len(rom) == 16384
-(out / "mos_font.bin").write_bytes(rom[:768])
-
-js = (REF / "jsbeeb" / "teletext_data.js").read_text()
-body = js[js.index("new Uint8Array(["):js.rindex("]);")]
-body = re.sub(r"//[^\n]*", "", body)
-bits = [int(t) for t in re.findall(r"\b[01]\b", body.split("[", 1)[1])]
-assert len(bits) == 96 * 60, len(bits)
-rows = bytearray()
-for i in range(0, len(bits), 6):
-    v = 0
-    for b in bits[i:i + 6]:
-        v = (v << 1) | b
-    rows.append(v)
-(out / "teletext_font.bin").write_bytes(rows)
+(out / "mos_font.bin").write_bytes(gamedata.mos_font((REF / "jsbeeb" / "os.rom").read_bytes()))
+(out / "teletext_font.bin").write_bytes(
+    gamedata.teletext_font((REF / "jsbeeb" / "teletext_data.js").read_text()))
 print("wrote", out / "mos_font.bin", "and", out / "teletext_font.bin")

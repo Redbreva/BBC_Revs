@@ -25,6 +25,9 @@ Do not use `PYTHON_V1/` or `RUST/` as a source for anything. They are kept for r
 Everything is in `PYTHON/`. The original game is in `REFERENCE/` (git-ignored, never commit it):
 Mark Moxon's annotated source and the original binaries in `REFERENCE/revs-source-code-bbc-micro/`,
 and fonts extracted from jsbeeb in `REFERENCE/fonts/`. We work from the **Acornsoft** variant only.
+The game itself needs only four of those files; for players, `install_data.py` fetches them into
+`PYTHON/Data/` (git-ignored, never commit it), pinned and hash-checked (`revs/gamedata.py`).
+`main.py` uses `Data/` first, then `REFERENCE/`. The tools always use `REFERENCE/`.
 
 * **The oracle** (`revs/oracle/`): a 6502 core, a minimal BBC Micro (VIAs, CRTC, Video ULA, the few
   MOS calls Revs makes) and a screen renderer. It runs the original binary unmodified. It is test
@@ -490,6 +493,8 @@ do, and still wait until the base version is finished.
 | Path | What it is |
 |---|---|
 | `PYTHON/main.py` | The game window: keyboard, controller, sound, 50 Hz frame loop |
+| `Play Revs.command` | Double-click launcher: sets up `.venv` from `PYTHON/requirements.txt` if needed, runs `main.py` |
+| `PYTHON/install_data.py`, `revs/gamedata.py` | Fetch the game data into `PYTHON/Data/`: sources, pinned commits, SHA-256 (`Install Revs Data.command` runs it) |
 | `PYTHON/revs/game/` | The converted routines, by category |
 | `PYTHON/revs/harness.py` | `@routine`, the `g` object and its helpers, run and verify modes |
 | `PYTHON/revs/symbols.py` | Label addresses (generated) |

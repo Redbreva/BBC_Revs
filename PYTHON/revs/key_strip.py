@@ -2,8 +2,9 @@
 The function key strip under the game screen, like the card strip that sat
 above the BBC's red function keys. Each button names a key the original game
 reads, with the Mac key that presses it and the BBC key it stands for, and
-clicking it presses those keys for a few frames. The two toggles (keyboard or
-joystick, pause or resume, full screen) show what a click does next. The last
+clicking it presses those keys for a few frames. The toggles (keyboard or
+joystick, computer assisted steering, pause or resume, full screen) show what
+a click does next. The last
 button is kept for the F12 Hi-Res switch.
 
 The look follows the Elite conversion's strip. Window furniture only: nothing
@@ -17,7 +18,7 @@ import pygame
 from . import symbols as S
 
 SHIFT = 1                                   # positive INKEY numbers (see main.INKEY)
-F0, F1, F2, F7, COPY, DELETE, RIGHT = 33, 114, 115, 23, 106, 90, 122
+F0, F1, F2, F3, F6, F7, COPY, DELETE, RIGHT = 33, 114, 115, 116, 118, 23, 106, 90, 122
 
 
 class Button:
@@ -44,6 +45,9 @@ BUTTONS = [
     Button("⇧2", "f2", ["Use", "Joystick"], {SHIFT, F2},
            on_mac="⇧1", on_bbc="f1", on_label=["Use", "Keyboard"], on_keys={SHIFT, F1},
            state=lambda m: m[S.configJoystick] & 0x80, needs_joystick=True),
+    Button("⇧6", "f6", ["CAS", "On"], {SHIFT, F6},
+           on_mac="⇧3", on_bbc="f3", on_label=["CAS", "Off"], on_keys={SHIFT, F3},
+           state=lambda m: m[S.configAssist] & 0x80),
     Button("⇧7", "f7", ["Retire"], {SHIFT, F7}),
     Button("P", "⇧COPY", ["Pause"], {SHIFT, COPY},
            on_mac="P", on_bbc="DELETE", on_label=["Resume"], on_keys={DELETE},
@@ -54,7 +58,7 @@ BUTTONS = [
     Button("F12", "", ["Hi-Res", "(to come)"], set(), enabled=False),
 ]
 
-PAUSE_BUTTON = 3                            # the P key acts as this button
+PAUSE_BUTTON = 4                            # the P key acts as this button
 
 W, H = 960, 64                              # drawn at this size, then scaled with the window
 CLICK_FRAMES = 5                            # how long a click holds the keys down

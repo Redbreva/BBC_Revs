@@ -1,7 +1,7 @@
 """Category: Main loop."""
 
 from ..harness import routine
-from .. import symbols as S
+from .. import extras, symbols as S
 from ..symbols import T
 from . import car_geometry  # (PlaceCarsOnTrack; car_geometry imports this module)
 from .drivers import (AddTimeToTimer, ClearTotalRaceTime, ProcessOvertaking, SetDriverSpeed, SetPlayerPositions,
@@ -285,7 +285,7 @@ def MainDrivingLoop(g):
                 m[S.configStop] = g.a
             label = "main13"
         elif label == "main10":
-            g.y = g.nz(9)
+            g.y = g.nz(11 if extras.CAS else 9)     # (Revs+ adds SHIFT-f3 and f6)
             yield from g.jsr_wait(keyboard.ProcessShiftedKeys)
             g.a = g.nz(m[S.configStop])
             if g.z:

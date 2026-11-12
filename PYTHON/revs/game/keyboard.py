@@ -51,89 +51,10 @@ def ProcessDrivingKeys(g):
     m = g.m
     g.a = g.nz(0)
     m[S.V] = m[S.T] = m[S.gearChangeKey] = 0
-    step = None
-    g.bit(g.a, m[S.configJoystick])
-    if g.n:
-        # Part 1: joystick steering, squared, a quarter as much without SPACE
-        g.x = g.nz(0x9D)
-        ScanKeyboard(g)
-        saved = g.php()
-        g.x = g.nz(1)
-        GetADCChannel(g)
-        m[S.U] = g.a
-        Multiply8x8(g)
-        g.plp(saved)
-        a = g.a
-        if not g.z:
-            a = g.lsr(a)
-            m[S.T] = g.ror(m[S.T])
-            a = g.lsr(a)
-            m[S.T] = g.ror(m[S.T])
-        pushed = a
-        m[S.T] = g.nz(m[S.T] & 0xFE)
-        m[S.T] = g.nz(g.nz(g.x) | m[S.T])   # bit 0 = the direction
-        a = g.nz(pushed)
-        step = "keys11"
+    if extras.CAS:
+        step, a = _steering_cas(g)
     else:
-        # Part 2: keyboard steering
-        g.x = g.nz(0xA9)
-        ScanKeyboard(g)
-        if g.z:
-            g.a = m[S.V] = g.nz(2)
-        g.x = g.nz(0xA8)
-        ScanKeyboard(g)
-        if g.z:
-            m[S.V] = g.inc(m[S.V])
-        g.a = m[S.U] = g.nz(3)
-        g.x = g.nz(0x9D)
-        ScanKeyboard(g)
-        if not g.z:
-            g.a = g.nz(0)
-            g.x = g.nz(2)
-            g.cmp(2, m[S.steeringHi])
-            if g.c:
-                g.a = g.nz(1)
-            m[S.U] = g.a
-            g.a = m[S.T] = g.nz(128)
-        a = g.nz(m[S.V])
-        if g.z:                             # keys7: centre the wheel
-            m[S.T] = g.nz(m[S.xTyreForceNoseLo] & 0xF0)
-            g.a = g.nz(m[S.xTyreForceNoseHi])
-            Absolute16Bit(g)
-            a = g.lsr(g.a)
-            m[S.T] = g.ror(m[S.T])
-            a = g.lsr(a)
-            m[S.T] = g.ror(m[S.T])
-            g.cmp(a, 12)
-            if g.c:
-                a = g.nz(12)
-            m[S.U] = a
-            step = "keys9"
-        else:
-            g.cmp(a, 3)
-            if g.z:
-                step = "keys13"             # both keys: leave the steering alone
-            else:
-                a = g.nz(g.nz(a ^ m[S.steeringLo]) & 1)
-                if g.z:
-                    step = "keys9"
-                else:
-                    Negate16Bit_plus2(g)
-                    m[S.U] = g.a
-                    step = "keys9"
-        if step == "keys9":
-            a = g.nz(m[S.steeringLo])
-            g.c = 1
-            m[S.T] = a = g.sbc(a, m[S.T])
-            a = g.sbc(m[S.steeringHi], m[S.U])
-            g.cmp(a, 200)
-            if g.c:
-                g.a = a
-                Negate16Bit(g)
-                m[S.U] = g.a
-                m[S.T] = g.nz(m[S.T] ^ 1)
-                a = g.nz(m[S.U])
-            step = "keys11"
+        step, a = _steering(g)
     if step == "keys11":
         g.cmp(a, 145)
         if g.c:
@@ -232,6 +153,320 @@ def ProcessDrivingKeys(g):
             a = g.nz(6)
     g.a = m[S.gearNumber] = a
     PrintGearNumber(g)
+
+
+def _steering(g):
+    """ProcessDrivingKeys parts 1 and 2, as in the Acornsoft release: returns
+    where it goes on (keys11 with A, or keys13)."""
+    from .maths import Absolute16Bit, Multiply8x8, Negate16Bit, Negate16Bit_plus2
+    m = g.m
+    step, a = None, None
+    g.bit(g.a, m[S.configJoystick])
+    if g.n:
+        # Part 1: joystick steering, squared, a quarter as much without SPACE
+        g.x = g.nz(0x9D)
+        ScanKeyboard(g)
+        saved = g.php()
+        g.x = g.nz(1)
+        GetADCChannel(g)
+        m[S.U] = g.a
+        Multiply8x8(g)
+        g.plp(saved)
+        a = g.a
+        if not g.z:
+            a = g.lsr(a)
+            m[S.T] = g.ror(m[S.T])
+            a = g.lsr(a)
+            m[S.T] = g.ror(m[S.T])
+        pushed = a
+        m[S.T] = g.nz(m[S.T] & 0xFE)
+        m[S.T] = g.nz(g.nz(g.x) | m[S.T])   # bit 0 = the direction
+        a = g.nz(pushed)
+        step = "keys11"
+    else:
+        # Part 2: keyboard steering
+        g.x = g.nz(0xA9)
+        ScanKeyboard(g)
+        if g.z:
+            g.a = m[S.V] = g.nz(2)
+        g.x = g.nz(0xA8)
+        ScanKeyboard(g)
+        if g.z:
+            m[S.V] = g.inc(m[S.V])
+        g.a = m[S.U] = g.nz(3)
+        g.x = g.nz(0x9D)
+        ScanKeyboard(g)
+        if not g.z:
+            g.a = g.nz(0)
+            g.x = g.nz(2)
+            g.cmp(2, m[S.steeringHi])
+            if g.c:
+                g.a = g.nz(1)
+            m[S.U] = g.a
+            g.a = m[S.T] = g.nz(128)
+        a = g.nz(m[S.V])
+        if g.z:                             # keys7: centre the wheel
+            m[S.T] = g.nz(m[S.xTyreForceNoseLo] & 0xF0)
+            g.a = g.nz(m[S.xTyreForceNoseHi])
+            Absolute16Bit(g)
+            a = g.lsr(g.a)
+            m[S.T] = g.ror(m[S.T])
+            a = g.lsr(a)
+            m[S.T] = g.ror(m[S.T])
+            g.cmp(a, 12)
+            if g.c:
+                a = g.nz(12)
+            m[S.U] = a
+            step = "keys9"
+        else:
+            g.cmp(a, 3)
+            if g.z:
+                step = "keys13"             # both keys: leave the steering alone
+            else:
+                a = g.nz(g.nz(a ^ m[S.steeringLo]) & 1)
+                if g.z:
+                    step = "keys9"
+                else:
+                    Negate16Bit_plus2(g)
+                    m[S.U] = g.a
+                    step = "keys9"
+        if step == "keys9":
+            a = g.nz(m[S.steeringLo])
+            g.c = 1
+            m[S.T] = a = g.sbc(a, m[S.T])
+            a = g.sbc(m[S.steeringHi], m[S.U])
+            g.cmp(a, 200)
+            if g.c:
+                g.a = a
+                Negate16Bit(g)
+                m[S.U] = g.a
+                m[S.T] = g.nz(m[S.T] ^ 1)
+                a = g.nz(m[S.U])
+            step = "keys11"
+    return step, a
+
+
+# -- Computer assisted steering (CAS), from the Revs+ / Superior release ------
+# Used instead of _steering when extras.CAS is on. The Revs+ code scans SPACE
+# before choosing joystick or keyboard, limits the wheel's self-centring to how
+# far it is turned (SetSteeringLimit), and passes the steering through
+# AssistSteering (joystick) or AssistSteeringKeys (keyboard). Those are reached
+# by JMP from ProcessDrivingKeys and JMP back into it, so they are part of it
+# here. Proved against the Revs+ original by tools/verify_cas.py.
+
+def _steering_cas(g):
+    """ProcessDrivingKeys parts 1 and 2, as in Revs+: returns where it goes
+    on (keys11 with A, or keys13)."""
+    from .maths import Absolute16Bit, Multiply8x8, Negate16Bit, Negate16Bit_plus2
+    m = g.m
+    g.x = g.nz(0x9D)                        # SPACE, scanned first (PHP)
+    ScanKeyboard(g)
+    space = g.php()
+    g.bit(g.a, m[S.configJoystick])
+    if g.n:
+        # Part 1: joystick steering, squared, a quarter as much without SPACE
+        g.x = g.nz(1)
+        GetADCChannel(g)
+        m[S.U] = g.a
+        Multiply8x8(g)
+        g.plp(space)
+        a = g.a
+        if not g.z:
+            a = g.lsr(a)
+            m[S.T] = g.ror(m[S.T])
+            a = g.lsr(a)
+            m[S.T] = g.ror(m[S.T])
+        m[S.U] = a                          # keys1: STA U
+        m[S.T] = g.nz(m[S.T] & 0xFE)
+        m[S.T] = g.nz(g.nz(g.x) | m[S.T])   # bit 0 = the direction
+        g.a = g.nz(m[S.U])
+        label = _assist_steering(g)         # JMP AssistSteering
+        if label == "keys11":
+            return "keys11", g.a
+    else:
+        # Part 2: keyboard steering
+        g.x = g.nz(0xA9)
+        ScanKeyboard(g)
+        if g.z:
+            g.a = m[S.V] = g.nz(2)
+        g.x = g.nz(0xA8)
+        ScanKeyboard(g)
+        if g.z:
+            m[S.V] = g.inc(m[S.V])
+        g.a = m[S.U] = g.nz(3)
+        g.plp(space)                        # PLP: was SPACE pressed?
+        if not g.z:
+            g.a = g.nz(0)
+            g.x = g.nz(2)
+            g.cmp(2, m[S.steeringHi])
+            if g.c:
+                g.a = g.nz(1)
+            m[S.U] = g.a
+            g.a = m[S.T] = g.nz(128)
+        a = g.nz(m[S.V])                    # keys6
+        if g.z:
+            label = "keys7"
+        else:
+            g.cmp(a, 3)
+            if g.z:
+                return "keys13", None       # both keys: leave the steering alone
+            a = g.nz(g.nz(a ^ m[S.steeringLo]) & 1)
+            if g.z:
+                label = "keys9"
+            else:
+                Negate16Bit_plus2(g)
+                m[S.U] = g.a                # keys8
+                label = "keys9"
+    if label == "keys7":                    # centre the wheel
+        m[S.T] = g.nz(m[S.xTyreForceNoseLo] & 0xF0)
+        g.a = g.nz(m[S.xTyreForceNoseHi])
+        Absolute16Bit(g)
+        a = g.lsr(g.a)
+        m[S.T] = g.ror(m[S.T])
+        a = g.lsr(a)
+        m[S.T] = g.ror(m[S.T])
+        g.cmp(a, m[S.steeringHi])           # no further than the wheel is turned
+        g.a = a
+        g.jsr(_set_steering_limit)
+        m[S.U] = g.a                        # keys8
+        label = "keys9"
+    if label == "keys9":
+        _assist_steering_keys(g)            # JMP AssistSteeringKeys (A = steeringLo)
+    # keys10: steering(Hi Lo) - (U T)
+    g.c = 1
+    m[S.T] = a = g.sbc(g.a, m[S.T])
+    a = g.sbc(m[S.steeringHi], m[S.U])
+    g.cmp(a, 200)
+    if g.c:
+        g.a = a
+        Negate16Bit(g)
+        m[S.U] = g.a
+        m[S.T] = g.nz(m[S.T] ^ 1)
+        a = g.nz(m[S.U])
+    return "keys11", a
+
+
+def _get_steering_assist(g):
+    """GetSteeringAssist: show or hide the CAS mark on the rev counter, and
+    return X = configAssist (Z set if CAS is off), C = bit 7 of
+    directionFacing (set if the car faces backwards), A preserved."""
+    m = g.m
+    pushed = g.a                            # PHA
+    a = g.nz(m[S.configAssist])
+    m[S.assistRight1] = a
+    a = m[S.assistRight2] = g.lsr(a)
+    a = m[S.assistLeft2] = g.lsr(a)
+    m[S.assistLeft1] = g.lsr(a)
+    g.rol(g.nz(m[S.directionFacing]))
+    g.a = g.nz(pushed)                      # PLA
+    g.x = g.nz(m[S.configAssist])
+
+
+def _set_steering_limit(g):
+    """SetSteeringLimit: after CMP steeringHi, if A >= steeringHi set
+    (A T) = |steering(Hi Lo)|."""
+    m = g.m
+    if g.c:
+        m[S.T] = g.nz(m[S.steeringLo] & 0xFE)
+        g.a = g.nz(m[S.steeringHi])
+
+
+def _assist_steering(g) -> str:
+    """AssistSteering (the joystick): with A the joystick's steering, return
+    where ProcessDrivingKeys goes on: keys11 (CAS off, or facing backwards:
+    A kept), keys7 (the joystick is hardly steering) or keys10 (CAS applied,
+    A = steeringLo)."""
+    m = g.m
+    g.jsr(_get_steering_assist)
+    if g.z or g.c:
+        return "keys11"                     # asst1
+    g.cmp(g.a, 5)
+    if not g.c:
+        return "keys7"
+    a = g.nz(m[S.T] ^ 1)                    # asst4: 3 for right, 2 for left
+    g.lsr(a)
+    g.a = g.sbc(g.nz(3), 0)
+    _assist(g)
+    return "keys10"
+
+
+def _assist_steering_keys(g):
+    """AssistSteeringKeys (the keyboard): apply CAS while a steering key is
+    held, and return A = steeringLo."""
+    m = g.m
+    g.jsr(_get_steering_assist)
+    if not g.z and not g.c:
+        g.a = g.nz(m[S.V])
+        if not g.z:
+            _assist(g)
+            return
+    g.a = g.nz(m[S.steeringLo])             # asst13
+
+
+def _assist(g):
+    """asst5 to asst13: with A = 2 when steering left, set (U T) to the
+    assisted steering change, pulling towards the verge being steered for,
+    harder at low speed and on tighter corners; return A = steeringLo."""
+    from .maths import Absolute16Bit, Multiply8x16, Negate16Bit_plus2
+    m = g.m
+    g.x = g.nz(50)                          # left: the left verge's entry
+    g.cmp(g.a, 2)
+    if not g.z:
+        g.x = g.nz(10)                      # right
+    # (W V) = steering(Hi Lo) as a signed number, +256 right or -256 left
+    a = m[S.V] = g.nz(m[S.steeringLo])
+    g.lsr(a)
+    a = g.nz(m[S.steeringHi])
+    if g.c:
+        g.nz(0)
+        g.c = 1
+        m[S.V] = g.sbc(0, m[S.V])
+        a = g.sbc(0, m[S.steeringHi])
+    g.c = 0                                 # asst7
+    a = g.adc(a, 1)
+    g.cmp(g.x, 50)
+    if g.z:
+        a = g.sbc(a, 2)
+    m[S.W] = a                              # asst8
+    # (A T) = X-th xVergeRight - (W V), and its size in (V T)
+    g.c = 1
+    m[S.T] = g.sbc(m[S.xVergeRightLo + g.x], m[S.V])
+    g.a = g.sbc(m[S.xVergeRightHi + g.x], m[S.W])
+    sign = g.php()
+    g.jsr(Absolute16Bit)
+    m[S.V] = g.a
+    g.y = g.nz(m[S.playerSegmentIndex])
+    # U = max(32 + 2 * max(0, 60 - playerSpeedHi), 16 * the corner's steering)
+    g.c = 1
+    a = g.sbc(60, m[S.playerSpeedHi])
+    if g.n:
+        a = g.nz(0)
+    a = g.asl(a)                            # asst9
+    a = g.adc(a, 32)
+    m[S.U] = a
+    a = g.nz(m[S.segmentSteering + g.y])
+    a = g.nz(a & 0x7F)
+    g.cmp(a, 64)
+    if g.c:
+        a = g.nz(2)
+    g.cmp(a, 8)                             # asst10
+    if g.c:
+        a = g.nz(7)
+    a = g.asl(g.asl(g.asl(g.asl(a))))       # asst11
+    g.cmp(a, m[S.U])
+    if g.c:
+        m[S.U] = a
+    g.jsr(Multiply8x16)                     # asst12: (U T) = U * (V T) / 256
+    g.a = g.nz(m[S.U])
+    g.plp(sign)
+    g.jsr(Absolute16Bit)
+    m[S.U] = g.a
+    m[S.T] = g.nz(m[S.T] & 0xFE)
+    g.lsr(g.nz(m[S.steeringLo]))
+    if not g.c:
+        g.jsr(Negate16Bit_plus2)
+        m[S.U] = g.a
+    g.a = g.nz(m[S.steeringLo])             # asst13
 
 
 # The routines below wait, so they are generators: `yield W` marks where the
@@ -492,7 +727,7 @@ def GetMenuOption(g):
         pressed = False
         while True:                         # mopt2: keys U down to 0 (SPACE)
             m[S.V] = g.y
-            g.x = g.nz(m[S.menuKeys + g.y])
+            g.x = g.nz(m[extras.menu_keys() + g.y])   # (menuKeysSup with CAS)
             g.jsr(ScanKeyboard)
             if not g.z and m[S.V] == 0 and extras.RETURN_AS_SPACE:
                 g.x = g.nz(0xB6)                # RETURN, acting as SPACE

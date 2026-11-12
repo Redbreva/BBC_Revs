@@ -19,6 +19,7 @@ steer, Q and TAB change gear, T start engine, SPACE amplify steering.
 The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
 SHIFT and a digit is SHIFT and that function key (SHIFT+0 is SHIFT-f0, pit stop),
 SHIFT and the right arrow restarts, P pauses and resumes, Cmd+F is full screen.
+Computer assisted steering (from Revs+) is SHIFT+6 on, SHIFT+3 off.
 See ../docs/CONTROLS.md.
 A game controller is used automatically if one is connected (see revs/pad.py).
 """
@@ -150,13 +151,14 @@ def main():
     window = pygame.Window.from_display_module()
     window.minimum_size = (MIN_W, MIN_W * WIN[1] // WIN[0])
     last_size = WIN
-    extras.RETURN_AS_SPACE = True
     strip = KeyStrip()
     clock = pygame.time.Clock()
 
     font = files["mos_font.bin"].read_bytes()
     oracle = "--oracle" in sys.argv
+    extras.RETURN_AS_SPACE = extras.CAS = True
     mc = (boot_revs if oracle else boot_native)(files["Revs2.bin"].parent, font=font)
+    extras.apply(mc)
     mc.on_sound = BBCSound()
     teletext = video.Teletext(files["teletext_font.bin"].read_bytes())
     frame = {}

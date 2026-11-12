@@ -598,9 +598,14 @@ def _describe(addr: int) -> str:
 
 
 class Harness:
-    def __init__(self, mc, verify: bool = False, sample: int = 1, native: bool = False):
+    def __init__(self, mc, verify: bool = False, sample: int = 1, native: bool = False,
+                 only: set[str] | None = None):
         self.mc = mc
         self.verify = verify
+        # Swap in just these routines (by name), the rest running as the
+        # original: for proving changes on another release of the game, whose
+        # other code differs (tools/verify_cas.py), never to skip a failure
+        self.only = only
         # On the native Platform (revs/native.py) the routines are called by
         # address, so no trap bytes are written into the game's memory; the
         # bookkeeping of which entries are live (moving code) is the same
@@ -635,7 +640,7 @@ class Harness:
         parked = _dash_data_copy_map(mem)
         in_menus = bool(self.mc.ula_ctrl & 2)
         for addr, e in ROUTINES.items():
-            if e.boot:
+            if e.boot or (self.only is not None and e.name not in self.only):
                 continue
             self.mc.hooks[addr] = self._hook
             if addr in parked:

@@ -29,8 +29,17 @@ stands for SHIFT and that function key, so no fn key is needed. The Mac's F1 to 
 | Keyboard control | SHIFT+f1 | ⇧1 |
 | Joystick control | SHIFT+f2 | ⇧2 |
 | Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
+| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | ⇧6 / ⇧3 |
 | Retire from the race | SHIFT+f7 | ⇧7 |
 | Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn) |
+
+## Computer assisted steering (CAS)
+
+CAS comes from the Superior Software release and Revs+. While you are steering, it adds steering
+of its own towards the edge of the track ahead on the side you are steering to, to help you
+round the bends: more at low speed and on tighter corners. It does nothing while you are not
+steering, or while the car faces backwards. A small mark under the 12 on the rev counter
+shows it is on. It starts off, as in Revs+.
 
 ## Menus
 
@@ -47,7 +56,7 @@ stands for SHIFT and that function key, so no fn key is needed. The Mac's F1 to 
 | Full screen on / off | ⌘F (or the green button) |
 | Quit | ⌘Q |
 
-The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick,
+The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick, CAS,
 retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, and the
 full screen switch. Clicking a button presses those keys. The toggles show what a click does
 next. The last button is kept for the Hi-Res switch (F12), still to come.

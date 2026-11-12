@@ -469,9 +469,19 @@ Mark's list, in the order agreed:
    works; added in `main.py`: P pauses and resumes on the track (it presses SHIFT+COPY or
    DELETE, like the strip's toggle), ⇧→ restarts (the arrow alone steers), ⇧digit is SHIFT and
    that function key, ⌘F toggles full screen (also a strip button, next to Hi-Res). `docs/CONTROLS.md` rewritten for this game.
-3. **Computer assisted steering (CAS)**, from the Revs+/Superior code (`IF _SUPERIOR OR _REVSPLUS`
-   in the source; SHIFT-f3 off, SHIFT-f6 on), proved against the Revs+ binary
-   (`4-reference-binaries/revsplus/`).
+3. **Computer assisted steering (CAS)** (done, awaiting his check). `extras.CAS` (on in `main.py`)
+   makes `ProcessDrivingKeys` follow the Revs+ steering code (`_steering_cas` and the CAS helpers
+   in `revs/game/keyboard.py`: AssistSteering, AssistSteeringKeys, SetSteeringLimit and
+   GetSteeringAssist are reached by JMP from it and JMP back, so they are part of it), makes
+   `MainDrivingLoop` check 12 SHIFT keys, and puts in the Revs+ key tables (`extras.apply`).
+   Note the Revs+ code also centres the wheel no faster than it is turned, CAS or not.
+   **Proof:** `tools/verify_cas.py` boots the Revs+ original (its game file is the Acornsoft one
+   with about 1 KB changed, everything else where it was), swaps in only ProcessDrivingKeys and
+   ProcessShiftedKeys (`Harness(only=...)`), and checks every call while driving with CAS off and
+   on, keyboard and joystick, forwards and backwards; it must end with 0 failing and every part
+   of the CAS code reached. A wrong constant in the CAS code makes it fail (checked). The other
+   Revs+ changes (SetPlayerDriftSup, the rewritten drawing routines, the setup code) are not
+   taken.
 4. **The five extra Revs+ tracks** (Brands Hatch, Donington Park, Oulton Park, Snetterton,
    Nürburgring). Each has its own code (its `CalcSegmentVector` and hooks that modify the main
    game's code), to convert and prove like Silverstone, plus a track choice menu and the track
@@ -540,6 +550,7 @@ do, and still wait until the base version is finished.
 | `PYTHON/revs/oracle/` | 6502 core, minimal BBC Micro, screen renderer (test equipment; the BBC model is also the native runner's) |
 | `PYTHON/revs/native.py` | The native runner: `Platform` in place of the 6502 core |
 | `PYTHON/tools/verify.py` | Proves converted routines; writes `CONVERSION_STATUS.md` |
+| `PYTHON/tools/verify_cas.py` | Proves computer assisted steering against the Revs+ original |
 | `PYTHON/tools/native_check.py` | Proves the native runner against the oracle, frame for frame |
 | `PYTHON/tools/callgraph.py` | What is ready to convert next |
 | `PYTHON/tools/show.py` | A routine's original code, compactly |

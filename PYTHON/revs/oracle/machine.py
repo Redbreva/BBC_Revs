@@ -127,10 +127,12 @@ class VIA:
 
 
 class Machine:
-    def __init__(self, font: bytes | None = None):
+    def __init__(self, font: bytes | None = None, cpu=CPU):
         self.mem = bytearray(0x10000)
-        # Called through lambdas so the harness can wrap io_read, io_write and trap
-        self.cpu = CPU(self.mem, lambda a: self.io_read(a), lambda a, v: self.io_write(a, v),
+        # Called through lambdas so the harness can wrap io_read, io_write and trap.
+        # `cpu` is the 6502 core, or for the native runner revs.native.Platform,
+        # which has the same interface and runs no 6502 code
+        self.cpu = cpu(self.mem, lambda a: self.io_read(a), lambda a, v: self.io_write(a, v),
                        lambda a: self.trap(a))
         self.hooks: dict = {}               # address -> Python replacement (harness)
         self.sysvia = VIA(self)
@@ -492,9 +494,9 @@ class Machine:
 
 
 def boot_revs(reference_dir: Path, font: bytes | None = None,
-              variant: str = "acornsoft") -> Machine:
+              variant: str = "acornsoft", cpu=CPU) -> Machine:
     """Load the original game and track exactly as the disc loader does."""
-    mc = Machine(font)
+    mc = Machine(font, cpu)
     bins = Path(reference_dir) / "4-reference-binaries" / variant
     mc.load(bins / "Revs2.bin", 0x1200)
     mc.load(bins / "Silverstone.bin", 0x70DB)

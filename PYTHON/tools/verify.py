@@ -9,7 +9,10 @@ compares memory, registers and flags.
     ../.venv/bin/python tools/verify.py
 
 With --hybrid the same session is played with the Python routines swapped in
-(no comparison), as a check that the mixed game still drives.
+(no comparison), as a check that the mixed game still drives. --native plays
+it on the native runner (revs/native.py: no 6502 core). --trace=FILE writes a
+line per frame (clock, registers, and digests of memory, the screen writes and
+the sound) for tools/native_check.py, and --dump-at=N saves memory at frame N.
 By default the first 400 calls of each routine are checked and then one in 25;
 --full checks every call.
 """
@@ -26,11 +29,15 @@ sys.path.insert(0, str(ROOT))
 from revs import game  # noqa: E402,F401  (registers the converted routines)
 from revs.harness import Harness, ROUTINES  # noqa: E402
 from revs.oracle.machine import boot_revs  # noqa: E402
+from revs.native import boot_native  # noqa: E402
 
 from revs import symbols as sym  # noqa: E402
 
 FONT = ROOT.parent / "REFERENCE" / "fonts" / "mos_font.bin"
-HYBRID = "--hybrid" in sys.argv
+NATIVE = "--native" in sys.argv   # the native runner: Python routines, no 6502 core
+HYBRID = "--hybrid" in sys.argv or NATIVE
+TRACE = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--trace=")), None)
+DUMP_AT = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--dump-at=")), None)
 FULL = "--full" in sys.argv       # check every single call (slow)
 SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
 SHIFT, RIGHT, F1, F2 = 1, 122, 114, 115
@@ -41,9 +48,42 @@ h = None
 last_frame = None
 
 
+trace_file = open(TRACE, "w") if TRACE else None
+sounds_seen = 0
+
+
+def _memory_as_game() -> bytes:
+    """Memory with the harness's trap bytes (oracle only) read as the game's
+    own bytes, so the oracle and the native runner can be compared."""
+    mem = bytearray(mc.mem)
+    if h is not None and not h.native:
+        from revs.oracle.cpu6502 import TRAP_OPCODE
+        for addr in h.planted:
+            if mem[addr] == TRAP_OPCODE:
+                mem[addr] = h.saved[addr]
+    return bytes(mem)
+
+
 def _keep(m, start, log):
-    global last_frame
+    global last_frame, sounds_seen
     last_frame = (start, log)
+    if trace_file or DUMP_AT is not None:
+        import hashlib
+        mem = _memory_as_game()
+        if trace_file:
+            r = m.cpu.get()
+            if len(m.sound_log) < sounds_seen:      # (a fresh machine)
+                sounds_seen = 0
+            new_sounds = m.sound_log[sounds_seen:]
+            sounds_seen = len(m.sound_log)
+            trace_file.write(
+                f"{m.frames} cyc={r['cyc']} a={r['a']} x={r['x']} y={r['y']} s={r['s']} "
+                f"p={r['p']:02X} pc={r['pc']:04X} "
+                f"mem={hashlib.sha1(mem).hexdigest()[:16]} "
+                f"screen={hashlib.sha1(repr((start, log)).encode()).hexdigest()[:16]} "
+                f"sound={hashlib.sha1(repr(new_sounds).encode()).hexdigest()[:16]}\n")
+        if DUMP_AT is not None and m.frames == DUMP_AT:
+            Path(f"{TRACE or 'dump'}.{DUMP_AT}.bin").write_bytes(mem)
 
 
 def boot():
@@ -51,10 +91,11 @@ def boot():
     instruction: the boot code is checked (or, with --hybrid, run as
     Python) and the other routines are trapped from MainLoop on."""
     global mc, h
-    mc = boot_revs(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
-                   font=FONT.read_bytes() if FONT.exists() else bytes(768))
+    boot_fn = boot_native if NATIVE else boot_revs
+    mc = boot_fn(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
+                 font=FONT.read_bytes() if FONT.exists() else bytes(768))
     mc.on_frame = _keep
-    h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25)
+    h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25, native=NATIVE)
     h.boot()
     run(100)                    # the boot, and the first menu
 

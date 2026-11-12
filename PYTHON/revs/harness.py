@@ -598,9 +598,15 @@ def _describe(addr: int) -> str:
 
 
 class Harness:
-    def __init__(self, mc, verify: bool = False, sample: int = 1):
+    def __init__(self, mc, verify: bool = False, sample: int = 1, native: bool = False):
         self.mc = mc
         self.verify = verify
+        # On the native Platform (revs/native.py) the routines are called by
+        # address, so no trap bytes are written into the game's memory; the
+        # bookkeeping of which entries are live (moving code) is the same
+        self.native = native
+        if native and verify:
+            raise ValueError("verify needs the oracle's 6502 core")
         # In verify mode, check the first 400 calls of each routine and then
         # one call in every `sample`; the rest just run the Python routine
         self.sample = sample
@@ -655,7 +661,8 @@ class Harness:
         mem = self.mc.mem
         self.mc.harness = self
         self.boot_byte = mem[ENTRY]
-        mem[ENTRY] = TRAP_OPCODE
+        if not self.native:
+            mem[ENTRY] = TRAP_OPCODE
         self.mc.hooks[ENTRY] = self._boot_hook
 
     def _boot_hook(self, addr: int):
@@ -760,12 +767,14 @@ class Harness:
         else:
             addrs = [a for a in saved if a not in self.moving]   # (mode 7 screen now)
         if on:
-            for addr in addrs:
-                mem[addr] = TRAP_OPCODE
+            if not self.native:
+                for addr in addrs:
+                    mem[addr] = TRAP_OPCODE
             self.planted.update(addrs)
         else:
-            for addr in addrs:
-                mem[addr] = saved[addr]
+            if not self.native:
+                for addr in addrs:
+                    mem[addr] = saved[addr]
             self.planted.difference_update(addrs)
 
     def _pick_up_patches(self):
@@ -792,7 +801,8 @@ class Harness:
         place (A bit 7 set): take the traps out of it first."""
         if self.code_in_place:
             for run in self.moving:
-                self.mc.mem[run] = self.saved[run]
+                if not self.native:
+                    self.mc.mem[run] = self.saved[run]
                 self.planted.discard(run)
             self.code_in_place = False
 
@@ -805,7 +815,8 @@ class Harness:
             if mem[run] not in (self.saved[run], TRAP_OPCODE):
                 raise RuntimeError(f"moved code at &{run:04X} is &{mem[run]:02X}, "
                                    f"expected &{self.saved[run]:02X}")
-            mem[run] = TRAP_OPCODE
+            if not self.native:
+                mem[run] = TRAP_OPCODE
             self.planted.add(run)
 
     def _watch(self, r):

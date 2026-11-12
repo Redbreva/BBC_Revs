@@ -1,12 +1,14 @@
 """
 Acornsoft REVS (BBC Model B, 1985) - Python conversion, work in progress.
 
-At this stage the window shows the ORIGINAL game binary running in the 6502
-reference oracle, with any routines that have already been converted to
-Python swapped in (see revs/harness.py). As the conversion proceeds, more and
-more of what you see is produced by Python code, checked against the 6502.
+Every routine of the game is Python, each proved against the original 6502
+code by tools/verify.py. The window runs them on the native runner
+(revs/native.py): a model of the BBC's timers, screen, sound and MOS calls
+with no 6502 core. tools/native_check.py proves it gives the same results,
+frame for frame, as running the same Python on the 6502 reference oracle.
 
-    ../.venv/bin/python main.py
+    ../.venv/bin/python main.py             # the native runner
+    ../.venv/bin/python main.py --oracle    # the same Python on the 6502 oracle
 
 Keys are the original ones (see CONTROLS.md): S throttle, A brake, L and ;
 steer, Q and TAB change gear, T start engine, SPACE amplify steering.
@@ -24,6 +26,7 @@ import pygame
 
 from revs.oracle import video
 from revs.oracle.machine import boot_revs
+from revs.native import boot_native
 from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness, ROUTINES
@@ -71,16 +74,18 @@ def main():
     clock = pygame.time.Clock()
 
     font = FONT_FILE.read_bytes() if FONT_FILE.exists() else bytes(768)
-    mc = boot_revs(REFERENCE, font=font)
+    oracle = "--oracle" in sys.argv
+    mc = (boot_revs if oracle else boot_native)(REFERENCE, font=font)
     mc.on_sound = BBCSound()
     tt_font = FONT_FILE.with_name("teletext_font.bin")
     teletext = video.Teletext(tt_font.read_bytes() if tt_font.exists() else None)
     frame = {}
     mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
 
-    Harness(mc).boot()                              # the converted routines, from the boot on
+    Harness(mc, native=not oracle).boot()           # the converted routines, from the boot on
     pygame.display.set_caption(
-        f"Acornsoft REVS - all {len(ROUTINES)} routine entry points running as Python")
+        f"Acornsoft REVS - all {len(ROUTINES)} routine entry points running as Python, "
+        + ("on the 6502 oracle" if oracle else "native (no 6502)"))
 
     pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests

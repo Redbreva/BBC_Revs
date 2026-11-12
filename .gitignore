@@ -22,3 +22,6 @@ REFERENCE/
 
 # The original game data fetched by PYTHON/install_data.py - never commit
 PYTHON/Data/
+
+# The frozen reference build made by PYTHON/tools/equiv_check.py
+.equiv-reference/

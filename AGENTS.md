@@ -514,7 +514,34 @@ Mark's list, in the order agreed:
      menu, rebuilt line for line from the BASIC `$.REVSPLUS`; ⌘T or the strip's Change Track goes
      back to it. `install_data.py` fetches the five track files and PLUSCRN too.
    * Debugging a failure: `tools/verify.py --only=Name,...` swaps in just those routines.
-5. **Simplify the memory map**, last, once nothing more needs proving against the original.
+5. **The memory map** (agreed 12 November 2026). Mark's aims: (a) replace the self-modifying
+   code, (b) make the Hi-Res mode easy to swap in and out, and (c) make sure no code is hidden in
+   screen memory (a circuit map overlay is a later feature). Steps, in order:
+   1. **The equivalence check** (done): `tools/equiv_check.py` proves a build plays exactly as
+      the frozen release 1.10, which stays proved against the original. Both builds play the same
+      sessions on the native runner (`tools/equiv_trace.py`): `verify.py`'s scripted session on
+      all six tracks, and seeded random-input sessions with the window's switches on. Every frame
+      they must agree on the clock and where the game was when the frame ended (PC and
+      registers), the rendered picture pixel for pixel, the sound, and the game's workspace
+      (every SKIP variable, by name; a build that moves one says where in `revs/state_map.py`).
+      The reference is a worktree of tag v1.10 at `.equiv-reference/` (git-ignored), made on the
+      first run. `--quick` runs Silverstone and one random session; the full run takes about
+      an hour. Shown to bite: a changed colour, a changed hidden variable, and one cycle more in
+      the driving loop are each caught (a timing change is caught once it makes any observable
+      difference; one that makes none is, by definition, not a change in behaviour).
+   2. **Replace the self-modifying code** (about 50 operand writes and 50 operand reads, mostly in
+      the drawing routines, plus the extra tracks' patching): operands become Python variables,
+      and each track's patching becomes a per-track settings object chosen when it loads. One
+      routine family at a time, each proved with equiv_check.
+   3. **Screen memory holds only the picture**: move the code and data CopyDashData parks there
+      (&7B00 to &7FFF on the track) and the code drawn as the sky into ordinary storage, keeping
+      the picture pixel-identical.
+   4. **A drawing interface**: separate what is drawn (track lines, objects, dashboard, mirrors,
+      text) from how, so a Hi-Res renderer can take the same calls; F12 switches renderers.
+   The circuit map overlay will be a window layer drawn over the finished picture (like the key
+   strip), reading the cars' positions, so it never touches the game's memory.
+   From step 2 on, `verify.py` can no longer compare changed routines with the 6502; the proof
+   is equivalence with 1.10. Keep `verify.py` passing for routines not yet changed.
 
 ## 8. Stage two: F12 Hi-Res mode (do not start before the base version is finished)
 
@@ -582,6 +609,7 @@ do, and still wait until the base version is finished.
 | `PYTHON/revs/track_symbols.py`, `tools/make_track_symbols.py` | Label addresses in each extra track file (generated) |
 | `PYTHON/revs/loader.py` | The Revs+ loading screen and track menu |
 | `PYTHON/tools/verify_cas.py` | Proves computer assisted steering against the Revs+ original |
+| `PYTHON/tools/equiv_check.py`, `equiv_trace.py` | Proves a build plays exactly as release 1.10 (the memory map work) |
 | `PYTHON/tools/native_check.py` | Proves the native runner against the oracle, frame for frame |
 | `PYTHON/tools/callgraph.py` | What is ready to convert next |
 | `PYTHON/tools/show.py` | A routine's original code, compactly |

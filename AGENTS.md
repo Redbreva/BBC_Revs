@@ -9,7 +9,7 @@ Mark wants a Python version of Geoff Crammond's Revs (BBC Micro, Acornsoft 1985 
 **as accurate to the original as it is possible to be**, and then, as a second stage, an optional
 "Hi-Res" presentation switched with F12.
 
-The first attempt (`PYTHON_V1/`, and the `RUST/` port made from it) was rejected. It was written by
+The first attempt (`PYTHON_V1/`, deleted in November 2026, and the `RUST/` port made from it) was rejected. It was written by
 reading about the game and re-imagining it: float physics, a spline track, a dashboard drawn in
 code, invented driver names, a made-up font. It looked plausible and was wrong everywhere. The
 specific complaint was that the dashboard was generated instead of being the original bitmap.
@@ -18,7 +18,7 @@ So the rule for this rebuild is: **nothing is written from an idea of what the g
 routine is transliterated from the 6502 source and proved against the original binary.** If you
 find yourself writing game behaviour that you have not read in the assembly, stop.
 
-Do not use `PYTHON_V1/` or `RUST/` as a source for anything. They are kept for reference only.
+Do not use `RUST/` (or `PYTHON_V1/` from the git history) as a source for anything.
 
 ## 2. How the rebuild works
 
@@ -432,17 +432,50 @@ the MOS calls, the sound; `revs/oracle/machine.py`) and replaces only the core:
 The base version is finished. Run `tools/native_check.py` after any change to the harness,
 `revs/native.py` or the oracle's machine model, as well as `verify.py`.
 
-### Mark's requests for after the conversion (keep things as they are until then)
+### After 1.00: the code may diverge, the game may not (agreed 12 November 2026)
 
-Asked on 11 November 2026, both for the window, not the game:
+Release 1.00 (tag `v1.00`) is the exact conversion. From here Mark is happy for the *code* to move
+away from the original, as long as **what you see and how it plays stay the same**. The rules:
 
-* **Pause and resume on easier keys.** The pause is SHIFT+COPY and resume is DELETE, as on the
-  BBC; COPY is the End key in the window (fn + right arrow on a Mac laptop), which is awkward.
-* **RETURN to do what SPACE does to continue in the menus.** RETURN must still end typed input
-  (names, wing settings) as it does now.
+* **Everything that changes the game's behaviour is a switch in `revs/extras.py`, off by default.**
+  `main.py` turns them on for play; `tools/verify.py` and `tools/native_check.py` run with them off,
+  so they keep proving the 1.00 behaviour, and must still end with 0 failing. Never prove a change
+  by weakening those checks.
+* Window furniture (the key strip, resizing, key mapping) lives in `main.py` and `revs/key_strip.py`,
+  outside the game, and needs no switch.
+* Changes that move things in memory (the memory map work) make byte-for-byte comparison with the
+  original impossible: before starting one, agree with Mark how it will be proved (for example,
+  the old layout against the new, frame by frame on screen and sound, as `native_check` does).
 
-Both change only how the window maps keys; the game itself must stay exactly the original, and
-must still pass verification.
+Mark's list, in the order agreed:
+
+1. **Window batch** (done, awaiting his check):
+   * RETURN does what SPACE does at the "press SPACE" prompts and in the menus
+     (`extras.RETURN_AS_SPACE`, in `WaitForSpaceReturn` and `GetMenuOption`). Typed input still
+     ends with RETURN, and where a prompt gives RETURN its own meaning (bit 7 of A in
+     `WaitForSpaceReturn`) it keeps it.
+   * The window shows only the picture the CRTC displays (the driving screen's 208 lines, not the
+     BBC's empty border), keeps its proportions when resized, and centres mode 7 (a full 4:3
+     frame) in it (`main.py`). The title is just "Acornsoft REVS".
+   * SHIFT and a digit is SHIFT and that BBC function key (SHIFT+0 is SHIFT-f0), so no fn key.
+   * A function key strip under the screen (`revs/key_strip.py`), in the Elite strip's style: pit
+     stop, keyboard/joystick (one toggle; greyed out with no controller), retire, pause/resume
+     (one toggle), restart, and the last button kept for the F12 Hi-Res switch. Each shows its
+     Mac key and BBC key; clicking presses those keys. Mark dropped the volume keys (the Mac's
+     own volume keys do the job).
+   * `revs/pad.py` selects joystick mode once when a controller is connected, then leaves the
+     choice to SHIFT+1 / SHIFT+2 (it used to force it every frame).
+2. **Key mapping** for a Mac keyboard: ask Mark which keys bother him first. Pause/resume is one
+   (SHIFT+COPY is SHIFT+End, fn + right arrow on a laptop). `docs/CONTROLS.md` describes the first
+   attempt, not this game: rewrite it as part of this item.
+3. **Computer assisted steering (CAS)**, from the Revs+/Superior code (`IF _SUPERIOR OR _REVSPLUS`
+   in the source; SHIFT-f3 off, SHIFT-f6 on), proved against the Revs+ binary
+   (`4-reference-binaries/revsplus/`).
+4. **The five extra Revs+ tracks** (Brands Hatch, Donington Park, Oulton Park, Snetterton,
+   Nürburgring). Each has its own code (its `CalcSegmentVector` and hooks that modify the main
+   game's code), to convert and prove like Silverstone, plus a track choice menu and the track
+   files in `install_data.py`.
+5. **Simplify the memory map**, last, once nothing more needs proving against the original.
 
 ## 8. Stage two: F12 Hi-Res mode (do not start before the base version is finished)
 
@@ -458,7 +491,7 @@ Mark's requirements, in his words where it matters:
   drawn over the bitmap from the same game state the original uses.
 * Hi-Res track graphics must be drawn from the game's own state (the track segment and verge data
   and object positions the converted routines produce), not from a second model of the track.
-* Engine sound: see `DUAL_MODE_ENGINE_AUDIO_PLAN.md`.
+* Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md`.
 * With F12 off, the game must be exactly the base version and must still pass verification.
 
 **Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
@@ -492,9 +525,11 @@ do, and still wait until the base version is finished.
 
 | Path | What it is |
 |---|---|
-| `PYTHON/main.py` | The game window: keyboard, controller, sound, 50 Hz frame loop |
-| `Play Revs.command` | Double-click launcher: sets up `.venv` from `PYTHON/requirements.txt` if needed, runs `main.py` |
-| `PYTHON/install_data.py`, `revs/gamedata.py` | Fetch the game data into `PYTHON/Data/`: sources, pinned commits, SHA-256 (`Install Revs Data.command` runs it) |
+| `PYTHON/main.py` | The game window: keyboard, controller, sound, 50 Hz frame loop, aspect-locked resizing |
+| `PYTHON/revs/extras.py` | Post-1.00 behaviour changes, each a switch (off for verify, on in `main.py`) |
+| `PYTHON/revs/key_strip.py` | The clickable function key strip under the screen |
+| `PYTHON/Play Revs.command` | Double-click launcher: sets up `.venv` from `PYTHON/requirements.txt` if needed, runs `main.py` (which fetches the game data if it is missing) |
+| `PYTHON/install_data.py`, `revs/gamedata.py` | Fetch the game data into `PYTHON/Data/`: sources, pinned commits, SHA-256 (`main.py` runs it on the first start) |
 | `PYTHON/revs/game/` | The converted routines, by category |
 | `PYTHON/revs/harness.py` | `@routine`, the `g` object and its helpers, run and verify modes |
 | `PYTHON/revs/symbols.py` | Label addresses (generated) |
@@ -510,4 +545,4 @@ do, and still wait until the base version is finished.
 | `PYTHON/tools/make_symbols.py`, `make_fonts.py` | Regenerate symbols and fonts |
 | `PYTHON/CONVERSION_STATUS.md` | Every routine and its state (generated) |
 | `PYTHON/hires/` | Hi-Res dashboard artwork, engine sound and a preview app, made ahead of the Hi-Res stage (not used by the game yet) |
-| `CRAMMOND_6502_TO_PYTHON_CONVERSION_GUIDE.md` | Lessons from the earlier Aviator port; background only. Where it suggests float accumulators or re-timing the physics, it does **not** apply here |
+| `docs/CRAMMOND_6502_TO_PYTHON_CONVERSION_GUIDE.md` | Lessons from the earlier Aviator port; background only. Where it suggests float accumulators or re-timing the physics, it does **not** apply here |

@@ -1,7 +1,7 @@
 """Category: Keyboard."""
 
 from ..harness import routine
-from .. import symbols as S
+from .. import extras, symbols as S
 from .drivers import GetDriverAddress
 from .screen_buffer import ResetTrackLines
 from .sound import DefineEnvelope, FlushSoundBuffers
@@ -442,11 +442,17 @@ def WaitForSpaceReturn(g):
     m[S.G] = g.a
     g.x = g.nz(30)
     g.jsr(PrintToken)
+    as_space = extras.RETURN_AS_SPACE and not m[S.G] & 0x80
     while True:                             # wait1: until SPACE is released
         yield S.wait1
         g.x = g.nz(0x9D)
         g.jsr(ScanKeyboard)
         if not g.z:
+            if as_space:                    # (and RETURN, when it acts as SPACE)
+                g.x = g.nz(0xB6)
+                g.jsr(ScanKeyboard)
+                if g.z:
+                    continue
             break
     while True:                             # wait2
         yield S.wait2
@@ -454,6 +460,11 @@ def WaitForSpaceReturn(g):
         g.jsr(ScanKeyboard)
         if g.z:
             return                          # wait3
+        if as_space:
+            g.x = g.nz(0xB6)                # RETURN, acting as SPACE
+            g.jsr(ScanKeyboard)
+            if g.z:
+                return
         g.jsr(CheckRestartKeys)
         g.bit(g.a, m[S.G])
         if not g.n:
@@ -483,6 +494,9 @@ def GetMenuOption(g):
             m[S.V] = g.y
             g.x = g.nz(m[S.menuKeys + g.y])
             g.jsr(ScanKeyboard)
+            if not g.z and m[S.V] == 0 and extras.RETURN_AS_SPACE:
+                g.x = g.nz(0xB6)                # RETURN, acting as SPACE
+                g.jsr(ScanKeyboard)
             if g.z:
                 pressed = True
                 break

@@ -43,6 +43,8 @@ class Pad:
         self.prev_r1 = self.prev_l1 = False
         self.mode_frames = 0        # frames left of holding SHIFT+f1/f2
         self.mode_key = F2
+        self.connected = False      # a controller is in use
+        self.to_joystick = False    # select joystick mode on the track (just connected)
         self.find()
 
     def find(self):
@@ -115,6 +117,10 @@ class Pad:
         on_track = not mc.ula_ctrl & 2
         joystick_mode = bool(mc.mem[symbols.configJoystick] & 0x80)
 
+        if bool(s) != self.connected:               # a controller came or went
+            self.connected = bool(s)
+            self.to_joystick = self.connected
+
         if not s:                                   # no controller: back to keyboard
             mc.adc[1] = mc.adc[2] = 0x8000
             mc.fire_buttons = 0
@@ -122,8 +128,13 @@ class Pad:
                 keys |= {SHIFT, F1}
             return keys
 
-        if on_track and not joystick_mode:          # switch the game to joystick mode
-            keys |= {SHIFT, F2}
+        # Switch the game to joystick mode once, when a controller is connected;
+        # after that, SHIFT+f1 / SHIFT+f2 (or the key strip) choose
+        if on_track and self.to_joystick:
+            if joystick_mode:
+                self.to_joystick = False
+            else:
+                keys |= {SHIFT, F2}
 
         steer = max(-1.0, min(1.0, s["steer"]))
         power = max(0.0, s["throttle"]) - max(0.0, s["brake"])

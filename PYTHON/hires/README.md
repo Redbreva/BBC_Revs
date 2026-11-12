@@ -69,5 +69,5 @@ pygame mixer in 70 ms chunks.
 Checked by measurement (the energy is at the firing frequency and its harmonics, it is much quieter
 off the throttle, it does not clip) and approved by Mark by ear.
 
-This replaces the approach in `DUAL_MODE_ENGINE_AUDIO_PLAN.md` (pre-rendered loops for a set of rev
+This replaces the approach in `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md` (pre-rendered loops for a set of rev
 bands), which steps in pitch. The plan's goals still stand: BBC sound with F12 off, this with F12 on.

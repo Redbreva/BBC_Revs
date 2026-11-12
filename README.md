@@ -2,19 +2,18 @@
 
 A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's pioneering 1985 Acornsoft Formula 3 simulation *REVS*** for the BBC Micro Model B, built from **Mark Moxon's fully documented 6502 disassembly and source code breakdown** ([revs.bbcelite.com](https://revs.bbcelite.com/)).
 
-> **Status (November 2026): the Python version is being rebuilt from scratch as an exact,
-> routine-by-routine conversion of the 6502 code.** The first attempt (`PYTHON_V1/`, and the
-> `RUST/` port made from it) was a loose re-imagining with a drawn dashboard and is kept only for
-> reference. The feature list further down describes that first attempt, not the rebuild.
+> **Status (November 2026): the Python version is an exact, routine-by-routine conversion of the
+> 6502 code, complete as of release 1.00.** The first attempt (a Python re-imagining with a drawn
+> dashboard, deleted in November 2026 and still in the git history) and the `RUST/` port made from
+> it are not accurate. The feature list further down describes that first attempt, not the rebuild.
 
-- **[`PYTHON/`](PYTHON/) — the exact conversion (in progress).** Each 6502 routine becomes a Python
+- **[`PYTHON/`](PYTHON/) — the exact conversion.** Each 6502 routine becomes a Python
   function of the same name, working on the same memory map and screen memory, so the dashboard,
   track, cars and text are the original bytes. Every converted routine is proved against the
   original code by [`PYTHON/tools/verify.py`](PYTHON/tools/verify.py); progress is listed in
-  [`PYTHON/CONVERSION_STATUS.md`](PYTHON/CONVERSION_STATUS.md). Until the conversion is complete,
-  routines not yet converted run as the original 6502 code in a small built-in reference CPU, so
-  the game is playable and authentic throughout.
-- **`PYTHON_V1/` and [`RUST/`](RUST/) — the first attempt** (vector cockpit, approximate physics).
+  [`PYTHON/CONVERSION_STATUS.md`](PYTHON/CONVERSION_STATUS.md). All 231 routines are converted, and
+  the game runs them natively, with no 6502 code.
+- **[`RUST/`](RUST/) — a port of the first attempt** (vector cockpit, approximate physics).
 
 **Continuing the conversion:** read [`AGENTS.md`](AGENTS.md) first. It sets out the method, the batch
 loop, the mistakes already made and the order of the remaining work.
@@ -22,9 +21,9 @@ loop, the mistakes already made and the order of the remaining work.
 ### What the rebuild needs
 The game runs on the original game's data, which is not in this repository: the game binaries
 are copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip.
-Double-click **`Install Revs Data.command`** (or run `python3 PYTHON/install_data.py`) to fetch
-it: about 70 KB is downloaded and four files (27 KB) are kept in `PYTHON/Data/` (git-ignored).
-`main.py` also offers to do it on the first start. They come from:
+`PYTHON/Play Revs.command` offers to fetch it on the first start (or run
+`python3 PYTHON/install_data.py`): about 70 KB is downloaded and four files (27 KB) are kept in
+`PYTHON/Data/` (git-ignored). They come from:
 
 * `Revs2.bin` and `Silverstone.bin`: Mark Moxon's Revs repository
   (<https://github.com/markmoxon/revs-source-code-bbc-micro>), `4-reference-binaries/acornsoft/`.
@@ -67,8 +66,8 @@ copyright Mark Moxon, so neither is redistributed here. The game also uses `REFE
 ## Launching on macOS
 
 ### Python (exact conversion)
-Double-click **`Play Revs.command`**. The first time, it offers to set up a private `.venv` with
-`pygame-ce` (from PyPI; needs Python 3), and then to fetch the original game data (see
+Double-click **`PYTHON/Play Revs.command`**. The first time, it offers to set up a private `.venv`
+with `pygame-ce` (from PyPI; needs Python 3), and then to fetch the original game data (see
 "What the rebuild needs"). From a terminal:
 ```bash
 cd "PYTHON"
@@ -117,12 +116,16 @@ Just like the original BBC Model B game (`GetWingSettings` / `ScaleWingSettings`
 ## Project Layout
 
 - [`README.md`](README.md) — This overview and Silverstone driving guide (shared across implementations).
-- [`CONTROLS.md`](CONTROLS.md) — Complete Keyboard, Xbox Bluetooth, and PS5 DualSense controller guide.
+- [`docs/`](docs/) — background and guides:
+  - [`docs/CONTROLS.md`](docs/CONTROLS.md) — Complete Keyboard, Xbox Bluetooth, and PS5 DualSense controller guide.
+  - [`docs/CRAMMOND_6502_TO_PYTHON_CONVERSION_GUIDE.md`](docs/CRAMMOND_6502_TO_PYTHON_CONVERSION_GUIDE.md) — lessons from the earlier Aviator port (background only).
+  - [`docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md`](docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md) — the first Hi-Res engine sound plan (replaced; see `PYTHON/hires/README.md`).
+  - [`docs/PYTHON_TO_RUST_CONVERSION_GUIDE.md`](docs/PYTHON_TO_RUST_CONVERSION_GUIDE.md) — guide for a later Rust port.
 - [`SAVES/`](SAVES/) — Shared saved driver profile, wing setup, and Silverstone lap records (`silverstone_records.json`).
-- [`Play Revs.command`](Play%20Revs.command) — Double-click to play (sets up `.venv` and the game data the first time).
-- [`Install Revs Data.command`](Install%20Revs%20Data.command) — Double-click to fetch the original game data into `PYTHON/Data/`.
 - [`PYTHON/`](PYTHON/) — the exact conversion:
+  - [`PYTHON/Play Revs.command`](PYTHON/Play%20Revs.command) — Double-click to play (sets up `.venv` and fetches the game data the first time).
   - [`PYTHON/main.py`](PYTHON/main.py) — Entry point (window, keyboard, sound).
+  - [`PYTHON/revs/key_strip.py`](PYTHON/revs/key_strip.py) — the clickable function key strip under the screen.
   - [`PYTHON/install_data.py`](PYTHON/install_data.py), [`PYTHON/revs/gamedata.py`](PYTHON/revs/gamedata.py) — fetch and check the original game data (sources, commits, SHA-256).
   - [`PYTHON/revs/game/`](PYTHON/revs/game/) — the converted routines, one Python function per 6502 routine, grouped by category.
   - [`PYTHON/revs/harness.py`](PYTHON/revs/harness.py) — swaps converted routines in, and verifies them against the 6502.
@@ -130,7 +133,6 @@ Just like the original BBC Model B game (`GetWingSettings` / `ScaleWingSettings`
   - [`PYTHON/revs/bbc_sound.py`](PYTHON/revs/bbc_sound.py) — the BBC SOUND/ENVELOPE system and SN76489 chip.
   - [`PYTHON/revs/oracle/`](PYTHON/revs/oracle/) — reference equipment only: a 6502 core, the minimal BBC Micro around it, and the screen renderer (mode 7, and the Revs custom split mode 4/5 screen).
   - [`PYTHON/tools/verify.py`](PYTHON/tools/verify.py) — plays a scripted session and proves each converted routine; writes `CONVERSION_STATUS.md`.
-- [`PYTHON_V1/`](PYTHON_V1/) — the first attempt (not accurate; kept for reference).
 - [`RUST/`](RUST/) — Standalone Native macOS Rust implementation (`eframe 0.36`, `egui`, `AVFoundation`, `GameController`, `CoreHaptics`):
   - [`RUST/Launch Acornsoft REVS.command`](RUST/Launch%20Acornsoft%20REVS.command) — Double-clickable launcher script.
   - [`RUST/Acornsoft REVS.app`](RUST/Acornsoft%20REVS.app) — Standalone macOS application bundle.

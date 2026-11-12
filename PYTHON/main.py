@@ -12,10 +12,12 @@ frame for frame, as running the same Python on the 6502 reference oracle.
 
 The original game data is not part of this repository: install_data.py
 fetches it into Data/ (main.py offers to run it on the first start).
+Double-click "Play Revs.command" to play without a terminal.
 
-Keys are the original ones (see CONTROLS.md): S throttle, A brake, L and ;
+Keys are the original ones (see ../docs/CONTROLS.md): S throttle, A brake, L and ;
 steer, Q and TAB change gear, T start engine, SPACE amplify steering.
 The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
+SHIFT and a digit is SHIFT and that function key (SHIFT+0 is SHIFT-f0, pit stop).
 A game controller is used automatically if one is connected (see revs/pad.py).
 """
 
@@ -32,9 +34,10 @@ from revs.oracle.machine import boot_revs
 from revs.native import boot_native
 from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
-from revs.harness import Harness, ROUTINES
+from revs.harness import Harness
 from revs.pad import Pad
-from revs import gamedata
+from revs.key_strip import KeyStrip
+from revs import extras, gamedata
 
 K = pygame
 # pygame key -> BBC INKEY number (the positive form of the negative INKEY value)
@@ -62,9 +65,22 @@ for _pad, _top in ((K.K_KP0, K.K_0), (K.K_KP1, K.K_1), (K.K_KP2, K.K_2), (K.K_KP
     INKEY[_pad] = INKEY[_top]
 # The BBC's own right-arrow key (used with SHIFT by the game) is on Page Down
 INKEY[K.K_PAGEDOWN] = 122
+# The game reads its function keys only with SHIFT (SHIFT-f0 pit stop, and so
+# on), so SHIFT and a digit is SHIFT and that function key: no fn key needed
+FKEY = {K.K_0: 33, K.K_1: 114, K.K_2: 115, K.K_3: 116, K.K_4: 21, K.K_5: 117,
+        K.K_6: 118, K.K_7: 23, K.K_8: 119, K.K_9: 120}
 
-SCALE = 3
-WIN = (video.W * SCALE, video.H * SCALE)
+# The window: the game's picture above the key strip. A full BBC frame (256
+# lines) would be 960x720 here, shown 4:3 as on a monitor; the driving screen
+# is only its 208 displayed lines (26 character rows), so the window is cut to
+# those, and the menus (mode 7, a full 4:3 frame) sit centred within it.
+# Resizing keeps these proportions.
+FRAME_W, FRAME_H = 960, 720
+PICTURE_LINES = 208
+GAME_W, GAME_H = FRAME_W, round(FRAME_H * PICTURE_LINES / 256)
+STRIP_H = 64
+WIN = (GAME_W, GAME_H + STRIP_H)
+MIN_W = 480
 
 
 def find_data() -> dict[str, Path] | None:
@@ -90,6 +106,29 @@ def find_data() -> dict[str, Path] | None:
     return gamedata.find()
 
 
+def layout(screen) -> tuple[int, int, int, int, int, float]:
+    """Where the content goes in the window: left, top, width, height, the
+    game screen's height (the strip is below it), and the scale."""
+    w, h = screen.get_size()
+    k = min(w / WIN[0], h / WIN[1])
+    cw, ch = round(WIN[0] * k), round(WIN[1] * k)
+    return (w - cw) // 2, (h - ch) // 2, cw, ch, round(GAME_H * k), k
+
+
+def picture(mc, surf: pygame.Surface, size: tuple[int, int]) -> tuple[pygame.Surface, int]:
+    """The frame scaled into the game area (size): a bitmap frame cut to the
+    lines the CRTC displays, mode 7 kept 4:3. Returns it and its x offset."""
+    gw, gh = size
+    if surf.get_size() != (video.W, video.H):        # mode 7
+        tw = round(gh * 4 / 3)
+        return pygame.transform.scale(surf, (tw, gh)), (gw - tw) // 2
+    crtc = mc.crtc
+    top = (crtc[4] + 1 - crtc[7]) * 8 + crtc[5] - 40  # as video.render_bitmap places it
+    top = max(0, min(top, video.H - 1))
+    lines = max(1, min(crtc[6] * 8, video.H - top))
+    return pygame.transform.scale(surf.subsurface((0, top, video.W, lines)), (gw, gh)), 0
+
+
 def main():
     files = find_data()
     if files is None:
@@ -97,6 +136,11 @@ def main():
     pygame.mixer.pre_init(22050, -16, 1, 512)
     pygame.init()
     screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
+    window = pygame.Window.from_display_module()
+    window.minimum_size = (MIN_W, MIN_W * WIN[1] // WIN[0])
+    last_size = WIN
+    extras.RETURN_AS_SPACE = True
+    strip = KeyStrip()
     clock = pygame.time.Clock()
 
     font = files["mos_font.bin"].read_bytes()
@@ -108,9 +152,7 @@ def main():
     mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
 
     Harness(mc, native=not oracle).boot()           # the converted routines, from the boot on
-    pygame.display.set_caption(
-        f"Acornsoft REVS - all {len(ROUTINES)} routine entry points running as Python, "
-        + ("on the 6502 oracle" if oracle else "native (no 6502)"))
+    pygame.display.set_caption("Acornsoft REVS" + (" (6502 oracle)" if oracle else ""))
 
     pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
@@ -121,11 +163,31 @@ def main():
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 return
+            if e.type == pygame.VIDEORESIZE and not pygame.display.is_fullscreen():
+                # Keep the window's proportions: follow whichever side moved more
+                ew, eh = e.w, e.h
+                if abs(ew - last_size[0]) / WIN[0] >= abs(eh - last_size[1]) / WIN[1]:
+                    eh = round(ew * WIN[1] / WIN[0])
+                else:
+                    ew = round(eh * WIN[0] / WIN[1])
+                if (ew, eh) != (e.w, e.h):
+                    window.size = (ew, eh)
+                last_size = (ew, eh)
+            if e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+                cx, cy, cw, ch, gh, k = layout(screen)
+                x, y = e.pos
+                on = cx <= x < cx + cw and cy + gh <= y < cy + ch
+                strip.hover = strip.button_at((x - cx) / k) if on else None
+                if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and strip.hover is not None:
+                    strip.click(strip.hover, mc.mem)
+            elif e.type == pygame.WINDOWLEAVE:
+                strip.hover = None
             pad.handle_event(e)
             if e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_q and e.mod & pygame.KMOD_META:
                     return
-                code = INKEY.get(e.key)
+                code = FKEY.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
+                code = code or INKEY.get(e.key)
                 if code:
                     held[e.key] = code
                 if e.unicode and (e.unicode.isprintable() or e.unicode in "\r\x7f\x08"):
@@ -134,15 +196,17 @@ def main():
                     del mc.key_buffer[:-8]
             elif e.type == pygame.KEYUP:
                 held.pop(e.key, None)
-        mc.keys_down = set(held.values()) | pad.update(mc)
+        mc.keys_down = set(held.values()) | pad.update(mc) | strip.tick()
+        strip.joystick = pad.connected
 
         mc.run_frame()                              # one 50 Hz BBC frame
         surf = video.render(mc, frame["start"], frame["log"], teletext)
-        w, h = screen.get_size()
-        s = min(w / 4, h / 3)
-        tw, th = int(4 * s), int(3 * s)
+        screen = pygame.display.get_surface()
+        cx, cy, cw, ch, gh, k = layout(screen)
         screen.fill((0, 0, 0))
-        screen.blit(pygame.transform.scale(surf, (tw, th)), ((w - tw) // 2, (h - th) // 2))
+        pic, px = picture(mc, surf, (cw, gh))
+        screen.blit(pic, (cx + px, cy))
+        screen.blit(strip.surface(mc.mem, (cw, ch - gh)), (cx, cy + gh))
         pygame.display.flip()
         clock.tick(50)
 

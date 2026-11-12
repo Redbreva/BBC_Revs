@@ -211,7 +211,16 @@ mc.keys_down.add(S); run(40)    # revs up first, or it stalls pulling away
 press(Q, 6); run(80)            # first gear
 press(Q, 6); run(80)
 press(Q, 6); run(80)
-mc.keys_down.add(L); run(200); mc.keys_down.discard(L)
+# While steering hard, bumpyGrassHeight is held at zero, as if the car had
+# only just reached the grass: ApplyVergeJump needs the car drifting on its
+# first frame on the grass, and since the timing changes of 12 November 2026
+# the car reaches the grass a moment before it starts to drift (it was not
+# reached at all, even by --full)
+mc.keys_down.add(L)
+for _ in range(200):
+    mc.mem[sym.bumpyGrassHeight] = 0
+    run(1)
+mc.keys_down.discard(L)
 mc.keys_down.add(SEMI); run(250); mc.keys_down.discard(SEMI)
 mc.keys_down.discard(S); run(100)
 state("after wild stint")

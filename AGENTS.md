@@ -253,7 +253,13 @@ routine marked `----` is **not** proved.
   `PushCarOffTrack` and `SquealTyres` as not reached; `--full` proved them all (before the main
   loops were converted). The normal run took 99 seconds after the main loops were converted
   (only `ApplyVergeJump` not reached), and 190 seconds once `ScreenHandler` was (about 4,000
-  interrupts checked a stretch at a time; the session also played out longer that run). Note that with the main loops in Python, `--full` checks
+  interrupts checked a stretch at a time; the session also played out longer that run).
+  On 12 November 2026, with all 231 converted, `--full` (5 minutes) found `ApplyVergeJump` not
+  reached at all: after that day's timing changes the car reached the grass a moment before it
+  began to drift. The wild stint now holds `bumpyGrassHeight` at zero while steering, and both
+  runs then verified all 249 entry points with none unreached. (In `--hybrid` the race
+  collision is a matter of timing; that run may report "collision in a race: NO", which is not
+  a failure: verify is the proof.) Note that with the main loops in Python, `--full` checks
   `MainLoop` stretch by stretch for the whole session (it is never handed over), so every
   routine below it shows as "via": still every stretch compared, but not each call on its own.
   `--full` took 21 minutes on 11 November 2026 (207 routines). Mark's decision (that day): the

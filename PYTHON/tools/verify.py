@@ -47,15 +47,16 @@ def _keep(m, start, log):
 
 
 def boot():
-    """Start the original game and switch the harness on at the first menu."""
+    """Load the original game, with the harness on from its first
+    instruction: the boot code is checked (or, with --hybrid, run as
+    Python) and the other routines are trapped from MainLoop on."""
     global mc, h
     mc = boot_revs(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
                    font=FONT.read_bytes() if FONT.exists() else bytes(768))
     mc.on_frame = _keep
-    run(60)                     # the binary unpacks itself and shows the menu
     h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25)
-    h.install()
-    run(40)
+    h.boot()
+    run(100)                    # the boot, and the first menu
 
 
 def run(n):

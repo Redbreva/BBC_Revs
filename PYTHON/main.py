@@ -78,11 +78,9 @@ def main():
     frame = {}
     mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
 
-    for _ in range(60):                             # let the binary unpack itself
-        mc.run_frame()
-    Harness(mc).install()                           # swap in the converted routines
+    Harness(mc).boot()                              # the converted routines, from the boot on
     pygame.display.set_caption(
-        f"Acornsoft REVS - {len(ROUTINES)} routine entry points running as Python, rest as 6502")
+        f"Acornsoft REVS - all {len(ROUTINES)} routine entry points running as Python")
 
     pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests

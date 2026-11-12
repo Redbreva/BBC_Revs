@@ -22,8 +22,31 @@ EMITS = re.compile(r"^ +(EQU[BWSD]|INCBIN|[A-Z]{3}\b)")
 org = None
 skips_after: dict[str, int] = {}        # label -> SKIP bytes before the next emitted line
 open_labels: list[str] = []
+# Only the Acornsoft release is built: skip the source's blocks for the other
+# releases (IF _SUPERIOR OR _REVSPLUS ... and ELIF _SUPERIOR OR _REVSPLUS ...).
+# Until 12 November 2026 they were read too, and SetupGame took &3850, its
+# address in the Superior release, instead of &63BD.
+active: list[bool] = []                 # one per open IF
+release: list[bool] = []                # is that IF a choice of release?
 for line in source:
     code = line.split("\\")[0].rstrip()
+    m = re.match(r"^ *(IF|ELIF|ELSE|ENDIF)\b(.*)", code)
+    if m:
+        kw, cond = m.group(1), m.group(2)
+        is_release = "_ACORNSOFT" in cond or "_SUPERIOR" in cond
+        if kw == "IF":
+            release.append(is_release)
+            active.append("_ACORNSOFT" in cond if is_release else True)
+        elif kw == "ELIF":
+            active[-1] = "_ACORNSOFT" in cond if release[-1] else True
+        elif kw == "ELSE":
+            active[-1] = not active[-1] if release[-1] else True
+        else:
+            active.pop()
+            release.pop()
+        continue
+    if not all(active):
+        continue
     m = re.match(r"^ ORG &([0-9A-F]+)", code)
     if m:
         org = int(m.group(1), 16)

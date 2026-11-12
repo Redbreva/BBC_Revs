@@ -75,6 +75,7 @@ RTS_CYCLES = RTI_CYCLES = 6
 JUMP_TARGETS: set[int] = {symbols.MainLoop}
 
 COPY_DASH = symbols.CopyDashData
+ENTRY = symbols.Entry                   # the first instruction of the game
 
 
 class Jump(Exception):
@@ -115,8 +116,11 @@ def _wait_value(s: str):
 
 class Entry:
     def __init__(self, fn, name: str, offset: int, ignore: str, waits: tuple = (),
-                 timed: bool = False, interrupt: int | None = None):
+                 timed: bool = False, interrupt: int | None = None, boot: bool = False):
         self.fn = fn
+        # Boot code: run once, before the code is in place, so never trapped
+        # by install() (see Harness.boot)
+        self.boot = boot
         # A timed routine's stretches are costed by path, (previous wait,
         # this wait), with "end" and "jump" for its last stretch: the first
         # pass and later passes round a loop cost different amounts, and its
@@ -190,7 +194,7 @@ class Entry:
 
 
 def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: tuple = (),
-            timed: bool = False, interrupt: int | None = None):
+            timed: bool = False, interrupt: int | None = None, boot: bool = False):
     """Register a converted routine. `offset` selects an alternative entry
     point (e.g. MakeSound-3). `ignore` lists registers/flags (from "a x y c z
     n v") whose exit values are scratch in the original and not reproduced.
@@ -208,11 +212,14 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: t
     interrupt handler, giving the address of the vector it passes
     interrupts on through. Its Python ends with a plain return where the
     original has RTI (the harness does the RTI: the flags come back from
-    the stack), and does JMP (vector) with g.jump(target, g.s)."""
+    the stack), and does JMP (vector) with g.jump(target, g.s).
+
+    `boot` marks the boot code (Entry to SetupGame), which is not trapped
+    where it runs: see Harness.boot."""
     WAIT_POINTS.update(waits)
 
     def deco(fn):
-        e = Entry(fn, name or fn.__name__, offset, ignore, waits, timed, interrupt)
+        e = Entry(fn, name or fn.__name__, offset, ignore, waits, timed, interrupt, boot)
         ROUTINES[e.addr] = e
         if e.waits:
             def waiting(g):
@@ -622,6 +629,8 @@ class Harness:
         parked = _dash_data_copy_map(mem)
         in_menus = bool(self.mc.ula_ctrl & 2)
         for addr, e in ROUTINES.items():
+            if e.boot:
+                continue
             self.mc.hooks[addr] = self._hook
             if addr in parked:
                 self.moving[addr] = parked[addr]
@@ -635,6 +644,112 @@ class Harness:
         self.mc.hooks[RESUME] = self._resume
         mem[IRQ_EXIT] = TRAP_OPCODE
         self.mc.hooks[IRQ_EXIT] = self._irq_exit_trap
+
+    def boot(self):
+        """Use instead of install(), straight after boot_revs, before the
+        CPU has run: the boot code runs as Python (checked in verify), and
+        the other routines' traps go in once it has reached MainLoop. The
+        boot code moves the code into place, so until then their addresses
+        hold other things (and after it, Entry's &1200 is the middle of
+        BuildPlayerCar), so only Entry is trapped, and only until it runs."""
+        mem = self.mc.mem
+        self.mc.harness = self
+        self.boot_byte = mem[ENTRY]
+        mem[ENTRY] = TRAP_OPCODE
+        self.mc.hooks[ENTRY] = self._boot_hook
+
+    def _boot_hook(self, addr: int):
+        mc, cpu = self.mc, self.mc.cpu
+        mc.mem[ENTRY] = self.boot_byte
+        del mc.hooks[ENTRY]
+        cpu.set(pc=ENTRY)                   # (the trap has moved past it)
+        e = ROUTINES[ENTRY]
+        if self.verify:
+            self._check_boot(e)
+            return
+        r = cpu.get()
+        g = G(mc)
+        g.load(r)
+        g.up = 0
+        e.calls += 1
+        try:
+            e.fn(g)
+        except Jump as j:
+            self.install()
+            self._jump(e, g, r, j)
+            return
+        raise RuntimeError("Entry returned (the boot code ends by falling into MainLoop)")
+
+    def _check_boot(self, e):
+        """Verify the boot: the original single-stepped from Entry until it
+        reaches MainLoop, then the Python from the same state, which must
+        jump to MainLoop with the same stack pointer, registers and memory.
+        Then carry on from the original's state, with the traps in."""
+        mc, cpu, mem = self.mc, self.mc.cpu, self.mc.mem
+        r0 = cpu.get()
+        before = bytes(mem)
+        vdu0 = _vdu_state(mc)
+        log: list = []
+        real = mc.trap, mc.io_read, mc.io_write
+        self._record(mc, log)
+        steps = 0
+        s_low = r0["s"]
+        try:
+            while True:
+                cpu.step()
+                steps += 1
+                r = cpu.get()
+                if r["s"] < s_low:
+                    s_low = r["s"]
+                if r["pc"] == symbols.MainLoop:
+                    break
+                if steps > 5_000_000:
+                    raise RuntimeError("Entry: the original boot did not reach MainLoop")
+        finally:
+            mc.trap, mc.io_read, mc.io_write = real
+        r1 = cpu.get()
+        after = bytes(mem)
+        vdu1 = _vdu_state(mc)
+
+        mem[:] = before
+        _set_vdu_state(mc, vdu0)
+        g = G(mc)
+        g.load(r0)
+        g.up = 0
+        g.replay = list(log)
+        problems: list[str] = []
+        try:
+            try:
+                e.fn(g)
+                problems.append("returned, but the original went on into MainLoop")
+            except Jump as j:
+                if (j.pc, j.s) != (symbols.MainLoop, r1["s"]):
+                    problems.append(f"{j} but the original reached MainLoop with S=&{r1['s']:02X}")
+            if g.replay:
+                problems.append(f"missing call {g.replay[0][0]}{g.replay[0][1]}")
+        except Mismatch as ex:
+            problems.append(str(ex))
+        g.replay = None
+        self._compare(e, g, r1, after, s_low, problems)
+        elapsed = r1["cyc"] - r0["cyc"]
+        e.calls += 1
+        e.measured += elapsed
+        e.cycles = e.measured // e.calls
+        if problems:
+            e.failures.append("the boot: " + "; ".join(problems))
+
+        # Carry on from the original's state, spending its time the
+        # interruptible way, with the traps in from here
+        mem[:] = after
+        _set_vdu_state(mc, vdu1)
+        self.install()
+        cpu.set(cyc=r0["cyc"])
+        m_ret = symbols.MainLoop - 1
+        s = r1["s"]
+        mem[0x100 + s] = m_ret >> 8
+        mem[0x100 + ((s - 1) & 0xFF)] = m_ret & 0xFF
+        cpu.set(s=(s - 2) & 0xFF)
+        self.mc.spend(elapsed)
 
     def _set_traps(self, on: bool):
         mem = self.mc.mem

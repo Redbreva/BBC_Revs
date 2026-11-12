@@ -1,6 +1,6 @@
 """Category: Driving model."""
 
-from ..harness import routine
+from ..harness import routine, routine_at
 from .. import symbols as S
 from .keyboard import ScanKeyboard
 from .maths import (Absolute8Bit, Absolute16Bit, GetRotationMatrix, Multiply8x16, Multiply8x16Signed, Multiply16x16,
@@ -939,7 +939,16 @@ def ApplyElevation(g):
     m[S.heightAboveTrack] = a
 
     # Part 5: the player's y-coordinate, and speed as the other cars see it
-    for _ in range(2):
+    if g.code(S.elev18 + 2) == 0x20:
+        # The first ASL A : ROL W is JSR HookSlopeJump in the extra tracks
+        # (revs/game/extra_tracks.py), which does it, after a jump
+        g.a = a
+        g.jsr(routine_at(g.code16(S.elev18 + 3)))
+        a = g.a
+        shifts = 1
+    else:
+        shifts = 2
+    for _ in range(shifts):
         a = g.asl(a)
         m[S.W] = g.rol(m[S.W])
     m[S.V] = a

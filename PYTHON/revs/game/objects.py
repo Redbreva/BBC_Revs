@@ -394,7 +394,12 @@ def DrawObject(g):
     g.a = g.nz(m[S.scaleUp])
     g.cmp(g.a, m[S.horizonTrackWidth])
     if not g.c:
-        g.x = g.nz(m[S.horizonLine])
+        if g.code(S.dobj4 - 2) == 0xA2:
+            # LDX horizonLine is LDX #n in the extra tracks, whose hooks set n
+            # (HookFixHorizon, HookFlattenHills)
+            g.x = g.nz(g.code(S.dobj4 - 1))
+        else:
+            g.x = g.nz(m[S.horizonLine])
     m[S.lowestTrackLine] = g.x              # dobj4
     g.cmp(g.a, 64)
     if not g.c:

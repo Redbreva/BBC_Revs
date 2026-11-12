@@ -20,10 +20,10 @@ def MoveHorizon(g):
         if not g.c:
             a = g.nz(0xF5)
             g.c = 1
-    else:
-        g.cmp(a, 18)
+    else:                                   # hori1 (the extra tracks make 18 22)
+        g.cmp(a, g.code(S.hori1 + 1))
         if g.c:
-            a = g.nz(18)
+            a = g.nz(g.code(S.hori1 + 5))
             g.c = 0
     saved = g.php()                         # C = the sign of the offset
     m[S.U] = a

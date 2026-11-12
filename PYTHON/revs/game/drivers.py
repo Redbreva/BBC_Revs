@@ -572,7 +572,8 @@ def ProcessOvertaking(g):
                                 if g.c:
                                     sub = "tact16"
                                 else:
-                                    g.cmp(a, 60)
+                                    # CMP #60 (75 in the extra tracks)
+                                    g.cmp(a, g.code(S.tact14 + 9))
                                     if g.c:
                                         sub = "tact15"
                                     else:

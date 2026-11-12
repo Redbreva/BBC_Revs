@@ -1,7 +1,7 @@
 """Categories: Car geometry and 3D objects."""
 
-from ..harness import routine
-from .. import symbols as S
+from ..harness import routine, routine_at
+from .. import extras, symbols as S
 from .drivers import (CompareSegments, GetPositionAhead, GetPositionBehind, ProcessOvertaking, PushCarOffTrack,
                       SetPlayerPositions)
 from .main_loop import Delay
@@ -139,7 +139,7 @@ def MovePlayerOnTrack(g):
     m = g.m
     g.c = 1
     g.a = g.sbc(m[S.edgeYawAngle], m[S.playerHeading])
-    Absolute8Bit(g)
+    g.jsr_site(S.MovePlayerOnTrack + 5, Absolute8Bit)      # (HookFlipAbsolute)
     a = g.a
     g.cmp(a, 64)
     m[S.playerPastSegment] = g.ror(m[S.playerPastSegment])
@@ -164,6 +164,10 @@ def MovePlayerOnTrack(g):
     if not g.c:
         a = g.nz(a ^ 0xFF)
     g.cmp(a, 22)
+    if g.c and extras.REVSPLUS_DRIFT:
+        # Revs+ (JSR SetPlayerDriftSup): no drift in a section's first three
+        # segments
+        g.cmp(g.nz(m[S.objSectionSegmt + g.x]), 3)
     m[S.playerDrift] = g.ror(m[S.playerDrift])
     m[S.carRacingLine + g.x] = g.nz(pushed2)
     a = g.nz(g.nz(pushed1) ^ 0xFF)
@@ -447,14 +451,15 @@ def BuildRoadSign(g):
     g.x = g.nz(a)
     g.y = g.nz(2)
     m[S.W] = 2
-    for axis, vector in ((2, S.zTrackSignVector), (4, S.yTrackSignVector),
-                         (2, S.xTrackSignVector)):
+    # The tables are read through the instructions' operands, as the extra
+    # tracks point them at their own (sign1+6, +14, +22, +28 and +38)
+    for axis, operand in ((2, 6), (4, 14), (2, 22)):
         g.y = g.nz(axis)
-        g.a = g.nz(m[vector + g.x])
+        g.a = g.nz(m[g.code16(S.sign1 + operand) + g.x])
         AddScaledVector(g)
     g.c = 0
-    m[S.objectType] = g.adc(g.nz(g.nz(m[S.trackSignData + g.x]) & 7), 7)
-    g.y = g.nz(g.nz(m[S.trackSignData + g.x]) & 0xF8)
+    m[S.objectType] = g.adc(g.nz(g.nz(m[g.code16(S.sign1 + 28) + g.x]) & 7), 7)
+    g.y = g.nz(g.nz(m[g.code16(S.sign1 + 38) + g.x]) & 0xF8)
     g.x = g.nz(0xFD)
     GetSectionCoord(g)
     g.y = g.nz(6)
@@ -499,9 +504,12 @@ def GetSectionAngles(g):
     g.y = g.nz(m[S.sectionListValid])
     g.cmp(g.y, 6)
     if not g.z:
+        # BEQ gsec3 skips the entry at sectionListPointer; Donington Park and
+        # Snetterton make it BEQ +0, so every entry is spun
+        skip_pointer = g.code(S.gsec2 + 3) != 0
         while True:                         # spin the valid entries
             g.cmp(g.y, m[S.sectionListPointer])
-            if not g.z:
+            if not g.z or not skip_pointer:
                 m[T] = g.y
                 g.c = 0
                 g.y = g.nz(g.adc(g.nz(g.y), 40))
@@ -574,10 +582,12 @@ def GetSectionAngles(g):
         y = g.nz(g.adc(g.nz(m[S.thisSectionNumber]), 3))
     g.x = g.dec(g.nz(m[S.sectionListPointer]))
     SetSectionPointers(g)
-    g.a = g.nz(7)
-    g.cmp(7, m[S.prevHorizonIndex])
+    # LDA #7: the extra tracks' HookSectionFrom changes the 7 per section
+    n = g.code(S.gsec11 + 7)
+    g.a = g.nz(n)
+    g.cmp(n, m[S.prevHorizonIndex])
     if not g.c:
-        m[S.horizonLine] = 7
+        m[S.horizonLine] = n
 
 
 @routine()
@@ -680,10 +690,18 @@ def GetSegmentAngles(g):
                         a = g.nz(a ^ 0xFF)
                     g.a = a
                     g.cmp(a, 20)
-                    if g.c:
-                        return
-                    step = "gseg4"
-                    continue
+                    if g.code(S.gseg13 - 5) == 0x4C:
+                        # BCS gseg16 : JMP gseg4 is JMP HookFieldOfView in the
+                        # extra tracks, which returns or goes on at gseg13
+                        from . import extra_tracks
+                        if extra_tracks.jump_to(g, g.code16(S.gseg13 - 4)) != "gseg13":
+                            return
+                        a = g.a                 # (the hook may have loaded A)
+                    else:
+                        if g.c:
+                            return
+                        step = "gseg4"
+                        continue
                 g.a = a
             x = g.x                         # gseg13: on to the next segment
             m[S.prevSegmentOffset] = x
@@ -886,13 +904,30 @@ def GetTrackAndMarkers(g):
     g.cmp(a, 79)
     if g.c:
         a = m[S.horizonLine] = g.nz(78)
-    m[S.yVergeRight + y] = a
-    m[S.yVergeLeft + y] = a
+    m[S.yVergeRight + y] = a                # gtrm2
+    if g.code(S.gtrm2 + 3) == 0x20:
+        # STA yVergeLeft,Y is JSR HookFixHorizon in the extra tracks
+        # (revs/game/extra_tracks.py), which also sets up DrawObject
+        g.a, g.y = a, y
+        g.jsr(routine_at(g.code16(S.gtrm2 + 4)))
+    else:
+        m[S.yVergeLeft + y] = a
+        g.y = y
+    gtrm2_plus6(g)
+
+
+def gtrm2_plus6(g):
+    """GetTrackAndMarkers from gtrm2+6 (also called by the extra tracks'
+    HookFlattenHills): horizonTrackWidth = |xVergeRightHi - xVergeLeftHi| / 2
+    for verge buffer entry Y, or, in the extra tracks, 80% of it."""
+    m = g.m
+    y = g.y
     g.c = 1
     g.a = g.sbc(m[S.xVergeRightHi + y], m[S.xVergeLeftHi + y])
-    Absolute8Bit(g)
-    g.a = m[S.horizonTrackWidth] = g.lsr(g.a)
-    g.y = y
+    g.jsr_site(S.gtrm2 + 13, Absolute8Bit)  # (Hook80Percent)
+    if g.code(S.gtrm2 + 16) != 0xEA:        # LSR A (a NOP in the extra tracks)
+        g.a = g.lsr(g.a)
+    m[S.horizonTrackWidth] = g.a
 
 
 @routine()
@@ -980,7 +1015,8 @@ def BuildCarObjects(g):
         saved = g.php()
         g.cmp(x, 1)
         if g.z:
-            a = g.nz(a & 31)                # the y-coordinate, mod 8192
+            # the y-coordinate, mod 8192 (AND #31; AND #&FF on the Nurburgring)
+            a = g.nz(a & g.code(S.bcar3 + 16))
         g.plp(saved)
         m[S.xCoord2Hi + x] = g.adc(a, m[V])
         y = g.inc(y)
@@ -1177,7 +1213,7 @@ def TurnPlayerAround(g):
     of the track segment buffer in the new direction."""
     m = g.m
     g.a = m[S.directionFacing] = g.nz(m[S.directionFacing] ^ 0b10000000)
-    g.jsr(UpdateCurveVector)
+    g.jsr_site(S.TurnPlayerAround + 6, UpdateCurveVector)   # (HookSegmentVector)
     m[S.segmentCounter] = g.x
     while True:
         g.jsr(GetTrackSegment)              # turn1
@@ -1242,17 +1278,17 @@ def MovePlayerSegment(g):
     g.cmp(g.a, 12)
     if g.z or not g.c:
         if not g.z:
-            g.jsr(MovePlayerForward)
+            g.jsr_site(S.mpla4 - 3, MovePlayerForward)     # (HookForward)
         g.bit(g.a, m[S.playerPastSegment])  # mpla4
         if g.n:
             g.jsr(MovePlayerForward)
         return
-    g.cmp(g.a, 14)                          # mpla5
+    g.cmp(g.a, g.code(S.mpla5 + 1))         # mpla5: CMP #14 (13 in the extra tracks)
     if not g.c:
         return
     if not g.z:
         g.jsr(MovePlayerBack)
-    g.jsr(MovePlayerBack)                   # mpla6
+    g.jsr_site(S.mpla6, MovePlayerBack)     # mpla6 (HookMoveBack)
 
 
 @routine()

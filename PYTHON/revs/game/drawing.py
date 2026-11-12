@@ -1,6 +1,6 @@
 """Categories: Drawing the track, Drawing pixels, Dashboard."""
 
-from ..harness import routine
+from ..harness import routine, routine_at
 from .. import symbols as S
 from .maths import Absolute16Bit
 from .screen_buffer import CheckDashData, DrawGrassLeft, DrawGrassRight, GetColour
@@ -29,8 +29,15 @@ def UpdateBackground(g):
     write = True
     if g.n:
         y = g.dec(y)
-        a = g.nz(m[backgroundColour + y])
-        if a:
+        if g.code(S.upba1 + 1) == 0x20:
+            # LDA backgroundColour,Y here is JSR HookBackground in some of the
+            # extra tracks (revs/game/extra_tracks.py)
+            g.y = y
+            g.jsr(routine_at(g.code16(S.upba1 + 2)))
+            a = g.a
+        else:
+            a = g.nz(m[backgroundColour + y])
+        if not g.z:
             write = False
         else:
             a = g.nz(m[S.backgroundLeft])
@@ -106,7 +113,7 @@ def MapSegmentsToLines(g):
     m[S.maps5 + 1] = g.a                    # self-modifying: the STA's table
     m[S.vergeBufferEnd] = g.y
     m[U] = g.y = g.dec(g.y)
-    CheckVergeOnScreen(g)
+    g.jsr_site(S.MapSegmentsToLines + 8, CheckVergeOnScreen)   # (HookFlattenHills)
     table = m[S.maps5 + 1] | (m[S.maps5 + 2] << 8)
     x = g.x
     y = m[S.horizonLine]

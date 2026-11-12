@@ -43,6 +43,10 @@ shows it is on. It starts off, as in Revs+.
 
 ## Menus
 
+The game starts with the Revs+ loading screen (any key skips it) and track menu: press 1 to 6
+for Brands Hatch, Donington Park, the Nürburgring, Oulton Park, Silverstone or Snetterton, then
+SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the game.
+
 | Action | Keys |
 |---|---|
 | Choose an option | 1, 2, 3 (or the numeric keypad) |
@@ -53,12 +57,13 @@ shows it is on. It starts off, as in Revs+.
 
 | Action | Mac keys |
 |---|---|
+| Back to the track menu | ⌘T |
 | Full screen on / off | ⌘F (or the green button) |
 | Quit | ⌘Q |
 
 The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick, CAS,
-retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, and the
-full screen switch. Clicking a button presses those keys. The toggles show what a click does
+retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, then
+Change Track and the full screen switch. Clicking a button presses those keys. The toggles show what a click does
 next. The last button is kept for the Hi-Res switch (F12), still to come.
 
 The window keeps its proportions when you resize it.

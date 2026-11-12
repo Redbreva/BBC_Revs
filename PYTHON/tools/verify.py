@@ -39,6 +39,12 @@ HYBRID = "--hybrid" in sys.argv or NATIVE
 TRACE = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--trace=")), None)
 DUMP_AT = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--dump-at=")), None)
 FULL = "--full" in sys.argv       # check every single call (slow)
+# --track=Name: play on one of the extra tracks (BrandsHatch, DoningtonPark,
+# OultonPark, Snetterton, Nurburgring) instead of Silverstone
+TRACK = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--track=")), "Silverstone")
+# --only=A,B: swap in just these routines (for finding where a failure starts;
+# a run with it proves only those)
+ONLY = next((set(a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--only=")), None)
 SPACE, KEY_1, KEY_2, T, S, A, Q, TAB, L, SEMI = 99, 49, 50, 36, 82, 66, 17, 97, 87, 88
 SHIFT, RIGHT, F1, F2 = 1, 122, 114, 115
 COPY, DELETE = 106, 90
@@ -93,9 +99,9 @@ def boot():
     global mc, h
     boot_fn = boot_native if NATIVE else boot_revs
     mc = boot_fn(ROOT.parent / "REFERENCE" / "revs-source-code-bbc-micro",
-                 font=FONT.read_bytes() if FONT.exists() else bytes(768))
+                 font=FONT.read_bytes() if FONT.exists() else bytes(768), track=TRACK)
     mc.on_frame = _keep
-    h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25, native=NATIVE)
+    h = Harness(mc, verify=not HYBRID, sample=1 if FULL else 25, native=NATIVE, only=ONLY)
     h.boot()
     run(100)                    # the boot, and the first menu
 
@@ -291,7 +297,12 @@ def fire():
 
 
 start_engine()
-mc.keys_down.update((SHIFT, F2)); run(10); mc.keys_down.difference_update((SHIFT, F2)); run(10)
+# Hold SHIFT+f2 until the game takes it (it reads the SHIFT keys only in parts
+# of the main loop, which on some tracks were not reached in ten frames)
+mc.keys_down.update((SHIFT, F2))
+joystick = wait_for(lambda: mc.mem[sym.configJoystick] & 0x80, 200)
+mc.keys_down.difference_update((SHIFT, F2)); run(10)
+print(f"joystick mode: {'yes' if joystick else 'NO'}")
 mc.adc[2] = 0xFFFF; run(40)                 # full throttle
 fire(); run(60)                             # up into first
 fire(); run(60)                             # and second
@@ -412,7 +423,18 @@ print(f"\n{total} converted entry points: {total - failed - unused} verified, "
       f"{failed} failing, {unused} not reached by this session")
 if not failed:
     costs = {k: v for e in ROUTINES.values() if e.calls or e.cycles for k, v in e.costs().items()}
+    saved = json.loads((ROOT / "revs" / "cycle_costs.json").read_text())
+    if TRACK != "Silverstone":
+        # An extra track's run adds its own routines' costs, and leaves the
+        # main game's as measured on Silverstone
+        saved.update({k: v for k, v in costs.items() if f"({TRACK})" in k})
+        costs = saved
+    else:
+        # and Silverstone's keeps the extra tracks' routines' costs
+        costs.update({k: v for k, v in saved.items() if "(" in k})
     (ROOT / "revs" / "cycle_costs.json").write_text(json.dumps(costs, indent=1, sort_keys=True))
+if TRACK != "Silverstone":
+    sys.exit(1 if failed else 0)        # (CONVERSION_STATUS.md is Silverstone's)
 
 # Progress list: every subroutine in the original source, and whether its
 # Python conversion has been proved against the 6502 by this session

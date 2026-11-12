@@ -53,6 +53,7 @@ BUTTONS = [
            on_mac="P", on_bbc="DELETE", on_label=["Resume"], on_keys={DELETE},
            state=lambda m: m[S.configPause] & 0x80),
     Button("⇧→", "⇧→", ["Restart", "Game"], {SHIFT, RIGHT}),
+    Button("⌘T", "", ["Change", "Track"], set(), action="tracks"),
     Button("⌘F", "", ["Full", "Screen"], set(), on_label=["Exit Full", "Screen"],
            state=lambda m: pygame.display.is_fullscreen(), action="fullscreen"),
     Button("F12", "", ["Hi-Res", "(to come)"], set(), enabled=False),

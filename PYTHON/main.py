@@ -40,7 +40,7 @@ from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness
 from revs.pad import Pad
 from revs.key_strip import KeyStrip, PAUSE_BUTTON
-from revs import extras, gamedata
+from revs import extras, gamedata, loader
 
 K = pygame
 # pygame key -> BBC INKEY number (the positive form of the negative INKEY value)
@@ -93,7 +93,8 @@ def find_data() -> dict[str, Path] | None:
     files = gamedata.find()
     if files:
         return files
-    print("Revs needs the original game data (two Acornsoft files and two fonts, about 70 KB),\n"
+    print("Revs needs the original game data (the Acornsoft files, the Revs+ tracks and two fonts,\n"
+          "about 85 KB),\n"
           "downloaded from Mark Moxon's Revs source and jsbeeb on GitHub into Data/.")
     try:
         answer = input("Download it now? [Y/n] ").strip().lower()
@@ -134,11 +135,159 @@ def picture(mc, surf: pygame.Surface, size: tuple[int, int]) -> tuple[pygame.Sur
     return pygame.transform.scale(surf.subsurface((0, top, video.W, lines)), (gw, gh)), 0
 
 
-def toggle_fullscreen(window) -> None:
-    if pygame.display.is_fullscreen():
-        window.set_windowed()
-    else:
-        window.set_fullscreen(True)
+class Window:
+    """The window: the picture above the key strip, kept in proportion, with
+    full screen and the strip's buttons. Shared by the loader and the game."""
+
+    def __init__(self, teletext):
+        self.screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
+        self.window = pygame.Window.from_display_module()
+        self.window.minimum_size = (MIN_W, MIN_W * WIN[1] // WIN[0])
+        self.last_size = WIN
+        self.strip = KeyStrip()
+        self.clock = pygame.time.Clock()
+        self.teletext = teletext
+
+    def toggle_fullscreen(self):
+        if pygame.display.is_fullscreen():
+            self.window.set_windowed()
+        else:
+            self.window.set_fullscreen(True)
+
+    def handle(self, e, mem) -> str | None:
+        """The window's own events. Returns "quit", "tracks" (back to the
+        track menu) or None."""
+        if e.type == pygame.QUIT:
+            return "quit"
+        if e.type == pygame.VIDEORESIZE and not pygame.display.is_fullscreen():
+            # Keep the window's proportions: follow whichever side moved more
+            ew, eh = e.w, e.h
+            if abs(ew - self.last_size[0]) / WIN[0] >= abs(eh - self.last_size[1]) / WIN[1]:
+                eh = round(ew * WIN[1] / WIN[0])
+            else:
+                ew = round(eh * WIN[0] / WIN[1])
+            if (ew, eh) != (e.w, e.h):
+                self.window.size = (ew, eh)
+            self.last_size = (ew, eh)
+        elif e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+            cx, cy, cw, ch, gh, k = layout(self.screen)
+            x, y = e.pos
+            on = cx <= x < cx + cw and cy + gh <= y < cy + ch
+            self.strip.hover = self.strip.button_at((x - cx) / k) if on else None
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.strip.hover is not None:
+                action = self.strip.click(self.strip.hover, mem)
+                if action == "fullscreen":
+                    self.toggle_fullscreen()
+                elif action == "tracks":
+                    return "tracks"
+        elif e.type == pygame.WINDOWLEAVE:
+            self.strip.hover = None
+        elif e.type == pygame.KEYDOWN and e.mod & pygame.KMOD_META:
+            if e.key == pygame.K_q:
+                return "quit"
+            if e.key == pygame.K_f:
+                self.toggle_fullscreen()
+            if e.key == pygame.K_t:
+                return "tracks"
+        return None
+
+    def show(self, mc, surf: pygame.Surface, mem):
+        """Draw a frame (the picture from mc's CRTC, or mode 7) and the strip,
+        at 50 frames a second."""
+        self.screen = pygame.display.get_surface()
+        cx, cy, cw, ch, gh, k = layout(self.screen)
+        self.screen.fill((0, 0, 0))
+        pic, px = picture(mc, surf, (cw, gh))
+        self.screen.blit(pic, (cx + px, cy))
+        self.screen.blit(self.strip.surface(mem, (cw, ch - gh)), (cx, cy + gh))
+        pygame.display.flip()
+        self.clock.tick(50)
+
+
+def run_loader(win: Window, files, loading_screen: bool = True) -> str | None:
+    """The Revs+ loader: its loading screen (on the first start), then the
+    track menu. Returns the chosen track, or None to quit."""
+    mem = bytearray(0x10000)
+    loader.loading_screen(mem, files["PLUSCRN.bin"].read_bytes())
+    stage, frames, number, w = "loading", 0, None, None
+    if not loading_screen:
+        stage, w = "menu", loader.menu(mem)
+    while True:
+        for e in pygame.event.get():
+            action = win.handle(e, mem)
+            if action == "quit":
+                return None
+            if e.type != pygame.KEYDOWN or e.mod & pygame.KMOD_META:
+                continue
+            if stage == "loading":
+                frames = loader.LOADING_FRAMES          # a key skips the loading screen
+            elif stage == "menu" and number is None:
+                number = loader.key_number(e.unicode)
+                if number is None and e.key in (pygame.K_KP1, pygame.K_KP2, pygame.K_KP3,
+                                                pygame.K_KP4, pygame.K_KP5, pygame.K_KP6):
+                    number = e.key - pygame.K_KP1 + 1
+                if number is not None:
+                    loader.choose(w, number)
+            elif number is not None and e.key in (pygame.K_SPACE, pygame.K_RETURN,
+                                                  pygame.K_KP_ENTER):
+                return loader.TRACKS[number - 1]
+        if stage == "loading":
+            frames += 1
+            if frames >= loader.LOADING_FRAMES:
+                stage, w = "menu", loader.menu(mem)
+        win.show(None, win.teletext.render(mem), mem)
+
+
+def play(win: Window, files, track: str) -> str:
+    """Play the game on the given track. Returns "quit" or "tracks"."""
+    font = files["mos_font.bin"].read_bytes()
+    oracle = "--oracle" in sys.argv
+    extras.RETURN_AS_SPACE = extras.CAS = extras.REVSPLUS_DRIFT = True
+    mc = (boot_revs if oracle else boot_native)(files["Revs2.bin"].parent, font=font, track=track)
+    extras.apply(mc)
+    mc.on_sound = BBCSound()
+    frame = {}
+    mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
+
+    Harness(mc, native=not oracle).boot()           # the converted routines, from the boot on
+    pygame.display.set_caption("Acornsoft REVS" + (" (6502 oracle)" if oracle else ""))
+
+    strip = win.strip
+    pad = Pad()
+    limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
+    held: dict[int, int] = {}
+    try:
+        while True:
+            if limit and mc.frames >= limit:
+                return "quit"
+            for e in pygame.event.get():
+                action = win.handle(e, mc.mem)
+                if action:
+                    return action
+                pad.handle_event(e)
+                if e.type == pygame.KEYDOWN:
+                    if e.mod & pygame.KMOD_META:
+                        continue
+                    if e.key == pygame.K_p and not e.mod & pygame.KMOD_SHIFT \
+                            and not mc.ula_ctrl & 0x02:
+                        strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
+                    code = SHIFTED.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
+                    code = code or INKEY.get(e.key)
+                    if code:
+                        held[e.key] = code
+                    if e.unicode and (e.unicode.isprintable() or e.unicode in "\r\x7f\x08"):
+                        ch = ord(e.unicode.upper())
+                        mc.key_buffer.append(127 if ch == 8 else ch)
+                        del mc.key_buffer[:-8]
+                elif e.type == pygame.KEYUP:
+                    held.pop(e.key, None)
+            mc.keys_down = set(held.values()) | pad.update(mc) | strip.tick()
+            strip.joystick = pad.connected
+
+            mc.run_frame()                              # one 50 Hz BBC frame
+            win.show(mc, video.render(mc, frame["start"], frame["log"], win.teletext), mc.mem)
+    finally:
+        mc.on_sound = None
 
 
 def main():
@@ -147,88 +296,19 @@ def main():
         sys.exit(1)
     pygame.mixer.pre_init(22050, -16, 1, 512)
     pygame.init()
-    screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
-    window = pygame.Window.from_display_module()
-    window.minimum_size = (MIN_W, MIN_W * WIN[1] // WIN[0])
-    last_size = WIN
-    strip = KeyStrip()
-    clock = pygame.time.Clock()
-
-    font = files["mos_font.bin"].read_bytes()
-    oracle = "--oracle" in sys.argv
-    extras.RETURN_AS_SPACE = extras.CAS = True
-    mc = (boot_revs if oracle else boot_native)(files["Revs2.bin"].parent, font=font)
-    extras.apply(mc)
-    mc.on_sound = BBCSound()
-    teletext = video.Teletext(files["teletext_font.bin"].read_bytes())
-    frame = {}
-    mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
-
-    Harness(mc, native=not oracle).boot()           # the converted routines, from the boot on
-    pygame.display.set_caption("Acornsoft REVS" + (" (6502 oracle)" if oracle else ""))
-
-    pad = Pad()
-    limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
-    held: dict[int, int] = {}
+    pygame.display.set_caption("Acornsoft REVS")
+    win = Window(video.Teletext(files["teletext_font.bin"].read_bytes()))
+    track = os.environ.get("REVS_TRACK")           # (for automated smoke tests)
+    first = True
     while True:
-        if limit and mc.frames >= limit:
-            return
-        for e in pygame.event.get():
-            if e.type == pygame.QUIT:
+        if not track:
+            track = run_loader(win, files, loading_screen=first)
+            if track is None:
                 return
-            if e.type == pygame.VIDEORESIZE and not pygame.display.is_fullscreen():
-                # Keep the window's proportions: follow whichever side moved more
-                ew, eh = e.w, e.h
-                if abs(ew - last_size[0]) / WIN[0] >= abs(eh - last_size[1]) / WIN[1]:
-                    eh = round(ew * WIN[1] / WIN[0])
-                else:
-                    ew = round(eh * WIN[0] / WIN[1])
-                if (ew, eh) != (e.w, e.h):
-                    window.size = (ew, eh)
-                last_size = (ew, eh)
-            if e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
-                cx, cy, cw, ch, gh, k = layout(screen)
-                x, y = e.pos
-                on = cx <= x < cx + cw and cy + gh <= y < cy + ch
-                strip.hover = strip.button_at((x - cx) / k) if on else None
-                if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and strip.hover is not None:
-                    if strip.click(strip.hover, mc.mem) == "fullscreen":
-                        toggle_fullscreen(window)
-            elif e.type == pygame.WINDOWLEAVE:
-                strip.hover = None
-            pad.handle_event(e)
-            if e.type == pygame.KEYDOWN:
-                if e.key == pygame.K_q and e.mod & pygame.KMOD_META:
-                    return
-                if e.key == pygame.K_f and e.mod & pygame.KMOD_META:
-                    toggle_fullscreen(window)
-                    continue
-                if e.key == pygame.K_p and not e.mod & (pygame.KMOD_SHIFT | pygame.KMOD_META) \
-                        and not mc.ula_ctrl & 0x02:
-                    strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
-                code = SHIFTED.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
-                code = code or INKEY.get(e.key)
-                if code:
-                    held[e.key] = code
-                if e.unicode and (e.unicode.isprintable() or e.unicode in "\r\x7f\x08"):
-                    ch = ord(e.unicode.upper())
-                    mc.key_buffer.append(127 if ch == 8 else ch)
-                    del mc.key_buffer[:-8]
-            elif e.type == pygame.KEYUP:
-                held.pop(e.key, None)
-        mc.keys_down = set(held.values()) | pad.update(mc) | strip.tick()
-        strip.joystick = pad.connected
-
-        mc.run_frame()                              # one 50 Hz BBC frame
-        surf = video.render(mc, frame["start"], frame["log"], teletext)
-        screen = pygame.display.get_surface()
-        cx, cy, cw, ch, gh, k = layout(screen)
-        screen.fill((0, 0, 0))
-        pic, px = picture(mc, surf, (cw, gh))
-        screen.blit(pic, (cx + px, cy))
-        screen.blit(strip.surface(mc.mem, (cw, ch - gh)), (cx, cy + gh))
-        pygame.display.flip()
-        clock.tick(50)
+        first = False
+        if play(win, files, track) == "quit":
+            return
+        track = None
 
 
 if __name__ == "__main__":

@@ -170,7 +170,7 @@ def _steering(g):
         g.x = g.nz(1)
         GetADCChannel(g)
         m[S.U] = g.a
-        Multiply8x8(g)
+        g.jsr_site(S.ProcessDrivingKeys + 26, Multiply8x8)    # (HookJoystick)
         g.plp(saved)
         a = g.a
         if not g.z:
@@ -268,7 +268,7 @@ def _steering_cas(g):
         g.x = g.nz(1)
         GetADCChannel(g)
         m[S.U] = g.a
-        Multiply8x8(g)
+        g.jsr_site(S.ProcessDrivingKeys + 26, Multiply8x8)    # (HookJoystick)
         g.plp(space)
         a = g.a
         if not g.z:

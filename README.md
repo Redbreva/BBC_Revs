@@ -22,11 +22,14 @@ loop, the mistakes already made and the order of the remaining work.
 The game runs on the original game's data, which is not in this repository: the game binaries
 are copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip.
 `PYTHON/Play Revs.command` offers to fetch it on the first start (or run
-`python3 PYTHON/install_data.py`): about 70 KB is downloaded and four files (27 KB) are kept in
+`python3 PYTHON/install_data.py`): about 85 KB is downloaded and ten files (39 KB) are kept in
 `PYTHON/Data/` (git-ignored). They come from:
 
 * `Revs2.bin` and `Silverstone.bin`: Mark Moxon's Revs repository
   (<https://github.com/markmoxon/revs-source-code-bbc-micro>), `4-reference-binaries/acornsoft/`.
+* `BrandsHatch.bin`, `DoningtonPark.bin`, `Nurburgring.bin`, `OultonPark.bin`, `Snetterton.bin`
+  and `PLUSCRN.bin` (the Revs+ loading screen): the same repository, `4-reference-binaries/revsplus/`
+  and `1-source-files/images/`.
 * `mos_font.bin` and `teletext_font.bin`: built from `os.rom` and `teletext_data.js` in jsbeeb
   (<https://github.com/mattgodbolt/jsbeeb>).
 

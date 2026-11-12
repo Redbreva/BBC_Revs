@@ -174,10 +174,13 @@ def SetupGame(g):
 @routine(boot=True)
 def CallTrackHook(g):
     """The track file's three bytes of hook code, swapped in by SwapCode.
-    Silverstone's are RTS : NOP : NOP; another track's code would need
-    converting first."""
-    if g.code(S.CallTrackHook) != 0x60:
-        raise RuntimeError("CallTrackHook: the track's hook code is not RTS (only Silverstone's "
-                           "is converted)")
+    Silverstone's are RTS : NOP : NOP; the extra tracks' are JMP
+    ModifyGameCode (revs/game/extra_tracks.py)."""
+    op = g.code(S.CallTrackHook)
+    if op == 0x4C:
+        from . import extra_tracks
+        extra_tracks.jump_to(g, g.code16(S.CallTrackHook + 1))
+    elif op != 0x60:
+        raise RuntimeError(f"CallTrackHook: unknown hook code &{op:02X}")
     # RTS
 

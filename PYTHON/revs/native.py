@@ -132,9 +132,9 @@ class Platform:
         self.cyc += 6
 
 
-def boot_native(reference_dir: Path, font: bytes | None = None) -> Machine:
+def boot_native(reference_dir: Path, font: bytes | None = None, track: str = "Silverstone") -> Machine:
     """Load the game and track as boot_revs does, on the Platform. Install
     the harness with Harness(mc, native=True).boot() before running it."""
-    mc = boot_revs(reference_dir, font, cpu=Platform)
+    mc = boot_revs(reference_dir, font, cpu=Platform, track=track)
     mc.cpu.known = lambda pc: pc >= 0xFF00 or pc in mc.hooks
     return mc

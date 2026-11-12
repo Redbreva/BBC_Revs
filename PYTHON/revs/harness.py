@@ -116,7 +116,8 @@ def _wait_value(s: str):
 
 class Entry:
     def __init__(self, fn, name: str, offset: int, ignore: str, waits: tuple = (),
-                 timed: bool = False, interrupt: int | None = None, boot: bool = False):
+                 timed: bool = False, interrupt: int | None = None, boot: bool = False,
+                 addr: int | None = None):
         self.fn = fn
         # Boot code: run once, before the code is in place, so never trapped
         # by install() (see Harness.boot)
@@ -134,7 +135,7 @@ class Entry:
         # count towards handing a long call over (see _check_waiting)
         self.own_waits = set(waits)
         self.name = name + (f"{offset:+d}" if offset else "")
-        self.addr = getattr(symbols, name) + offset
+        self.addr = (getattr(symbols, name) if addr is None else addr) + offset
         self.ignore = set(ignore.split())
         self.calls = 0
         self.failures: list[str] = []
@@ -236,26 +237,95 @@ def routine(name: str | None = None, offset: int = 0, ignore: str = "", waits: t
             counted_wait.__name__, counted_wait.__doc__ = fn.__name__, fn.__doc__
             return counted_wait
 
-        def counted(g):
-            # Calls from other converted routines come here. While the calling
-            # routine is being checked (g.replay is set) they are proved as
-            # part of its comparison, and counted as "via callers". Otherwise
-            # the harness runs them, checking them in verify mode just as it
-            # checks a call from the 6502 (see Harness.python_call)
-            if g.replay is not None:
-                e.inner += 1
-                if e.addr == COPY_DASH:
-                    g.mc.harness.replayed_copy(g)
-                fn(g)
-                return
-            h = getattr(g.mc, "harness", None)
-            if h is None:
-                fn(g)
-            else:
-                h.python_call(e, g)
+        counted = _counted(e)
         counted.__name__, counted.__doc__ = fn.__name__, fn.__doc__
+        counted.entry = e
         return counted
     return deco
+
+
+def _counted(e: "Entry"):
+    """How Python code calls entry e. While the calling routine is being
+    checked (g.replay is set) the call is proved as part of its comparison,
+    and counted as "via callers". Otherwise the harness runs it, checking it
+    in verify mode just as it checks a call from the 6502 (see
+    Harness.python_call)."""
+    fn = e.fn
+
+    def counted(g):
+        if g.replay is not None:
+            e.inner += 1
+            if e.addr == COPY_DASH:
+                g.mc.harness.replayed_copy(g)
+            fn(g)
+            return
+        h = getattr(g.mc, "harness", None)
+        if h is None:
+            fn(g)
+        else:
+            h.python_call(e, g)
+    e.call = counted
+    return counted
+
+
+# -- The extra tracks' own code ------------------------------------------------
+# Each extra track file brings code of its own, assembled at trackData (&5300)
+# with the track's data, so the same routine sits at a different address in
+# each track (revs/track_symbols.py), and some differ in their code between
+# tracks. They are registered per track with @track_routine, and the loaded
+# track's are put into ROUTINES by select_track (called when a Harness is made).
+
+TRACK_ROUTINES: dict[str, dict[str, object]] = {}   # track -> name -> function
+_track_active: dict[str, "Entry"] = {}             # name -> the loaded track's entry
+_track_entries: dict[str, dict[str, "Entry"]] = {}  # track -> name -> its entry
+
+
+def track_routine(name: str, *tracks: str, ignore: str = ""):
+    """Register fn as the routine `name` in the given tracks' files. Returns
+    a function that calls the loaded track's version of `name` (as a JSR
+    from other Python code would)."""
+    def deco(fn):
+        for t in tracks:
+            TRACK_ROUTINES.setdefault(t, {})[name] = (fn, ignore)
+
+        def call(g):
+            e = _track_active.get(name)
+            if e is None:
+                raise RuntimeError(f"{name}: not in the loaded track ({getattr(g.mc, 'track', '?')})")
+            e.call(g)
+        call.__name__, call.__doc__ = name, fn.__doc__
+        return call
+    return deco
+
+
+def select_track(track: str):
+    """Put the given track's own routines into ROUTINES (taking out any other
+    track's), at their addresses in that track's file."""
+    from .track_symbols import TRACKS
+    for name, e in list(_track_active.items()):
+        if ROUTINES.get(e.addr) is e:
+            del ROUTINES[e.addr]
+    _track_active.clear()
+    entries = _track_entries.setdefault(track, {})
+    for name, (fn, ignore) in TRACK_ROUTINES.get(track, {}).items():
+        e = entries.get(name)
+        if e is None:                       # (made once, so its counts last across boots)
+            e = Entry(fn, name, 0, ignore, addr=TRACKS[track][name])
+            e.name = f"{name} ({track})"
+            e.cycles = COSTS.get(e.name, 0)
+            _counted(e)
+            entries[name] = e
+        ROUTINES[e.addr] = e
+        _track_active[name] = e
+
+
+def routine_at(addr: int):
+    """The Python routine registered at a code address, as a function to call
+    (for code that a track has re-pointed at its own routines)."""
+    e = ROUTINES.get(addr)
+    if e is None:
+        raise RuntimeError(f"no converted routine at &{addr:04X}")
+    return e.call
 
 
 class Mismatch(Exception):
@@ -362,6 +432,20 @@ class G:
         if h is not None and addr in h.planted and self.m[addr] == TRAP_OPCODE:
             return h.saved[addr]
         return self.m[addr]
+
+    def jsr_site(self, addr: int, original, original_addr: int | None = None):
+        """The JSR at code address addr, which an extra track may have
+        re-pointed at its own code (revs/game/extra_tracks.py): call
+        `original` while it still points there, else the track's routine."""
+        target = self.code16(addr + 1)
+        if self.code(addr) != 0x20:
+            raise RuntimeError(f"&{addr:04X}: not a JSR (&{self.code(addr):02X})")
+        want = original.entry.addr if original_addr is None else original_addr
+        self.jsr(original if target == want else routine_at(target))
+
+    def code16(self, addr: int) -> int:
+        """The game's own two-byte operand at a code address."""
+        return self.code(addr) | (self.code(addr + 1) << 8)
 
     def patch(self, addr: int, byte: int):
         """Write a byte into code, as self-modifying code does, keeping any
@@ -602,6 +686,7 @@ class Harness:
                  only: set[str] | None = None):
         self.mc = mc
         self.verify = verify
+        select_track(getattr(mc, "track", "Silverstone"))
         # Swap in just these routines (by name), the rest running as the
         # original: for proving changes on another release of the game, whose
         # other code differs (tools/verify_cas.py), never to skip a failure

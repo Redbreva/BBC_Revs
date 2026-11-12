@@ -1,6 +1,6 @@
 """Category: Track geometry."""
 
-from ..harness import routine
+from ..harness import routine, routine_at
 from .. import symbols as S
 from .drivers import UpdateLaps
 from .maths import Absolute8Bit, GetObjectDistance, Multiply8x8
@@ -110,7 +110,13 @@ def GetSectionCoords(g):
     m[S.zSegmentCoordOLo + x] = m[S.zTrackSectionOLo + y]
     m[S.xSegmentCoordOHi + x] = m[S.xTrackSectionOHi + y]
     m[S.zSegmentCoordOHi + x] = m[S.zTrackSectionOHi + y]
-    m[thisVectorNumber] = m[S.trackSectionFrom + y]
+    if g.code(S.GetSectionCoords + 27) == 0x20:
+        # LDA trackSectionFrom,Y here is JSR HookSectionFrom in the extra
+        # tracks (revs/game/extra_tracks.py), which returns it in A
+        g.jsr(routine_at(g.code16(S.GetSectionCoords + 28)))
+        m[thisVectorNumber] = g.a
+    else:
+        m[thisVectorNumber] = m[S.trackSectionFrom + y]
     CopySectionData(g)                      # (the 6502 code falls through)
 
 
@@ -222,7 +228,11 @@ def GetFirstSegment(g):
     else:
         g.y = m[S.sectionBehind]
         GetSectionCoords(g)
-        UpdateVectorNumber(g)
+        g.x = x
+        g.jsr_site(S.GetFirstSegment + 34, UpdateVectorNumber)   # (HookFirstSegment)
+        # The extra tracks' HookFirstSegment leaves X changed (CalcSegmentVector
+        # uses it), and the original then clears segmentFlags at that X
+        x = g.x
         a = 2
     m[S.sectionListSize] = a & 7
     g.y = m[S.objTrackSection + 23]
@@ -420,8 +430,10 @@ def GetSectionSteering(g):
     a = m[S.baseSpeed] = m[U] = m[S.trackBaseSpeed + g.x]
     a = g.lsr(g.lsr(g.lsr(m[S.trackSectionCount])))
     y = g.nz(a)
+    # LDA trackSteering,Y: the extra tracks point it at their own table
+    steering = g.code16(S.GetSectionSteering + 16)
     while True:
-        a = g.lsr(g.nz(m[S.trackSteering + y]))
+        a = g.lsr(g.nz(m[steering + y]))
         saved = g.php()                     # C = bit 0 of the input
         a = g.lsr(a)
         if not g.c:
@@ -508,6 +520,12 @@ def GetVergeAndMarkers(g):
     if not g.c:
         g.cmp(a, m[S.horizonLine])
         if g.c:
+            if g.code(S.gmar11 + 18) == 0x4C:
+                # STA horizonLine is JMP HookUpdateHorizon in the extra tracks
+                from . import extra_tracks
+                g.a, g.y = a, y
+                extra_tracks.jump_to(g, g.code16(S.gmar11 + 19))
+                return
             m[S.horizonLine] = a
             m[S.horizonListIndex] = y
     g.a, g.y = a, y
@@ -532,8 +550,12 @@ def GetTrackSegment(g):
     vectors, inner and outer coordinates and steering."""
     m = g.m
     g.a = m[S.prevSegmentIndex] = g.nz(m[S.frontSegmentIndex])
-    g.c = 0
-    g.a = g.adc(g.a, 3)
+    if g.code(S.GetTrackSegment + 4) == 0x20:
+        # CLC : ADC #3 here is JSR HookDataPointers in the extra tracks
+        g.jsr(routine_at(g.code16(S.GetTrackSegment + 5)))
+    else:
+        g.c = 0
+        g.a = g.adc(g.a, 3)
     g.cmp(g.a, 120)
     if g.c:
         g.a = g.nz(0)
@@ -542,7 +564,11 @@ def GetTrackSegment(g):
     g.a = g.nz(m[S.directionFacing])
     first_segment_done = False
     if not g.n:
-        g.a = g.nz(g.lsr(m[S.trackSectionCount]) & 0b11111000)
+        g.a = g.lsr(m[S.trackSectionCount])
+        # AND #%11111000: Donington Park and Snetterton make it LDA #n, the
+        # section that counts as halfway round
+        op, n = g.code(S.gets2 - 11), g.code(S.gets2 - 10)
+        g.a = g.nz(g.a & n if op == 0x29 else n)
         g.cmp(g.a, m[S.objTrackSection + g.x])
         if g.z:
             g.a = m[S.pastHalfway] = g.nz(1)
@@ -633,7 +659,7 @@ def GetTrackSegment(g):
         g.a = m[S.zSegmentCoordOLo + g.x] = g.adc(g.a, m[S.zSegmentCoordILo + g.x])
         g.a = g.nz(m[S.UU])
         g.a = m[S.zSegmentCoordOHi + g.x] = g.adc(g.a, m[S.zSegmentCoordIHi + g.x])
-        g.jsr(UpdateCurveVector)
+        g.jsr_site(S.gets13 - 3, UpdateCurveVector)     # (HookSegmentVector)
     g.x = g.nz(m[S.frontSegmentIndex])      # gets13
     g.a = m[S.segmentVector + g.x] = g.nz(m[S.thisVectorNumber])
     g.jsr(GetPlayerIndex)

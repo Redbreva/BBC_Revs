@@ -7,7 +7,9 @@ was. So this boots the Revs+ original (REFERENCE/.../4-reference-binaries/
 revsplus) on the oracle, swaps in only ProcessDrivingKeys (which, with
 extras.CAS on, follows the Revs+ steering code and carries AssistSteering,
 AssistSteeringKeys, SetSteeringLimit and GetSteeringAssist) and
-ProcessShiftedKeys (which reads the two extra SHIFT keys), and checks every
+ProcessShiftedKeys (which reads the two extra SHIFT keys), and
+MovePlayerOnTrack (with extras.REVSPLUS_DRIFT on, the Revs+ drift change),
+and checks every
 call of them against the original while the rest of the game runs as the
 Revs+ 6502 code. The session drives with CAS off, then on, on the keyboard
 and on the joystick, forwards and backwards.
@@ -34,7 +36,7 @@ from revs.oracle.machine import boot_revs  # noqa: E402
 from revs import symbols as sym  # noqa: E402
 
 REF = ROOT.parent / "REFERENCE"
-ONLY = {"ProcessDrivingKeys", "ProcessShiftedKeys"}
+ONLY = {"ProcessDrivingKeys", "ProcessShiftedKeys", "MovePlayerOnTrack"}
 SPACE, KEY_1, T, S, A, Q, TAB, L, SEMI, R = 99, 49, 36, 82, 66, 17, 97, 87, 88, 52
 SHIFT, F1, F2, F3, F6 = 1, 114, 115, 116, 118
 
@@ -67,7 +69,22 @@ def assist_keys(g):
 
 keyboard._assist_steering_keys = assist_keys
 
+class Drift:
+    """extras.REVSPLUS_DRIFT, counting the drifts it is asked about (it is
+    read only when the car is sliding enough to drift), and how many came in
+    a section's first three segments (where the Revs+ change applies)."""
+    def __init__(self, on=True):
+        self.on = on
+
+    def __bool__(self):
+        reached["drift (Revs+ check made)"] += 1
+        if mc.mem[sym.objSectionSegmt + mc.mem[sym.currentPlayer]] < 3:
+            reached["drift in a section's first three segments"] += 1
+        return self.on
+
+
 extras.CAS = True
+extras.REVSPLUS_DRIFT = Drift(os.environ.get("REVS_NO_DRIFT") is None)
 mc = boot_revs(REF / "revs-source-code-bbc-micro",
                font=(REF / "fonts" / "mos_font.bin").read_bytes(), variant="revsplus")
 for _ in range(100):                        # the boot, as the original, and the first menu
@@ -158,6 +175,15 @@ mc.keys_down.add(A); run(120); mc.keys_down.discard(A)
 weave()
 state("keyboard, CAS on")
 
+# Drifting: flat out, hard lock one way and the other with SPACE, over many
+# sections (the Revs+ drift change is in a section's first three segments)
+pull_away(4)
+for _ in range(10):
+    for keys in ((L, SPACE), (SEMI, SPACE)):
+        mc.keys_down.update(keys); run(35); mc.keys_down.difference_update(keys)
+mc.keys_down.discard(S); run(60)
+state("drifting")
+
 # Facing backwards: CAS only assists a car facing forwards. A spin that
 # leaves the car facing back down the track is too chancy to script, so the
 # game's own flag for it (bit 7 of directionFacing) is held set while
@@ -198,7 +224,7 @@ for e in ROUTINES.values():
 print("\nCAS code reached (in the checked calls):")
 for name in sorted(reached):
     print(f"  {reached[name]:6}  {name}")
-needed = ["AssistSteeringKeys (facing backwards, CAS on)", "AssistSteering -> keys11", "AssistSteering -> keys7", "AssistSteering -> keys10",
+needed = ["drift in a section's first three segments", "AssistSteeringKeys (facing backwards, CAS on)", "AssistSteering -> keys11", "AssistSteering -> keys7", "AssistSteering -> keys10",
           "AssistSteeringKeys", "AssistSteeringKeys (assist applied)", "SetSteeringLimit"]
 missing = [n for n in needed if not reached[n]]
 print(f"\n{len(ONLY)} routines: {len(ONLY) - failing} verified, {failing} failing; "

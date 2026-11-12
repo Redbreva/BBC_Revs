@@ -44,3 +44,9 @@ def apply(mc) -> None:
 def menu_keys() -> int:
     """Where GetMenuOption finds its keys."""
     return MENU_KEYS_SUP if CAS else S.menuKeys
+
+# The Revs+ drift change (SetPlayerDriftSup, in MovePlayerOnTrack): a slide is
+# not recorded as drift in the first three segments of a track section.
+# Taken with the extra tracks, which were tuned with it. Proved against the
+# Revs+ original by tools/verify_cas.py.
+REVSPLUS_DRIFT = False

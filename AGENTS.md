@@ -465,9 +465,10 @@ Mark's list, in the order agreed:
      own volume keys do the job).
    * `revs/pad.py` selects joystick mode once when a controller is connected, then leaves the
      choice to SHIFT+1 / SHIFT+2 (it used to force it every frame).
-2. **Key mapping** for a Mac keyboard: ask Mark which keys bother him first. Pause/resume is one
-   (SHIFT+COPY is SHIFT+End, fn + right arrow on a laptop). `docs/CONTROLS.md` describes the first
-   attempt, not this game: rewrite it as part of this item.
+2. **Key mapping** for a Mac keyboard (done, awaiting his check). Every original key still
+   works; added in `main.py`: P pauses and resumes on the track (it presses SHIFT+COPY or
+   DELETE, like the strip's toggle), ⇧→ restarts (the arrow alone steers), ⇧digit is SHIFT and
+   that function key, ⌘F toggles full screen (also a strip button, next to Hi-Res). `docs/CONTROLS.md` rewritten for this game.
 3. **Computer assisted steering (CAS)**, from the Revs+/Superior code (`IF _SUPERIOR OR _REVSPLUS`
    in the source; SHIFT-f3 off, SHIFT-f6 on), proved against the Revs+ binary
    (`4-reference-binaries/revsplus/`).

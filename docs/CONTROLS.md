@@ -1,83 +1,73 @@
-# Acornsoft REVS (Model B) — Keyboard & Bluetooth Controller Guide
+# Acornsoft REVS: controls
 
-This reference covers the **Xbox Wireless Controller**, **Sony PS5 DualSense Wireless Controller**, **Authentic 1985 BBC Model B Keyboard**, and **Function Key Strip** controls for *Acornsoft REVS*.
+The game reads the BBC Micro's keys exactly as the 1985 original did. Every original key works
+in the window; the Mac alternatives below are added on top.
 
----
+## Driving
 
-## 1. Xbox & Sony PS5 Bluetooth Controller Controls
-
-Connect your **Xbox Wireless Controller** or **Sony PS5 DualSense Controller** via Bluetooth or USB-C before or during gameplay (automatic hot-plugging is supported):
-
-| Xbox Control | PS5 DualSense Control | On Track (Driving) | In Menus / Setup / Lab |
-|---|---|---|---|
-| **Left Stick Left / Right** | **Left Stick Left / Right** | Progressive Formula 3 Steering | Adjust Wing Angles / Laps |
-| **D-Pad Left / Right** | **D-Pad Left / Right** | Digital Steering Left / Right | Adjust Values / 6502 Lab Byte `A` |
-| **D-Pad Up / Down** | **D-Pad Up / Down** | — | Navigate Menu Rows / 6502 Lab Byte `B` |
-| **RT Trigger** (or **A**) | **R2 Trigger** (or **Cross `✕`**) | Analog Throttle (Accelerate) | Confirm / Select Menu Option |
-| **LT Trigger** (or **X**) | **L2 Trigger** (or **Square `▢`**) | Analog Brake | — |
-| **Right Stick Up / Down** | **Right Stick Up / Down** | Alternative Analog Throttle / Brake | — |
-| **RB** (or **B**) | **R1** (or **Circle `◯`**) | **Shift Gear Up** (`R -> N -> 1 -> 2 -> 3 -> 4 -> 5`) | Next Silverstone Section (in Lab) / Back |
-| **LB** | **L1** | **Shift Gear Down** (`5 -> 4 -> 3 -> 2 -> 1 -> N -> R`) | Prev Silverstone Section (in Lab) |
-| **Y Button** | **Triangle `△`** | **Start Engine (`T`)** (press again at standstill in `N` for 1st Gear) | Confirm / Start Session |
-| **LS (Left Stick Click)** | **L3 (Left Stick Click)** | **Steering Amplifier** (`SPACE` — faster lock-to-lock rate) | — |
-| **RS (Right Stick Click)** | **R3 (Right Stick Click)** | Toggle **Silverstone Track Map Overlay** (`M`) | — |
-| **View Button** | **Create / Touchpad** | Return to **Main Menu / Pit Garage** (`F1`) | View 20-Driver Standings (`F8`) |
-| **Menu Button (`☰`)** | **Options Button** | Open **6502 Math & Silverstone Track Lab** (`F10`) | Toggle **6502 & Track Lab** (`F10`) |
-
-### Controller Haptic Rumble
-Both Xbox and PS5 controllers provide real-time force feedback for:
-- **Red & White Silverstone Apex Kerbs** (sharp high-frequency buzz)
-- **Grass Verges** (heavy low-frequency vibration)
-- **Tyre Skids & Oversteer Spins** (modulated scrub vibration)
-- **Wheel-to-Wheel Contact / Pit Wall Shunts** (strong impact jolt)
-
----
-
-## 2. Authentic 1985 BBC Model B Keyboard Controls
-
-Geoff Crammond's original 1985 BBC Micro key layout (`ProcessDrivingKeys` and `ProcessShiftedKeys`) is preserved alongside convenient modern arrow/number bindings:
-
-### Core Driving Keys
-| BBC Model B Key | Modern Alternative | Function |
+| Action | BBC key | Mac alternative |
 |---|---|---|
-| **`T`** | — | **Start Engine** (Starter Motor — must be pressed before driving!) |
-| **`S`** | **`Up Arrow`** | **Throttle / Accelerate** |
-| **`A`** | **`Down Arrow`** | **Brake** |
-| **`L`** | **`,` (`<`)** or **`Left Arrow`** | **Steer Left** |
-| **`;`** (or **`'`**) | **`.` (`>`)** or **`Right Arrow`** | **Steer Right** |
-| **`SPACEBAR`** | — | **Steering Amplifier** (hold while steering for faster lock rate) |
-| **`Q`** | **`W`** or **`Page Up`** | **Gear Up** (`R -> N -> 1 -> 2 -> 3 -> 4 -> 5`) |
-| **`TAB`** | **`Z`**, **`Ctrl`**, or **`Page Down`** | **Gear Down** (`5 -> 4 -> 3 -> 2 -> 1 -> N -> R`) |
-| **`1` – `5`** | — | Direct select **1st – 5th Gear** |
-| **`N`** (or **`0`**) | — | Direct select **Neutral (`N`)** |
-| **`R`** | — | Direct select **Reverse (`R`)** (when below 15 mph) |
+| Throttle | S | ↑ |
+| Brake | A | ↓ |
+| Steer left | L | ← |
+| Steer right | ; | → |
+| Steer faster (hold while steering) | SPACE | |
+| Gear up | Q | |
+| Gear down | TAB | |
+| Start the engine | T | |
 
-### Shifted & Session Commands (`ProcessShiftedKeys`)
-| Key Combination | Function |
+## Pit stop, pause and the other SHIFT keys
+
+The original reads its function keys only with SHIFT held. In the window, SHIFT and a digit
+stands for SHIFT and that function key, so no fn key is needed. The Mac's F1 to F10 keys
+(F10 for f0) work too.
+
+| Action | BBC keys | Mac keys |
+|---|---|---|
+| Pause / resume | SHIFT+COPY / DELETE | **P** (one key, on the track), or ⇧End / ⌫ |
+| Pit stop | SHIFT+f0 | ⇧0 |
+| Keyboard control | SHIFT+f1 | ⇧1 |
+| Joystick control | SHIFT+f2 | ⇧2 |
+| Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
+| Retire from the race | SHIFT+f7 | ⇧7 |
+| Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn) |
+
+## Menus
+
+| Action | Keys |
 |---|---|
-| **`Shift + P`** or **`Escape`** | Return to **Main Menu / Pit Garage** |
-| **`Shift + R`** | **Restart** Current Session / Return to Grid |
-| **`Shift + A`** | Toggle **Assisted Steering** (`ON` / `OFF`) |
-| **`Shift + S`** | Toggle **SN76489 Sound Effects** (`ON` / `OFF`) |
-| **`P`** or **`F`** | **Freeze / Pause** Simulation |
-| **`M`** | Toggle **Silverstone Circuit Minimap Overlay** |
-| **`Cmd + Q`** | Quit Application |
+| Choose an option | 1, 2, 3 (or the numeric keypad) |
+| Continue | SPACE, or RETURN |
+| Type a name or number | letters and digits; RETURN ends it, DELETE (⌫) rubs out |
 
----
+## The window
 
-## 3. BBC Function Key Strip (`F1` – `F12` or Mouse Click)
+| Action | Mac keys |
+|---|---|
+| Full screen on / off | ⌘F (or the green button) |
+| Quit | ⌘Q |
 
-The bottom of the window displays the interactive BBC Function Key Strip (you can either press `F1`–`F12` on your keyboard or click any button with the mouse/trackpad):
+The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick,
+retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, and the
+full screen switch. Clicking a button presses those keys. The toggles show what a click does
+next. The last button is kept for the Hi-Res switch (F12), still to come.
 
-- **`F1`**: Main Menu / Pits
-- **`F2`**: Start **Practice Session** at Silverstone
-- **`F3`**: Start **Qualifying Session** (set grid position against the 19 AI drivers)
-- **`F4`**: Start **Silverstone Grand Prix Race** (20-car standing start with countdown lights)
-- **`F5`**: **Wing Setup Garage** (adjust Front & Rear Wing angles `0`–`40`)
-- **`F6`**: Toggle **Assisted Steering** (`ON` / `OFF`)
-- **`F7`**: Toggle **Silverstone Track Map Overlay** (`ON` / `OFF`)
-- **`F8`**: View **20-Driver Qualifying Grid & Race Standings**
-- **`F9`**: **Restart** Current Session
-- **`F10`**: Open **Mark Moxon 6502 Disassembly & Silverstone Track Lab**
-- **`F11`**: Toggle **Authentic 1985 BBC 15 FPS** vs **Modern 60 FPS** timing
-- **`F12`**: Toggle **Authentic BBC Mode 5 (256×248)** vs **Hi-Res Vector Mode (1024×992)**
+The window keeps its proportions when you resize it.
+
+## Game controller (PS5 DualSense, Xbox and other SDL controllers)
+
+A controller is presented to the game as the BBC's analogue joystick, so the steering feel is
+the original's own joystick code. When a controller is connected the game switches to joystick
+control on the track; ⇧1 (or the strip) goes back to the keyboard, and ⇧2 back to the joystick.
+
+| Control | Does |
+|---|---|
+| Left stick left / right | Steer |
+| R2 / L2 triggers | Throttle / brake |
+| R1 / L1 | Gear up / gear down |
+| Cross (A) | The joystick's fire button, as on the BBC; continue in the menus |
+| Triangle (Y) | Start the engine (T) |
+| Options (Start) | SPACE |
+
+The original changes up a gear on the fire button only at full throttle, and down otherwise;
+R1 and L1 do that for you.

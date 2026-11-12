@@ -3,8 +3,8 @@ The function key strip under the game screen, like the card strip that sat
 above the BBC's red function keys. Each button names a key the original game
 reads, with the Mac key that presses it and the BBC key it stands for, and
 clicking it presses those keys for a few frames. The two toggles (keyboard or
-joystick, pause or resume) show what a click does next. The last button is
-kept for the F12 Hi-Res switch.
+joystick, pause or resume, full screen) show what a click does next. The last
+button is kept for the F12 Hi-Res switch.
 
 The look follows the Elite conversion's strip. Window furniture only: nothing
 here is part of the game.
@@ -22,15 +22,17 @@ F0, F1, F2, F7, COPY, DELETE, RIGHT = 33, 114, 115, 23, 106, 90, 122
 
 class Button:
     """One button: its Mac key and BBC key, its label, and the INKEY numbers
-    a click presses. A toggle has two of each, for its off and on states."""
+    a click presses (or, for a window button, the action main.py carries out).
+    A toggle has two of each, for its off and on states."""
 
     def __init__(self, mac, bbc, label, keys, on_mac=None, on_bbc=None, on_label=None,
-                 on_keys=None, state=None, enabled=True, needs_joystick=False):
+                 on_keys=None, state=None, enabled=True, needs_joystick=False, action=None):
         self.off = (mac, bbc, label, keys)
         self.on = (on_mac or mac, on_bbc or bbc, on_label or label, on_keys or keys)
         self.state = state                  # m -> bool (on), or None
         self.enabled = enabled
         self.needs_joystick = needs_joystick    # only with a controller connected
+        self.action = action
 
     def now(self, m):
         return self.on if self.state and self.state(m) else self.off
@@ -43,18 +45,22 @@ BUTTONS = [
            on_mac="⇧1", on_bbc="f1", on_label=["Use", "Keyboard"], on_keys={SHIFT, F1},
            state=lambda m: m[S.configJoystick] & 0x80, needs_joystick=True),
     Button("⇧7", "f7", ["Retire"], {SHIFT, F7}),
-    Button("⇧End", "COPY", ["Pause"], {SHIFT, COPY},
-           on_mac="⌫", on_bbc="DELETE", on_label=["Resume"], on_keys={DELETE},
+    Button("P", "⇧COPY", ["Pause"], {SHIFT, COPY},
+           on_mac="P", on_bbc="DELETE", on_label=["Resume"], on_keys={DELETE},
            state=lambda m: m[S.configPause] & 0x80),
-    Button("⇧PgDn", "⇧→", ["Restart", "Game"], {SHIFT, RIGHT}),
+    Button("⇧→", "⇧→", ["Restart", "Game"], {SHIFT, RIGHT}),
+    Button("⌘F", "", ["Full", "Screen"], set(), on_label=["Exit Full", "Screen"],
+           state=lambda m: pygame.display.is_fullscreen(), action="fullscreen"),
     Button("F12", "", ["Hi-Res", "(to come)"], set(), enabled=False),
 ]
+
+PAUSE_BUTTON = 3                            # the P key acts as this button
 
 W, H = 960, 64                              # drawn at this size, then scaled with the window
 CLICK_FRAMES = 5                            # how long a click holds the keys down
 
 
-SYMBOLS = "⇧⌫→"                             # drawn in the Mac's menu font, which has them
+SYMBOLS = "⇧⌫→⌘"                             # drawn in the Mac's menu font, which has them
 
 
 def _font(size: int, bold: bool, names=("menlo", "monaco", "sfnsmono", "dejavusansmono")):
@@ -83,10 +89,16 @@ class KeyStrip:
         i = int(x * len(BUTTONS) // W)
         return i if 0 <= i < len(BUTTONS) else None
 
-    def click(self, i: int, m) -> None:
-        if self._enabled(BUTTONS[i]):
-            self.held = set(BUTTONS[i].now(m)[3])
-            self._held_frames = CLICK_FRAMES
+    def click(self, i: int, m) -> str | None:
+        """Press button i: hold its keys down, or return its window action."""
+        b = BUTTONS[i]
+        if not self._enabled(b):
+            return None
+        if b.action:
+            return b.action
+        self.held = set(b.now(m)[3])
+        self._held_frames = CLICK_FRAMES
+        return None
 
     def tick(self) -> set[int]:
         """The INKEY numbers a click is holding down this frame."""

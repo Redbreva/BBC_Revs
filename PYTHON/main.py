@@ -17,7 +17,9 @@ Double-click "Play Revs.command" to play without a terminal.
 Keys are the original ones (see ../docs/CONTROLS.md): S throttle, A brake, L and ;
 steer, Q and TAB change gear, T start engine, SPACE amplify steering.
 The arrow keys are also mapped: Up/Down = throttle/brake, Left/Right = steer.
-SHIFT and a digit is SHIFT and that function key (SHIFT+0 is SHIFT-f0, pit stop).
+SHIFT and a digit is SHIFT and that function key (SHIFT+0 is SHIFT-f0, pit stop),
+SHIFT and the right arrow restarts, P pauses and resumes, Cmd+F is full screen.
+See ../docs/CONTROLS.md.
 A game controller is used automatically if one is connected (see revs/pad.py).
 """
 
@@ -36,7 +38,7 @@ from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness
 from revs.pad import Pad
-from revs.key_strip import KeyStrip
+from revs.key_strip import KeyStrip, PAUSE_BUTTON
 from revs import extras, gamedata
 
 K = pygame
@@ -65,10 +67,12 @@ for _pad, _top in ((K.K_KP0, K.K_0), (K.K_KP1, K.K_1), (K.K_KP2, K.K_2), (K.K_KP
     INKEY[_pad] = INKEY[_top]
 # The BBC's own right-arrow key (used with SHIFT by the game) is on Page Down
 INKEY[K.K_PAGEDOWN] = 122
-# The game reads its function keys only with SHIFT (SHIFT-f0 pit stop, and so
-# on), so SHIFT and a digit is SHIFT and that function key: no fn key needed
-FKEY = {K.K_0: 33, K.K_1: 114, K.K_2: 115, K.K_3: 116, K.K_4: 21, K.K_5: 117,
-        K.K_6: 118, K.K_7: 23, K.K_8: 119, K.K_9: 120}
+# With SHIFT held, some Mac keys stand for other BBC keys. The game reads its
+# function keys only with SHIFT (SHIFT-f0 pit stop, and so on), so SHIFT and a
+# digit is SHIFT and that function key (no fn needed); and SHIFT and the right
+# arrow is the BBC's own SHIFT and right arrow, restart (the arrow alone steers)
+SHIFTED = {K.K_0: 33, K.K_1: 114, K.K_2: 115, K.K_3: 116, K.K_4: 21, K.K_5: 117,
+           K.K_6: 118, K.K_7: 23, K.K_8: 119, K.K_9: 120, K.K_RIGHT: 122}
 
 # The window: the game's picture above the key strip. A full BBC frame (256
 # lines) would be 960x720 here, shown 4:3 as on a monitor; the driving screen
@@ -129,6 +133,13 @@ def picture(mc, surf: pygame.Surface, size: tuple[int, int]) -> tuple[pygame.Sur
     return pygame.transform.scale(surf.subsurface((0, top, video.W, lines)), (gw, gh)), 0
 
 
+def toggle_fullscreen(window) -> None:
+    if pygame.display.is_fullscreen():
+        window.set_windowed()
+    else:
+        window.set_fullscreen(True)
+
+
 def main():
     files = find_data()
     if files is None:
@@ -179,14 +190,21 @@ def main():
                 on = cx <= x < cx + cw and cy + gh <= y < cy + ch
                 strip.hover = strip.button_at((x - cx) / k) if on else None
                 if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and strip.hover is not None:
-                    strip.click(strip.hover, mc.mem)
+                    if strip.click(strip.hover, mc.mem) == "fullscreen":
+                        toggle_fullscreen(window)
             elif e.type == pygame.WINDOWLEAVE:
                 strip.hover = None
             pad.handle_event(e)
             if e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_q and e.mod & pygame.KMOD_META:
                     return
-                code = FKEY.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
+                if e.key == pygame.K_f and e.mod & pygame.KMOD_META:
+                    toggle_fullscreen(window)
+                    continue
+                if e.key == pygame.K_p and not e.mod & (pygame.KMOD_SHIFT | pygame.KMOD_META) \
+                        and not mc.ula_ctrl & 0x02:
+                    strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
+                code = SHIFTED.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
                 code = code or INKEY.get(e.key)
                 if code:
                     held[e.key] = code

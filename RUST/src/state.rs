@@ -1,0 +1,374 @@
+//! Core 6502 machine state and arithmetic/flag helpers for Acornsoft REVS.
+//!
+//! Mirrors Python's `G` class in `PYTHON/revs/harness.py` so that every
+//! transliterated routine reproduces the exact 6502 register and flag semantics.
+
+use crate::code_vars::CodeVars;
+
+/// Hardware / MOS call event recorded or handled by the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MosEvent {
+    Osbyte { a: u8, x: u8, y: u8 },
+    Osword { a: u8, x: u8, y: u8, block: [u8; 16] },
+    Oswrch { a: u8 },
+    SheilaRead { reg: u8 },
+    SheilaWrite { reg: u8, val: u8 },
+}
+
+/// Complete state passed to every transliterated REVS routine.
+pub struct GameState {
+    /// 64K BBC Micro main memory.
+    pub m: [u8; 65536],
+    /// 64K screen/shadow buffer (matches Python's `g.scr`).
+    pub scr: [u8; 65536],
+    /// Self-modifying code operands extracted into typed fields.
+    pub cv: CodeVars,
+
+    // 6502 registers
+    pub a: u8,
+    pub x: u8,
+    pub y: u8,
+    pub s: u8,
+
+    // 6502 processor status flags
+    pub c: bool,
+    pub z: bool,
+    pub n: bool,
+    pub v: bool,
+    pub i: bool,
+    pub d: bool,
+
+    /// Current upper-memory/screen page or bank selector if used.
+    pub up: u8,
+
+    /// Optional log of MOS / SHEILA calls (useful for testing and sound/OS integration).
+    pub mos_log: Vec<MosEvent>,
+    pub record_mos: bool,
+}
+
+impl Default for GameState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GameState {
+    pub fn new() -> Self {
+        Self {
+            m: [0u8; 65536],
+            scr: [0u8; 65536],
+            cv: CodeVars::default(),
+            a: 0,
+            x: 0,
+            y: 0,
+            s: 0xFF,
+            c: false,
+            z: false,
+            n: false,
+            v: false,
+            i: false,
+            d: false,
+            up: 0,
+            mos_log: Vec::new(),
+            record_mos: false,
+        }
+    }
+
+    /// Update N and Z flags from `value` and return `value`.
+    #[inline]
+    pub fn nz(&mut self, value: u8) -> u8 {
+        self.z = value == 0;
+        self.n = (value & 0x80) != 0;
+        value
+    }
+
+    /// 6502 CMP / CPX / CPY: sets C, Z, N for `reg - value`.
+    #[inline]
+    pub fn cmp(&mut self, reg: u8, value: u8) {
+        let t = (reg as i16) - (value as i16);
+        self.c = t >= 0;
+        self.nz((t & 0xFF) as u8);
+    }
+
+    /// 6502 ADC (binary mode): `a + value + C`, updating C, Z, N, V.
+    #[inline]
+    pub fn adc(&mut self, a: u8, value: u8) -> u8 {
+        let t = (a as u16) + (value as u16) + (self.c as u16);
+        let r = (t & 0xFF) as u8;
+        self.v = ((!(a ^ value) & (a ^ r)) & 0x80) != 0;
+        self.c = (t >> 8) != 0;
+        self.nz(r)
+    }
+
+    /// 6502 SBC (binary mode): `a - value - (1 - C)`, updating C, Z, N, V.
+    #[inline]
+    pub fn sbc(&mut self, a: u8, value: u8) -> u8 {
+        self.adc(a, value ^ 0xFF)
+    }
+
+    /// 6502 ADC (NMOS decimal mode): `a + value + C` in BCD with NMOS flag behaviour.
+    pub fn adc_decimal(&mut self, a: u8, value: u8) -> u8 {
+        let c_in = self.c as u16;
+        let mut lo = (a as u16 & 0x0F) + (value as u16 & 0x0F) + c_in;
+        if lo > 9 {
+            lo += 6;
+        }
+        let mut t = (a as u16 & 0xF0)
+            + (value as u16 & 0xF0)
+            + if lo > 15 { 0x10 } else { 0 }
+            + (lo & 0x0F);
+        self.z = ((a as u16 + value as u16 + c_in) & 0xFF) == 0;
+        self.n = ((t >> 7) & 1) != 0;
+        self.v = ((!(a as u16 ^ value as u16) & (a as u16 ^ t)) & 0x80) != 0;
+        if t > 0x9F {
+            t += 0x60;
+        }
+        self.c = t > 0xFF;
+        (t & 0xFF) as u8
+    }
+
+    /// 6502 SBC (NMOS decimal mode): `a - value - (1 - C)` in BCD with NMOS flag behaviour.
+    pub fn sbc_decimal(&mut self, a: u8, value: u8) -> u8 {
+        let carry = self.c as i16;
+        self.sbc(a, value);
+        let mut lo = (a as i16 & 0x0F) - (value as i16 & 0x0F) - 1 + carry;
+        let mut hi = (a as i16 >> 4) - (value as i16 >> 4);
+        if lo < 0 {
+            lo -= 6;
+            hi -= 1;
+        }
+        if hi < 0 {
+            hi -= 6;
+        }
+        (((hi << 4) | (lo & 0x0F)) & 0xFF) as u8
+    }
+
+    /// 6502 ASL: shift left 1 bit, bit 7 -> C, updates N, Z.
+    #[inline]
+    pub fn asl(&mut self, value: u8) -> u8 {
+        self.c = (value >> 7) != 0;
+        self.nz(value << 1)
+    }
+
+    /// 6502 LSR: shift right 1 bit, bit 0 -> C, updates N (0), Z.
+    #[inline]
+    pub fn lsr(&mut self, value: u8) -> u8 {
+        self.c = (value & 1) != 0;
+        self.nz(value >> 1)
+    }
+
+    /// 6502 ROL: rotate left through C, updates C, N, Z.
+    #[inline]
+    pub fn rol(&mut self, value: u8) -> u8 {
+        let t = ((value as u16) << 1) | (self.c as u16);
+        self.c = (t >> 8) != 0;
+        self.nz((t & 0xFF) as u8)
+    }
+
+    /// 6502 ROR: rotate right through C, updates C, N, Z.
+    #[inline]
+    pub fn ror(&mut self, value: u8) -> u8 {
+        let t = (value as u16) | ((self.c as u16) << 8);
+        self.c = (t & 1) != 0;
+        self.nz((t >> 1) as u8)
+    }
+
+    /// 6502 BIT: N = bit 7 of `value`, V = bit 6 of `value`, Z = `(a & value) == 0`.
+    #[inline]
+    pub fn bit(&mut self, a: u8, value: u8) {
+        self.n = (value >> 7) != 0;
+        self.v = ((value >> 6) & 1) != 0;
+        self.z = (a & value) == 0;
+    }
+
+    /// 6502 INC / INX / INY: wrapping increment, updates N, Z.
+    #[inline]
+    pub fn inc(&mut self, value: u8) -> u8 {
+        self.nz(value.wrapping_add(1))
+    }
+
+    /// 6502 DEC / DEX / DEY: wrapping decrement, updates N, Z.
+    #[inline]
+    pub fn dec(&mut self, value: u8) -> u8 {
+        self.nz(value.wrapping_sub(1))
+    }
+
+    /// Save (C, Z, N, V) flags (matches Python's `g.php()`).
+    #[inline]
+    pub fn php(&self) -> (bool, bool, bool, bool) {
+        (self.c, self.z, self.n, self.v)
+    }
+
+    /// Restore (C, Z, N, V) flags (matches Python's `g.plp()`).
+    #[inline]
+    pub fn plp(&mut self, saved: (bool, bool, bool, bool)) {
+        (self.c, self.z, self.n, self.v) = saved;
+    }
+
+    /// Read a byte from program/track code, accounting for patched track code bytes.
+    #[inline]
+    pub fn code(&self, addr: usize) -> u8 {
+        *self.cv.track_code.get(&addr).unwrap_or(&self.m[addr])
+    }
+
+    /// Read a little-endian 16-bit word from program/track code.
+    #[inline]
+    pub fn code16(&self, addr: usize) -> u16 {
+        (self.code(addr) as u16) | ((self.code(addr + 1) as u16) << 8)
+    }
+
+    /// Patch a byte in track code (matches Python's `g.patch`).
+    #[inline]
+    pub fn patch(&mut self, addr: usize, byte: u8) {
+        self.cv.track_code.insert(addr, byte);
+    }
+
+    /// Simulate a 6502 JSR stack-pointer adjustment around a routine call.
+    #[inline]
+    pub fn jsr(&mut self, f: fn(&mut GameState)) {
+        self.s = self.s.wrapping_sub(2);
+        f(self);
+        self.s = self.s.wrapping_add(2);
+    }
+
+    /// BBC MOS OSBYTE call (`A`, `X`, `Y`).
+    pub fn osbyte(&mut self) {
+        if self.record_mos {
+            self.mos_log.push(MosEvent::Osbyte {
+                a: self.a,
+                x: self.x,
+                y: self.y,
+            });
+        }
+    }
+
+    /// BBC MOS OSWORD call (`A`, parameter block at `(Y << 8) | X`).
+    pub fn osword(&mut self) {
+        if self.record_mos {
+            let addr = ((self.y as usize) << 8) | (self.x as usize);
+            let mut block = [0u8; 16];
+            for (idx, b) in block.iter_mut().enumerate() {
+                *b = self.m[(addr + idx) & 0xFFFF];
+            }
+            self.mos_log.push(MosEvent::Osword {
+                a: self.a,
+                x: self.x,
+                y: self.y,
+                block,
+            });
+        }
+    }
+
+    /// BBC MOS OSWRCH call (write character in `A`).
+    pub fn oswrch(&mut self) {
+        if self.record_mos {
+            self.mos_log.push(MosEvent::Oswrch { a: self.a });
+        }
+    }
+
+    /// Read a hardware register in SHEILA (`&FE00 + reg`).
+    pub fn sheila(&mut self, reg: u8) -> u8 {
+        if self.record_mos {
+            self.mos_log.push(MosEvent::SheilaRead { reg });
+        }
+        0
+    }
+
+    /// Write a hardware register in SHEILA (`&FE00 + reg`).
+    pub fn sheila_write(&mut self, reg: u8, val: u8) {
+        if self.record_mos {
+            self.mos_log.push(MosEvent::SheilaWrite { reg, val });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_adc_sbc_flags() {
+        let mut g = GameState::new();
+        g.c = false;
+        assert_eq!(g.adc(0x50, 0x50), 0xA0);
+        assert!(!g.c);
+        assert!(g.v);
+        assert!(g.n);
+        assert!(!g.z);
+
+        g.c = true;
+        assert_eq!(g.adc(0xFF, 0x00), 0x00);
+        assert!(g.c);
+        assert!(!g.v);
+        assert!(!g.n);
+        assert!(g.z);
+
+        g.c = true;
+        assert_eq!(g.sbc(0x50, 0x20), 0x30);
+        assert!(g.c);
+        assert!(!g.v);
+        assert!(!g.n);
+        assert!(!g.z);
+
+        g.c = true;
+        assert_eq!(g.sbc(0x80, 0x01), 0x7F);
+        assert!(g.c);
+        assert!(g.v);
+        assert!(!g.n);
+        assert!(!g.z);
+    }
+
+    #[test]
+    fn test_decimal_mode() {
+        let mut g = GameState::new();
+        g.c = false;
+        assert_eq!(g.adc_decimal(0x19, 0x01), 0x20);
+        assert!(!g.c);
+
+        g.c = false;
+        assert_eq!(g.adc_decimal(0x99, 0x01), 0x00);
+        assert!(g.c);
+        assert!(!g.z); // NMOS 6502 Z reflects binary sum 0x99 + 0x01 = 0x9A != 0
+
+        g.c = true;
+        assert_eq!(g.sbc_decimal(0x20, 0x01), 0x19);
+        assert!(g.c);
+
+        g.c = true;
+        assert_eq!(g.sbc_decimal(0x00, 0x01), 0x99);
+        assert!(!g.c);
+    }
+
+    #[test]
+    fn test_shifts_rotates_cmp_bit() {
+        let mut g = GameState::new();
+        assert_eq!(g.asl(0x81), 0x02);
+        assert!(g.c);
+        assert!(!g.n);
+        assert!(!g.z);
+
+        assert_eq!(g.lsr(0x01), 0x00);
+        assert!(g.c);
+        assert!(g.z);
+        assert!(!g.n);
+
+        g.c = true;
+        assert_eq!(g.rol(0x80), 0x01);
+        assert!(g.c);
+
+        g.c = true;
+        assert_eq!(g.ror(0x02), 0x81);
+        assert!(!g.c);
+        assert!(g.n);
+
+        g.cmp(0x10, 0x20);
+        assert!(!g.c);
+        assert!(g.n);
+        assert!(!g.z);
+
+        g.bit(0x0F, 0xC0);
+        assert!(g.n);
+        assert!(g.v);
+        assert!(g.z);
+    }
+}

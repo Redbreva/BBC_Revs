@@ -58,13 +58,14 @@ SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the ga
 | Action | Mac keys |
 |---|---|
 | Show or hide the track map (on the track) | M |
+| Self-driving tutorial (on the track): off, Novice, Competent, Pro, off | D |
 | Back to the track menu | ⌘T |
 | Full screen on / off | ⌘F (or the green button) |
 | Quit | ⌘Q |
 
 The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick, CAS,
 retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, then
-Change Track and the full screen switch. Clicking a button presses those keys. The toggles show what a click does
+Show/Hide Map, Self-Drive, Change Track and the full screen switch. Clicking a button presses those keys. The toggles show what a click does
 next. The last button is kept for the Hi-Res switch (F12), still to come.
 
 The window keeps its proportions when you resize it.
@@ -86,3 +87,18 @@ control on the track; ⇧1 (or the strip) goes back to the keyboard, and ⇧2 ba
 
 The original changes up a gear on the fire button only at full throttle, and down otherwise;
 R1 and L1 do that for you.
+
+## Self-driving tutorial
+
+On the track, **D** (or the strip's **Self-Drive** button) lets the game drive, to show you the
+lap: where to brake, how fast each bend goes, where to accelerate. Press it again to change the
+level (Novice, Competent, Pro), and once more after Pro to take the wheel back; the button shows
+the level a press changes to. A label in the sky shows the level while it drives. Use it in
+practice: it does not know about the other cars.
+
+It drives as a player with a controller would: through the game's own joystick controls, never
+by moving the car itself. **Pro** takes every bend at the car's grip and brakes as late as is
+safe. **Competent** is a little more cautious. **Novice** drives as a novice does: too slow,
+too early and too hard on the brakes for the sharp corners, but hardly slowing for the gentle
+bends. It drives down the middle of the road with a margin, so even Pro is about 15 to 20%
+slower than the game's own Professional lap times.

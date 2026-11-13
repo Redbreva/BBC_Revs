@@ -626,9 +626,45 @@ Agreed plan (13 November 2026) once the current memory refactoring is complete:
   ... could use some graphical refinement", to be done in the Hi-Res version, not now.
 * **Self-Driving / Tutorial Mode:** Drives a lap of the chosen circuit at **Novice**,
   **Competent**, or **Pro** level so the user can learn the lap, braking points, and acceleration
-  zones. Note: `tools/verify.py`'s `drive()` only sends blind timed keypresses, so this needs a
-  real track-following controller reading the game's track data (`trackSteering`, `trackSectionData`,
-  `playerSegmentIndex`) and injecting normal driving inputs.
+  zones. **Built 13-14 November 2026** (`revs/autodrive.py`; D or the strip's Self-Drive button,
+  which shows the next level; Mark checked it at Silverstone: 2:04, 1:54 and 1:49 for Novice,
+  Competent and Pro, "a decent progression"). Known limits: it visibly does not follow a racing
+  line (Mark: OK for now, refine later), and it does not know about the other cars, so it is
+  for practice sessions. What was learnt, so it is not relearnt:
+  * The computer cars are not driven by the physics at all: they are moved along the track at a
+    pace (`driverSpeed`, the section speeds `trackDriverSpeed` in their units, `carSpeedHi` =
+    2.13 x `playerSpeedHi`), with a lateral offset for "steering". Their speeds are no guide for
+    the player's car (it spins at them).
+  * Steering: in joystick mode `ProcessDrivingKeys` sets the wheel to the stick's distance from
+    centre squared / 256, a quarter of that unless SPACE is held (so 15.75 or 63 at most). The
+    wheel turns the car with curvature 0.0565 per 1000 track units per wheel unit, the same at
+    every speed (measured). So the self-driver is pure pursuit along the middle of the road
+    (`x/zSegmentCoordI/O` in the segment buffer, on the scale of `x/zPlayerCoordTop:Hi`; heading
+    `playerYawAngle`, 0 along +z), converted to a wheel position and back to a stick.
+  * Grip: speed x curvature has a ceiling (0.045 for wings 20/20, scaled by `wingSetting`) up to
+    the downforce cap (53 in `playerSpeedHi`); speed squared x curvature above it. Adding a fixed
+    surface term, or more grip (0.05), causes offs. Braking is planned at 10 (speed squared per
+    track unit; the car manages about 12). The car never goes faster than the grip allows for the
+    arc it is steering (that fixed every track at once).
+  * Tried and not taken: a racing line (shortest-path smoothing gains ~1.5 s at Silverstone and
+    Snetterton but breaks Brands Hatch and Oulton Park; minimum-curvature smoothing was unstable),
+    later gear changes, full throttle in the hold band. Reaching the Professional lap times would
+    need a measured grip curve per speed (from the game's skid state), a stable racing line and
+    trail braking.
+  * Levels change only the bends (`LEVELS`): Pro at grip speed; Competent 90%, braking planned at
+    8; Novice as Mark described a novice: sharp corners at 75%, braking planned at 5, full
+    pressure, slowing 8 below the target, gentle bends at Pro speed.
+  * The computer cars' lap times, read from the game's tables after a 5-minute qualifying
+    session at Silverstone, are whole seconds (generated, not driven): Novice class 1:30 to
+    1:50, Amateur 1:27 to 1:38, Professional 1:27 to 1:34. The game runs a race at the Novice
+    class when the player's qualifying lap is slower than the track's Novice band (1:33 at
+    Silverstone). Mark asked whether the field should be slowed; offered as an `extras` switch
+    ("easier field"), not taken yet.
+  * Proof: `tools/autodrive_test.py --track=NAME --level=LEVEL` drives practice headless and
+    reports each lap and any off (the game putting the car back). All three levels lap all six
+    tracks with no offs. Pro flying laps: Silverstone 1:44, Brands Hatch 1:50, Donington Park
+    1:26, Oulton Park 1:32, Snetterton 1:19, Nurburgring 2:04 (about 15-20% off each track's
+    own Professional time in `trackLapTimeMin/Sec`).
 * Once tested, push and release as **v1.3**.
 
 ### Phase 3 (Release 2.0) — Revs+ for modern hardware (F12 Hi-Res mode)
@@ -652,7 +688,13 @@ Mark's requirements, in his words where it matters:
 * **Realistic sky:** Replace the flat slab of blue sky with a more realistic sky (e.g., gradient /
   atmospheric sky) above the horizon line.
 * **Full Track Overlay:** Expand the v1.3 map overlay to show **all 20 drivers** on the
-  higher-resolution map.
+  higher-resolution map. **Upgrade the map itself here** (Mark, 14 November 2026, after trying it
+  on every track): it is too small, and too "point to point" (one straight chord per track
+  section), worst on Brands Hatch and the Nurburgring, where it is close to unusable (its long,
+  narrow layout leaves the map a thin sliver, with sections that double back over each other).
+  Ideas: trace the circuit segment by segment rather than section by section (step the game's
+  own segment vectors, or record the segment buffer's centre line over a lap), scale and place
+  it per track (a portrait slot for long thin circuits), and draw it with the Hi-Res polish.
 * Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md` and `PYTHON/hires/README.md` (`EngineSound`).
 * With F12 off, the game must be exactly the base version and must still pass verification.
 * Once tested, push and release as **v2.0**.
@@ -699,6 +741,8 @@ game are still to do, and still wait until the base version (and v1.2/v1.3) are 
 | `PYTHON/revs/picture.py` | The picture's own buffer (`g.scr`): the displayed bitmap bands and the mode 7 screen |
 | `PYTHON/revs/state_map.py` | Where this build keeps workspace variables (for `equiv_check.py`) |
 | `PYTHON/revs/scene.py` | The drawing interface: what each pass draws, in the game's own terms, for the Hi-Res renderer |
+| `PYTHON/revs/track_map.py` | The track map overlay (M) |
+| `PYTHON/revs/autodrive.py`, `tools/autodrive_test.py` | The self-driving tutorial (D), and its headless lap test |
 | `PYTHON/tools/scene_view.py` | Saves the BBC picture and the scene (plain shapes) side by side |
 | `PYTHON/revs/symbols.py` | Label addresses (generated) |
 | `PYTHON/revs/cycle_costs.json` | Measured 6502 time per routine (generated by verify) |

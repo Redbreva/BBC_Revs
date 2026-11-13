@@ -4,8 +4,9 @@ above the BBC's red function keys. Each button names a key the original game
 reads, with the Mac key that presses it and the BBC key it stands for, and
 clicking it presses those keys for a few frames. The toggles (keyboard or
 joystick, computer assisted steering, pause or resume, full screen) show what
-a click does next. The last
-button is kept for the F12 Hi-Res switch.
+a click does next. Two buttons are the window's own (not the game's): the
+track map (M) and the self-driving tutorial (D), whose state main.py keeps in
+WINDOW. The last button is kept for the F12 Hi-Res switch.
 
 The look follows the Elite conversion's strip. Window furniture only: nothing
 here is part of the game.
@@ -39,6 +40,19 @@ class Button:
         return self.on if self.state and self.state(m) else self.off
 
 
+# The window's own switches, set by main.py: the map shown, the self-driver's level
+WINDOW = {"map": False, "auto": None}
+AUTO_NEXT = {None: "Novice", "Novice": "Competent", "Competent": "Pro", "Pro": "Off"}
+
+
+class SelfDriveButton(Button):
+    """Self-Drive: shows the level a click (or D) changes to next."""
+
+    def now(self, m):
+        nxt = AUTO_NEXT[WINDOW["auto"]]
+        return ("D", "", ["Self-Drive", nxt], set())
+
+
 BUTTONS = [
     Button("⇧0", "f0", ["Pit", "Stop"], {SHIFT, F0}),
     # Toggles show what a click (or the key) does next
@@ -53,6 +67,9 @@ BUTTONS = [
            on_mac="P", on_bbc="DELETE", on_label=["Resume"], on_keys={DELETE},
            state=lambda m: m[S.configPause] & 0x80),
     Button("⇧→", "⇧→", ["Restart", "Game"], {SHIFT, RIGHT}),
+    Button("M", "", ["Show", "Map"], set(), on_label=["Hide", "Map"],
+           state=lambda m: WINDOW["map"], action="map"),
+    SelfDriveButton("D", "", ["Self-Drive", "Novice"], set(), action="autodrive"),
     Button("⌘T", "", ["Change", "Track"], set(), action="tracks"),
     Button("⌘F", "", ["Full", "Screen"], set(), on_label=["Exit Full", "Screen"],
            state=lambda m: pygame.display.is_fullscreen(), action="fullscreen"),
@@ -115,7 +132,7 @@ class KeyStrip:
 
     def surface(self, m, size: tuple[int, int]) -> pygame.Surface:
         """The strip drawn for the game's current state, scaled to size."""
-        state = (self.hover, tuple(b.now(m) is b.on for b in BUTTONS), frozenset(self.held),
+        state = (self.hover, tuple(self._shown(b, m) for b in BUTTONS), frozenset(self.held),
                  tuple(self._enabled(b) for b in BUTTONS))
         if state != self._drawn:
             self._draw(*state)
@@ -125,6 +142,13 @@ class KeyStrip:
             self._scaled = (size, pygame.transform.smoothscale(self._surf, size))
         return self._scaled[1]
 
+    @staticmethod
+    def _shown(b: Button, m) -> tuple:
+        """What the button shows now: (on, mac, bbc, label lines, keys)."""
+        mac, bbc, lines, keys = b.now(m)
+        on = b.now(m) is b.on or (isinstance(b, SelfDriveButton) and WINDOW["auto"] is not None)
+        return (on, mac, bbc, tuple(lines), frozenset(keys))
+
     def _enabled(self, button: Button) -> bool:
         return button.enabled and (self.joystick or not button.needs_joystick)
 
@@ -133,8 +157,8 @@ class KeyStrip:
         s.fill((16, 17, 22))
         pygame.draw.line(s, (70, 75, 95), (0, 0), (W, 0), 1)
         bw = W / len(BUTTONS)
-        for i, (button, on) in enumerate(zip(BUTTONS, on_states)):
-            mac, bbc, lines, keys = button.on if on else button.off
+        for i, (button, shown) in enumerate(zip(BUTTONS, on_states)):
+            on, mac, bbc, lines, keys = shown
             x0 = int(i * bw)
             r = pygame.Rect(x0 + 1, 3, int((i + 1) * bw) - x0 - 2, H - 6)
             lit = held and held == keys

@@ -39,8 +39,9 @@ from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness
 from revs.pad import Pad
-from revs.key_strip import KeyStrip, PAUSE_BUTTON
+from revs.key_strip import AUTO_NEXT, KeyStrip, PAUSE_BUTTON, WINDOW
 from revs.track_map import TrackMap
+from revs.autodrive import AutoDriver
 from revs import extras, gamedata, loader
 
 K = pygame
@@ -179,8 +180,8 @@ class Window:
                 action = self.strip.click(self.strip.hover, mem)
                 if action == "fullscreen":
                     self.toggle_fullscreen()
-                elif action == "tracks":
-                    return "tracks"
+                elif action in ("tracks", "map", "autodrive"):
+                    return action
         elif e.type == pygame.WINDOWLEAVE:
             self.strip.hover = None
         elif e.type == pygame.KEYDOWN and e.mod & pygame.KMOD_META:
@@ -206,6 +207,25 @@ class Window:
         self.screen.blit(self.strip.surface(mem, (cw, ch - gh)), (cx, cy + gh))
         pygame.display.flip()
         self.clock.tick(50)
+
+
+_label_font: dict = {}
+
+
+def auto_label(screen: pygame.Surface, rect: pygame.Rect, level: str):
+    """"Self-driving: <level> (D)" in the top left of the sky, below the
+    text lines."""
+    size = max(10, rect.h // 26)
+    font = _label_font.get(size)
+    if font is None:
+        font = _label_font[size] = pygame.font.SysFont("Lucida Grande", size)
+    text = font.render(f"Self-driving: {level}", True, (255, 255, 255))
+    x, y = rect.x + rect.w // 40, rect.y + rect.h * 30 // 208
+    pad = size // 4
+    box = pygame.Surface((text.get_width() + 2 * pad, text.get_height() + 2 * pad), pygame.SRCALPHA)
+    box.fill((0, 0, 0, 140))
+    screen.blit(box, (x, y))
+    screen.blit(text, (x + pad, y + pad))
 
 
 def run_loader(win: Window, files, loading_screen: bool = True) -> str | None:
@@ -260,14 +280,31 @@ def play(win: Window, files, track: str) -> str:
     pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
     held: dict[int, int] = {}
-    track_map, show_map = TrackMap(), False         # M shows the map on the track
+    track_map = TrackMap()                          # M (or the strip): the track map
+    auto = None                                     # D (or the strip): the self-driving tutorial
+    WINDOW["map"], WINDOW["auto"] = False, None
+
+    def toggle_map():
+        WINDOW["map"] = not WINDOW["map"]
+
+    def next_auto():
+        """Off, Novice, Competent, Pro, off (revs/autodrive.py)."""
+        nonlocal auto
+        level = AUTO_NEXT[WINDOW["auto"]]
+        level = None if level == "Off" else level
+        WINDOW["auto"] = level
+        auto = AutoDriver(mc, level) if level else None
     try:
         while True:
             if limit and mc.frames >= limit:
                 return "quit"
             for e in pygame.event.get():
                 action = win.handle(e, mc.mem)
-                if action:
+                if action == "map":
+                    toggle_map()
+                elif action == "autodrive":
+                    next_auto()
+                elif action:
                     return action
                 pad.handle_event(e)
                 if e.type == pygame.KEYDOWN:
@@ -275,7 +312,11 @@ def play(win: Window, files, track: str) -> str:
                         continue
                     if e.key == pygame.K_m and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
-                        show_map = not show_map
+                        toggle_map()
+                    if e.key == pygame.K_d and not e.mod & pygame.KMOD_SHIFT \
+                            and not mc.ula_ctrl & 0x02:
+                        next_auto()
+                        continue
                     if e.key == pygame.K_p and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
                         strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
@@ -289,14 +330,21 @@ def play(win: Window, files, track: str) -> str:
                         del mc.key_buffer[:-8]
                 elif e.type == pygame.KEYUP:
                     held.pop(e.key, None)
-            mc.keys_down = set(held.values()) | pad.update(mc) | strip.tick()
+            # The self-driver drives as a controller would, in place of the pad
+            driver_keys = auto.update(mc) if auto else pad.update(mc)
+            mc.keys_down = set(held.values()) | driver_keys | strip.tick()
             strip.joystick = pad.connected
 
             mc.run_frame()                              # one 50 Hz BBC frame
             on_track = not mc.ula_ctrl & 0x02
+
+            def overlay(screen, rect):
+                if WINDOW["map"]:
+                    track_map.draw(screen, rect, mc.mem)
+                if auto:
+                    auto_label(screen, rect, auto.level)
             win.show(mc, video.render(mc, frame["start"], frame["log"], win.teletext), mc.mem,
-                     (lambda screen, rect: track_map.draw(screen, rect, mc.mem))
-                     if show_map and on_track else None)
+                     overlay if on_track and (WINDOW["map"] or auto) else None)
     finally:
         mc.on_sound = None
 

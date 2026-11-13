@@ -48,7 +48,6 @@ KERB_RED, KERB_WHITE = (172, 58, 52), (214, 214, 206)
 KERB_SHARE = 0.06                   # of the road's width, just outside each edge
 FENCE = (150, 120, 84)
 TEXT = (250, 226, 60)
-WHEEL_DEGREES = 2.5                 # wheel rotation (degrees) per unit of steeringHi
 
 
 # The track view's palette: mode 5 logical colours 0 to 3 are black, red,
@@ -59,6 +58,26 @@ BBC_COLOURS = [(18, 18, 20), (196, 40, 34), (236, 236, 232), (60, 150, 60)]
 def _bbc_colour(byte: int):
     """The colour of a mode 5 pixel byte (its first pixel: bits 7 and 3)."""
     return BBC_COLOURS[((byte >> 6) & 2) | ((byte >> 3) & 1)]
+
+
+def wheel_angle(m) -> float:
+    """How far the original turns the line on its steering wheel, in degrees
+    from straight up (positive: to the right), exactly as UpdateDashboard
+    works it out: a = steering(Hi Lo) shifted left once past its direction
+    bit (bit 0 of steeringLo, set for left), so twice steeringHi; up to 37
+    the line's end is at (a, wheelPixels[a]) from the hub (wheelPixels is
+    53 x the cosine), from 38 to 60 the axes swap and it carries on (76 - a),
+    and it stops at 60: 0 to 44 degrees, then on to about 73."""
+    lo = m[S.steeringLo]
+    a = (m[S.steeringHi] << 1) | (lo >> 7)
+    if a > 60:
+        a = 60
+    if a < 38:
+        angle = math.degrees(math.atan2(a, m[S.wheelPixels + a]))
+    else:
+        b = 76 - a
+        angle = 90 - math.degrees(math.atan2(b, m[S.wheelPixels + b]))
+    return -angle if lo & 1 else angle
 
 
 def _lerp(a, b, t):
@@ -470,12 +489,10 @@ class HiResRenderer:
         g = self._font(max(8, round(lay["gear_number"]["height"] * uy))).render(name, True, (22, 22, 24))
         gx, gy = lay["gear_number"]["centre"]
         surf.blit(g, (gx * ux - g.get_width() / 2, gy * uy - g.get_height() / 2))
-        # The steering wheel, turned by the game's steering (steeringHi, the
-        # wheel position; bit 0 of steeringLo, the direction: 1 is left),
-        # turned at square scale and then stretched like the rest
-        turn = (m[S.steeringHi] + (m[S.steeringLo] & 0xFE) / 256) * WHEEL_DEGREES
-        if m[S.steeringLo] & 1:
-            turn = -turn
+        # The steering wheel, turned as far as the original turns the line on
+        # its wheel (wheel_angle), turned at square scale and then stretched
+        # like the rest
+        turn = wheel_angle(m)
         src = self.source.get("wheel.png") or self._image("wheel.png", (1, 1)) and self.source["wheel.png"]
         k = ux / lay["scale"]
         square = self._image("wheel.png", (round(src.get_width() * k), round(src.get_height() * k)))

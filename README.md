@@ -15,6 +15,13 @@ A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's p
   the game runs them natively, with no 6502 code.
 - **[`RUST/`](RUST/) — a port of the first attempt** (vector cockpit, approximate physics).
 
+**Since 1.00** the code has been free to change as long as the game plays the same, proved frame
+for frame against the frozen release 1.10 (`PYTHON/tools/equiv_check.py`): 1.10 added the Revs+
+tracks, computer assisted steering and a Mac-friendly window; 1.20 removed the self-modifying
+code and gave the picture its own buffer; 1.30 added a track map and a self-driving tutorial;
+**2.00 adds the F12 Hi-Res view** with its own cockpit and engine sound
+(`PYTHON/revs/hires.py`, drawn from `PYTHON/revs/scene.py`). Controls: [`docs/CONTROLS.md`](docs/CONTROLS.md).
+
 **Continuing the conversion:** read [`AGENTS.md`](AGENTS.md) first. It sets out the method, the batch
 loop, the mistakes already made and the order of the remaining work.
 

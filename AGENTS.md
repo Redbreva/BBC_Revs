@@ -714,11 +714,12 @@ at Silverstone; it does 1:44 today), **without losing its reliability**.
 
 ### Known bugs to fix after Phase 3 (Mark, 14 November 2026)
 
-* **Engine sound carries on into the menus after Change Track.** Pressing Change Track (or ⌘T)
-  while the engine is running leaves the engine note playing through the track menu and the next
-  track's menus, until the engine is started on the new track. Likely cause: `play()` in
-  `main.py` sets `mc.on_sound = None` on the way out but never silences the sound channels that
-  are already playing (`revs/bbc_sound.py`).
+* **Engine sound carried on into the menus after Change Track** (fixed 14 November 2026, before
+  the 2.00 release). `play()` in `main.py` disconnected the game from the sound on the way out
+  but never stopped what was sounding; it now calls `BBCSound.silence()` (which existed but was
+  never called) after stopping the Hi-Res engine. Checked in the window headless with the disk
+  audio driver: Change Track at speed leaves no channel playing, F12 on or off; with the fix
+  removed the BBC engine's channels 1 and 2 are still playing in the menu.
 * **The Pro self-driver went off twice at the Nürburgring** in Mark's window run (the headless
   test laps it cleanly). Belongs with the racing-line task above.
 
@@ -801,8 +802,15 @@ board on posts with the chicane, turn or straight symbol; the start flag chequer
 in their colours. Two traps found on the way: an object's column is a byte (200 and over is off
 the left; wrap its parts by 256), and a 0 the game draws for an object is black (its &55 marker),
 not see-through.
-To do: the wheel's turning amount. (The map's upgrade is being done separately, in
-`revs/track_map.py` only: Mark, 14 November 2026.)
+**Wheel** (14 November 2026): `hires.wheel_angle` turns the wheel exactly as far as the original
+turns the line on its wheel (`UpdateDashboard`): a = steering(Hi Lo) shifted left past its
+direction bit (bit 0 of `steeringLo`, set for left), so about twice `steeringHi`; up to 37 the
+line's end is (a, `wheelPixels[a]`), where `wheelPixels` is 53 x the cosine, so 0 to 44 degrees;
+from 38 to 60 the axes swap (76 - a) and it carries on to about 73; it stops at 60. (The first
+guess, 2.5 degrees per unit of `steeringHi`, turned it about half as far.) Checked side by side
+with the BBC dashboard at four steering positions at Brands Hatch.
+Phase 3's list is now done apart from Mark's sign-off and the v2.0 release; the Change Track sound
+bug is to fix after it.
 
 **Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
 and the sound early): the dashboard artwork and the engine sound are in `PYTHON/hires/`, with a

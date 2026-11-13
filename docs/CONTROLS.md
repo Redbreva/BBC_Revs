@@ -57,6 +57,7 @@ SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the ga
 
 | Action | Mac keys |
 |---|---|
+| Hi-Res view on / off (on the track) | F12 |
 | Show or hide the track map (on the track) | M |
 | Self-driving tutorial (on the track): off, Novice, Competent, Pro, off | D |
 | Back to the track menu | ⌘T |
@@ -66,7 +67,7 @@ SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the ga
 The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick, CAS,
 retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, then
 Show/Hide Map, Self-Drive, Change Track and the full screen switch. Clicking a button presses those keys. The toggles show what a click does
-next. The last button is kept for the Hi-Res switch (F12), still to come.
+next. The last button is the Hi-Res switch (F12).
 
 The window keeps its proportions when you resize it.
 
@@ -102,3 +103,13 @@ safe. **Competent** is a little more cautious. **Novice** drives as a novice doe
 too early and too hard on the brakes for the sharp corners, but hardly slowing for the gentle
 bends. It drives down the middle of the road with a margin, so even Pro is about 15 to 20%
 slower than the game's own Professional lap times.
+
+## Hi-Res view (F12)
+
+On the track, **F12** (or the strip's last button) switches between the original BBC picture and
+the Hi-Res view: a graded sky, the road and kerbs, Formula 3 cars, signs, the start flag and
+corner markers drawn at the window's resolution, the high-resolution 1980s F3 cockpit with its
+rev counter, gear knob and turning steering wheel, the cars behind you in the mirrors, and a
+realistic engine sound in place of the BBC's. Everything is drawn from the game's own state, so
+the cars, signs and track are exactly where the original puts them; with F12 off the game is the
+original. The menus stay as the original's.

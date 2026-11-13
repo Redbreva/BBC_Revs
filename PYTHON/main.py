@@ -362,7 +362,11 @@ def play(win: Window, files, track: str) -> str:
                      overlay if on_track and (WINDOW["map"] or auto) else None,
                      (lambda size: hires_view.frame(mc, size)) if hires else None)
     finally:
+        # Leaving the track (Change Track, ⌘T, quit): silence what is still
+        # sounding, or the engine note carries on through the menus until
+        # the next track's engine starts
         hires_sound.stop(bbc_sound)
+        bbc_sound.silence()
         mc.on_sound = None
 
 

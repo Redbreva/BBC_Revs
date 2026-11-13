@@ -829,6 +829,15 @@ game are still to do, and still wait until the base version (and v1.2/v1.3) are 
   the native runner commit) and fast-forwarded into `main`. Each later push, merge or release
   needs his say-so again: ask first.
 * End commit messages with a `Co-Authored-By:` line naming the model.
+* **Releases get a player package** (from 2.00, Mark's request): GitHub's own "Source code"
+  downloads are the whole repository (AGENTS.md, CLAUDE.md, tools, docs, `RUST/`, `SAVES/`), so
+  each release also gets `Revs-X.YY.zip`, built from the tag with `git archive --format=zip
+  --prefix=Revs-X.YY/` of `PYTHON/main.py`, `PYTHON/Play Revs.command`, `PYTHON/install_data.py`,
+  `PYTHON/requirements.txt`, `PYTHON/revs`, `PYTHON/hires/engine_sound.py` and the four
+  `PYTHON/hires/assets/` files the game loads (`dash_base.png`, `dash_glass.png`, `wheel.png`,
+  `layout.json`), plus a player `README.txt` and `CONTROLS.md` at the top (no game data: the
+  launcher fetches it). Test it unpacked away from the repository before uploading (`gh release
+  upload`), and start the notes with "To play: download Revs-X.YY.zip".
 * Report honestly. Say what was verified and how, what was not reached, and what you have not
   tested. He caught two real faults (scrambled graphics, wrong engine pitch) that screenshots of
   the wrong mode had missed; when something visual or audible changes, check it in the mixed game,

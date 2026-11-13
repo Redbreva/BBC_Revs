@@ -1,5 +1,7 @@
 pub mod code_vars;
 pub mod game;
+pub mod gamedata;
+pub mod machine;
 pub mod picture;
 pub mod state;
 pub mod symbols;

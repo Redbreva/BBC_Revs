@@ -59,6 +59,9 @@ pub struct GameState {
     /// Optional host hooks for polling wait points and OSRDCH.
     pub wait_hook: Option<fn(&mut GameState, usize)>,
     pub osrdch_hook: Option<fn(&mut GameState)>,
+
+    /// Optional BBC Micro hardware / MOS host.
+    pub host: Option<Box<crate::machine::BbcHost>>,
 }
 
 impl Default for GameState {
@@ -89,6 +92,7 @@ impl GameState {
             record_mos: false,
             wait_hook: None,
             osrdch_hook: None,
+            host: None,
         }
     }
 
@@ -271,6 +275,10 @@ impl GameState {
                 y: self.y,
             });
         }
+        if let Some(mut h) = self.host.take() {
+            h.osbyte(self);
+            self.host = Some(h);
+        }
     }
 
     /// BBC MOS OSWORD call (`A`, parameter block at `(Y << 8) | X`).
@@ -288,6 +296,10 @@ impl GameState {
                 block,
             });
         }
+        if let Some(mut h) = self.host.take() {
+            h.osword(self);
+            self.host = Some(h);
+        }
     }
 
     /// BBC MOS OSWRCH call (write character in `A`).
@@ -295,12 +307,21 @@ impl GameState {
         if self.record_mos {
             self.mos_log.push(MosEvent::Oswrch { a: self.a });
         }
+        if let Some(mut h) = self.host.take() {
+            h.oswrch(self);
+            self.host = Some(h);
+        }
     }
 
     /// Read a hardware register in SHEILA (`&FE00 + reg`).
     pub fn sheila(&mut self, reg: u8) -> u8 {
         if self.record_mos {
             self.mos_log.push(MosEvent::SheilaRead { reg });
+        }
+        if let Some(mut h) = self.host.take() {
+            let v = h.sheila_read(self, reg);
+            self.host = Some(h);
+            return v;
         }
         0
     }
@@ -310,6 +331,10 @@ impl GameState {
         if self.record_mos {
             self.mos_log.push(MosEvent::SheilaWrite { reg, val });
         }
+        if let Some(mut h) = self.host.take() {
+            h.sheila_write(self, reg, val);
+            self.host = Some(h);
+        }
     }
 
     /// Yield/poll point matching Python's `yield addr`.
@@ -317,6 +342,8 @@ impl GameState {
     pub fn wait(&mut self, addr: usize) {
         if let Some(f) = self.wait_hook {
             f(self, addr);
+        } else if self.host.is_some() {
+            crate::machine::host_wait(self, addr);
         }
     }
 
@@ -325,6 +352,8 @@ impl GameState {
     pub fn osrdch(&mut self) {
         if let Some(f) = self.osrdch_hook {
             f(self);
+        } else if self.host.is_some() {
+            crate::machine::host_osrdch(self);
         } else {
             self.c = false;
             self.a = 0;

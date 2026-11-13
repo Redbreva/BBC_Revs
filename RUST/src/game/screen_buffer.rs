@@ -102,6 +102,9 @@ pub fn CopyDashData(g: &mut GameState) {
     g.a = a;
     g.x = x;
     g.y = y;
+    if (g.m[T] & 0x80) == 0 {
+        g.cv.load_from_mem(&g.m);
+    }
 }
 
 /// `SetMarker+3` with `A` = the track line of verge buffer entry `X`.

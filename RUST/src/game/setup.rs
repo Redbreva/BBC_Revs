@@ -21,6 +21,8 @@ pub fn Entry(g: &mut GameState) {
             break;
         }
     }
+    g.cv.move_code_op = g.m[S::move2];
+    g.cv.move_code_operand = g.m[S::move2 + 1];
     SwapCode(g);
 }
 
@@ -161,6 +163,7 @@ pub fn MoveCode(g: &mut GameState) {
 /// stack pointer for restarting the game, call the track's hook code, and
 /// fall into MainLoop.
 pub fn SetupGame(g: &mut GameState) {
+    g.cv.load_from_mem(&g.m);
     g.a = g.nz(4);
     g.y = g.nz(0);
     g.x = g.nz(1);

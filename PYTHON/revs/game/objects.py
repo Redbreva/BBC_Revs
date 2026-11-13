@@ -1,7 +1,7 @@
 """Category: Drawing objects (cars, signs and corner markers)."""
 
 from ..harness import routine
-from .. import symbols as S
+from .. import scene, symbols as S
 from .drawing import FillAfterObject, FillInsideObject, ScaleObject
 from .drivers import GetPositionBehind
 from .screen_buffer import GetColour
@@ -370,6 +370,7 @@ def DrawObject(g):
     the car's colour) into the screen buffer, scaled by scaleUp, at
     (xPixelCoord, yPixelCoord). Signs that have a back are drawn again from
     the other side."""
+    scene.drawn_object(g)
     m = g.m
     m[T] = g.x
     g.x = g.nz(3)

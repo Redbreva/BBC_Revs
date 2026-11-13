@@ -576,13 +576,22 @@ Mark's list, in the order agreed:
       Found by recording every read and write of the displayed bands over the verify sessions
       on all six tracks and a random session; the equivalence check catches any missed one
       (memory's bands are zero after the boot, and the picture comes only from scr).
-   4. **A drawing interface** (deferred to a future phase at Mark's request, 13 November 2026;
-      do not start it unless he asks): separate what is drawn (track lines, objects, dashboard,
-      mirrors, text) from how, so a Hi-Res renderer can take the same calls; F12 switches
-      renderers. A start is parked on the branch `parked/step4-drawing-interface` (not proved,
-      not looked at by Mark): `revs/scene.py` records each pass's verge edges, background,
-      objects, mirrors, text and dashboard from hooks in the drawing routines, and
-      `revs/renderers.py` has the BBC renderer and a plain-shapes scene preview on F12.
+   4. **A drawing interface** (done 13 November 2026): `revs/scene.py` records what each pass
+      of the driving loop draws, in the game's own terms, from one-line hooks in the drawing
+      routines: the four verge edges as runs of (yaw, pitch, colour, drawn) points from the
+      horizon towards the car (DrawVergeEdge, DrawSegmentEdge), every object in drawing order
+      with its type, colour number, scale and pixel position (DrawObject), the fence
+      (DrawFence), the mirror segments (DrawCarInMirror), the two text lines (PrintCharacter),
+      and, when the pass is shown (DrawTrackView), the background colour of each track line,
+      the horizon, and the dashboard's values (revs, gear, speed, steering, CAS, engine,
+      lights). `mc.scene_shown` is the pass on the screen. Recording never touches the game's
+      memory or time. Units: pixel column = yaw / 64 + 80 (of 160; the view's edges are yaw
+      ±5120), track line 0 at the bottom of the view to 79 at the top (line L is on display
+      line 159 - L, frame line 175 - L as the renderer places it). `tools/scene_view.py` saves
+      the BBC picture and the scene drawn in plain shapes side by side, to check it.
+      **F12 stays unused until the Hi-Res renderer exists** (Mark, 13 November 2026): the
+      window shows only the BBC picture; the Hi-Res stage (section 8) adds the renderer that
+      draws from the scene and the F12 switch.
    The circuit map overlay will be a window layer drawn over the finished picture (like the key
    strip), reading the cars' positions, so it never touches the game's memory.
    Proof for every step: `equiv_check.py` (the game as played is 1.10), and `verify.py` (all
@@ -596,7 +605,27 @@ Mark's list, in the order agreed:
    running equiv_check or committing. (Section 6's "keep it current" applied while routines
    were being converted.)
 
-## 8. Stage two: F12 Hi-Res mode (do not start before the base version is finished)
+## 8. Roadmap: v1.2, v1.3, and v2.0 (Hi-Res mode)
+
+Agreed plan (13 November 2026) once the current memory refactoring is complete:
+
+### Release 1.2 — Revs+ with Improved memory management
+* Finish Step 4 of the memory map work (the drawing interface in `revs/scene.py`, separating
+  *what* is drawn from *how* it is drawn), prove with `equiv_check.py` and the verify suite,
+  push to `origin`, and tag/release as **v1.2**.
+
+### Phase 2 (Release 1.3) — Revs+ with additional features
+* **Toggleable Track Overlay:** A window overlay (drawn over the finished picture like `key_strip.py`,
+  never touching game memory) showing the plan view of the current circuit with the player's
+  location marked. Kept to the player only in 1.3 to avoid clutter at BBC resolution.
+* **Self-Driving / Tutorial Mode:** Drives a lap of the chosen circuit at **Novice**,
+  **Competent**, or **Pro** level so the user can learn the lap, braking points, and acceleration
+  zones. Note: `tools/verify.py`'s `drive()` only sends blind timed keypresses, so this needs a
+  real track-following controller reading the game's track data (`trackSteering`, `trackSectionData`,
+  `playerSegmentIndex`) and injecting normal driving inputs.
+* Once tested, push and release as **v1.3**.
+
+### Phase 3 (Release 2.0) — Revs+ for modern hardware (F12 Hi-Res mode)
 
 Mark's requirements, in his words where it matters:
 
@@ -609,16 +638,25 @@ Mark's requirements, in his words where it matters:
 * The moving parts (rev counter needle, gear indicator, steering wheel, mirror contents, tyres) are
   drawn over the bitmap from the same game state the original uses.
 * Hi-Res track graphics must be drawn from the game's own state (the track segment and verge data
-  and object positions the converted routines produce), not from a second model of the track.
-* Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md`.
+  and object positions the converted routines produce, via `revs/scene.py`), not from a second
+  model of the track.
+* **Hi-Res trackside objects & AI cars:** Render trackside objects (road signs, posts, etc.) and
+  AI cars in higher resolution to improve aesthetics while keeping their positions and scales
+  driven by the game's own state.
+* **Realistic sky:** Replace the flat slab of blue sky with a more realistic sky (e.g., gradient /
+  atmospheric sky) above the horizon line.
+* **Full Track Overlay:** Expand the v1.3 map overlay to show **all 20 drivers** on the
+  higher-resolution map.
+* Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md` and `PYTHON/hires/README.md` (`EngineSound`).
 * With F12 off, the game must be exactly the base version and must still pass verification.
+* Once tested, push and release as **v2.0**.
 
 **Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
 and the sound early): the dashboard artwork and the engine sound are in `PYTHON/hires/`, with a
 preview app. Read `PYTHON/hires/README.md` before doing anything on this stage. Use those assets;
 do not redesign them unless Mark asks: he approved both the look and the sound that day. The
-Hi-Res track graphics, the mirrors, the F12 switch and wiring any of it into the game are still to
-do, and still wait until the base version is finished.
+Hi-Res track graphics, objects/cars, sky, mirrors, the F12 switch and wiring any of it into the
+game are still to do, and still wait until the base version (and v1.2/v1.3) are finished.
 
 ## 9. Working with Mark
 
@@ -654,6 +692,8 @@ do, and still wait until the base version is finished.
 | `PYTHON/revs/code_vars.py` | The values the original keeps in its own code, by name (`g.cv`): plain, or mirrored into the code for verify |
 | `PYTHON/revs/picture.py` | The picture's own buffer (`g.scr`): the displayed bitmap bands and the mode 7 screen |
 | `PYTHON/revs/state_map.py` | Where this build keeps workspace variables (for `equiv_check.py`) |
+| `PYTHON/revs/scene.py` | The drawing interface: what each pass draws, in the game's own terms, for the Hi-Res renderer |
+| `PYTHON/tools/scene_view.py` | Saves the BBC picture and the scene (plain shapes) side by side |
 | `PYTHON/revs/symbols.py` | Label addresses (generated) |
 | `PYTHON/revs/cycle_costs.json` | Measured 6502 time per routine (generated by verify) |
 | `PYTHON/revs/bbc_sound.py` | BBC SOUND and ENVELOPE, SN76489 output |

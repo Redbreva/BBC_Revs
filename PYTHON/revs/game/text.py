@@ -1,7 +1,7 @@
 """Category: Text."""
 
 from ..harness import routine
-from .. import symbols as S
+from .. import scene, symbols as S
 from ..picture import in_bitmap
 from .drawing import GetScreenAddress_minus2
 from .drivers import AddTimeToTimer, GetDriverAddress, ZeroTimer
@@ -98,6 +98,7 @@ def PrintCharacter(g):
         g.oswrch()
         return
     m[S.characterDef] = g.a
+    scene.character(g, g.a)
     g.a = g.nz(0)
     m[S.W] = 0
     _print_character(g)

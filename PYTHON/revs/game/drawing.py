@@ -1,7 +1,7 @@
 """Categories: Drawing the track, Drawing pixels, Dashboard."""
 
 from ..harness import routine, routine_at
-from .. import symbols as S
+from .. import scene, symbols as S
 from ..code_vars import DRAW_BYTE_INDEX, draw_byte_addr
 from .maths import Absolute16Bit
 from .screen_buffer import CheckDashData, DrawGrassLeft, DrawGrassRight, GetColour
@@ -296,6 +296,7 @@ def DrawCarInMirror(g):
     """Draw the lines N to A - 1 of mirror segment Y as a car (randomly
     speckled, and blank with the engine off), and the rest as mirror; or
     clear the segment if A = 0. Y is preserved."""
+    scene.mirror(g, g.y, g.m[S.N], g.a)
     m = g.m
     m[S.RR] = g.a
     m[S.G] = g.y
@@ -1173,6 +1174,7 @@ def DrawSegmentEdge(g):
     buffer, setting up the edge routines (their entry/exit steps, colours
     and background) first. A is the index into vergePixelMask. Does nothing
     if C is set on entry."""
+    scene.verge_point(g, g.x, g.y, g.a, not g.c)
     m = g.m
     entry_flags = g.php()
     m[S.pixelMaskIndex] = g.a
@@ -1379,6 +1381,7 @@ def DrawVergeEdge(g):
     2 rightVergeStart, 3 rightGrassStart) into the screen buffer, from
     verge buffer entry A to vergeBufferEnd, choosing each segment's colour
     from the verge marks and the depth of field."""
+    scene.verge_edge(g, g.y)
     m = g.m
     m[S.vergeType] = g.y
     a = m[S.prevPitchIndex] = g.a
@@ -1566,6 +1569,7 @@ def DrawTrack(g):
     """Draw the track into the screen buffer: map the left and right verges
     to track lines, draw their four edges, and fill in the background to
     each side."""
+    scene.new_pass(g)
     m = g.m
     m[P] = g.nz(0x80)
     g.c = 0
@@ -1626,6 +1630,7 @@ def DrawTrackView(g):
     dashboard, then those that fit around the dashboard and the tyres. It
     stops each line early by turning one DRAW_BYTE copy's STA into an RTS,
     and puts the code back as it was at the end."""
+    scene.show(g)
     m, cv = g.m, g.cv
     g.a = g.nz(0)
     m[P] = m[R] = g.a

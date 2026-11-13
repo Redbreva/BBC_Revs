@@ -1,7 +1,7 @@
 """Category: Screen buffer."""
 
 from ..harness import routine
-from .. import code_vars, symbols as S
+from .. import code_vars, scene, symbols as S
 from ..picture import in_bitmap
 from ..symbols import P, Q, R, T, U, V, UU, backgroundColour, dashDataOffset
 
@@ -314,6 +314,7 @@ def _gcol14(g):
 def DrawFence(g):
     """Fill the track view in the screen buffer with the fence (sky pixels
     above the horizon, grass below), as when the car crashes into it."""
+    scene.fence(g)
     m = g.m
     m[S.playerMoving] = m[T] = m[P] = 0
     x, y = g.x, g.y

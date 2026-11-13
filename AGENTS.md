@@ -669,6 +669,11 @@ Agreed plan (13 November 2026) once the current memory refactoring is complete:
 
 ### Separate task: a racing line for the self-driver (any time; Mark, 14 November 2026)
 
+**Done 14 November 2026** in a separate session (commit `9204d2b`, "Add offline
+minimum-curvature racing lines and trail braking to self-driver": `revs/autodrive.py` and
+`revs/racing_lines.json`). Mark's test run at Silverstone: Pro 1:30, Novice 1:34. The brief below
+is kept for the record; the Nürburgring offs noted under "Known bugs" were seen before this work.
+
 A self-contained task for its own session (Mark suggested a stronger model might suit it). Read
 the "Self-Driving / Tutorial Mode" notes above first: they record what is measured and what was
 tried. The aim: the self-driver (`revs/autodrive.py`) follows a proper racing line (wide in, the
@@ -745,6 +750,9 @@ Mark's requirements, in his words where it matters:
   Ideas: trace the circuit segment by segment rather than section by section (step the game's
   own segment vectors, or record the segment buffer's centre line over a lap), scale and place
   it per track (a portrait slot for long thin circuits), and draw it with the Hi-Res polish.
+  **Done 14 November 2026** in a separate session (commit `ed37049`, "Upgrade track map overlay
+  to segment-by-segment layout and all 20 drivers": `revs/track_map.py` and
+  `revs/track_circuits.json`); Mark checked it in the window with all the drivers' markers.
 * Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md` and `PYTHON/hires/README.md` (`EngineSound`).
 * With F12 off, the game must be exactly the base version and must still pass verification.
 * Once tested, push and release as **v2.0**.

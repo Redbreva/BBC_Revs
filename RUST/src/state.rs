@@ -4,6 +4,7 @@
 //! transliterated routine reproduces the exact 6502 register and flag semantics.
 
 use crate::code_vars::CodeVars;
+use crate::track_symbols::Track;
 
 /// Hardware / MOS call event recorded or handled by the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +42,9 @@ pub struct GameState {
     /// Current upper-memory/screen page or bank selector if used.
     pub up: u8,
 
+    /// Loaded track (Silverstone or one of the 5 extra tracks).
+    pub track: Track,
+
     /// Optional log of MOS / SHEILA calls (useful for testing and sound/OS integration).
     pub mos_log: Vec<MosEvent>,
     pub record_mos: bool,
@@ -69,6 +73,7 @@ impl GameState {
             i: false,
             d: false,
             up: 0,
+            track: Track::Silverstone,
             mos_log: Vec::new(),
             record_mos: false,
         }
@@ -231,9 +236,16 @@ impl GameState {
         self.s = self.s.wrapping_add(2);
     }
 
-    /// Call `default_fn` via `jsr` (extra-track JSR patching can be wired here later).
+    /// Call `default_fn` via `jsr`, or the patched extra-track routine if `site_addr` was patched.
     #[inline]
-    pub fn jsr_site(&mut self, _site_addr: usize, default_fn: fn(&mut GameState)) {
+    pub fn jsr_site(&mut self, site_addr: usize, default_fn: fn(&mut GameState)) {
+        if self.track != Track::Silverstone && self.code(site_addr) == 0x20 {
+            let target = self.code16(site_addr + 1) as usize;
+            if let Some(track_fn) = crate::game::extra_tracks::routine_at(self.track, target) {
+                self.jsr(track_fn);
+                return;
+            }
+        }
         self.jsr(default_fn);
     }
 

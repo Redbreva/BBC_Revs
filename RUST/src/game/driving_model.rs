@@ -1041,7 +1041,11 @@ pub fn ApplyElevation(g: &mut GameState) {
 
     // Part 5: the player's y-coordinate, and speed as the other cars see it
     let shifts = if g.code(S::elev18 + 2) == 0x20 {
-        panic!("extra_tracks HookSlopeJump not yet ported");
+        g.a = a;
+        let target = g.code16(S::elev18 + 3) as usize;
+        crate::game::extra_tracks::call_at(g, target);
+        a = g.a;
+        1
     } else {
         2
     };

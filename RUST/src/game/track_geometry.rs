@@ -128,7 +128,8 @@ pub fn GetSectionCoords(g: &mut GameState) {
     g.m[S::xSegmentCoordOHi + x] = g.m[S::xTrackSectionOHi + y];
     g.m[S::zSegmentCoordOHi + x] = g.m[S::zTrackSectionOHi + y];
     if g.code(S::GetSectionCoords + 27) == 0x20 {
-        panic!("extra_tracks HookSectionFrom not yet ported");
+        let target = g.code16(S::GetSectionCoords + 28) as usize;
+        crate::game::extra_tracks::call_at(g, target);
     } else {
         g.m[thisVectorNumber] = g.m[S::trackSectionFrom + y];
     }
@@ -661,7 +662,11 @@ pub fn GetVergeAndMarkers(g: &mut GameState) {
         g.cmp(a, hl);
         if g.c {
             if g.code(S::gmar11 + 18) == 0x4C {
-                panic!("extra_tracks HookUpdateHorizon not yet ported");
+                g.a = a;
+                g.y = y_slp;
+                let target = g.code16(S::gmar11 + 19) as usize;
+                crate::game::extra_tracks::jump_to(g, target);
+                return;
             }
             g.m[S::horizonLine] = a;
             g.m[S::horizonListIndex] = y_slp;
@@ -687,7 +692,9 @@ pub fn GetTrackSegment(g: &mut GameState) {
     g.m[S::prevSegmentIndex] = fsi;
     g.a = fsi;
     if g.code(S::GetTrackSegment + 4) == 0x20 {
-        panic!("extra_tracks HookDataPointers not yet ported");
+        let target = g.code16(S::GetTrackSegment + 5) as usize;
+        crate::game::extra_tracks::call_at(g, target);
+        g.a = g.nz(g.a);
     } else {
         g.c = false;
         g.a = g.adc(g.a, 3);

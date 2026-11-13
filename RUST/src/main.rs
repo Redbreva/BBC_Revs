@@ -3,6 +3,7 @@ pub mod game;
 pub mod picture;
 pub mod state;
 pub mod symbols;
+pub mod track_symbols;
 
 fn main() {
     let _g = state::GameState::new();

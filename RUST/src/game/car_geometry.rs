@@ -799,7 +799,11 @@ pub fn GetSegmentAngles(g: &mut GameState) {
                     g.a = a;
                     g.cmp(a, 20);
                     if g.code(S::gseg13 - 5) == 0x4C {
-                        panic!("extra_tracks HookFieldOfView not yet ported");
+                        let target = g.code16(S::gseg13 - 4) as usize;
+                        if crate::game::extra_tracks::jump_to(g, target) != Some("gseg13") {
+                            return;
+                        }
+                        a = g.a;
                     } else {
                         if g.c {
                             return;
@@ -1076,7 +1080,10 @@ pub fn GetTrackAndMarkers(g: &mut GameState) {
     }
     g.m[S::yVergeRight + y as usize] = a;
     if g.code(S::gtrm2 + 3) == 0x20 {
-        panic!("extra_tracks HookFixHorizon not yet ported");
+        g.a = a;
+        g.y = y;
+        let target = g.code16(S::gtrm2 + 4) as usize;
+        crate::game::extra_tracks::call_at(g, target);
     } else {
         g.m[S::yVergeLeft + y as usize] = a;
         g.y = y;

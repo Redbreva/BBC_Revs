@@ -2,6 +2,7 @@ pub mod car_geometry;
 pub mod drawing;
 pub mod drivers;
 pub mod driving_model;
+pub mod extra_tracks;
 pub mod keyboard;
 pub mod main_loop;
 pub mod maths;

@@ -30,7 +30,10 @@ pub fn UpdateBackground(g: &mut GameState) {
     if g.n {
         y = g.dec(y);
         if g.code(S::upba1 + 1) == 0x20 {
-            panic!("extra_tracks HookBackground not yet ported");
+            g.y = y;
+            let target = g.code16(S::upba1 + 2) as usize;
+            crate::game::extra_tracks::call_at(g, target);
+            a = g.nz(g.a);
         } else {
             a = g.nz(g.m[backgroundColour + y as usize]);
         }

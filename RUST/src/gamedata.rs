@@ -58,11 +58,9 @@ fn candidate_dirs() -> Vec<PathBuf> {
         }
     }
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
-            dirs.push(d.join("Data"));
-            if let Some(p) = d.parent() {
-                dirs.push(p.join("Data"));
-            }
+        for ancestor in exe.ancestors().skip(1).take(5) {
+            dirs.push(ancestor.join("Data"));
+            dirs.push(ancestor.join("PYTHON/Data"));
         }
     }
     dirs

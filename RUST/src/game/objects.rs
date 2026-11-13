@@ -717,3 +717,4 @@ pub fn DrawCars(g: &mut GameState) {
     g.x = g.nz(g.m[S::positionAhead]);
     g.jsr(DrawCarInPosition);
 }
+

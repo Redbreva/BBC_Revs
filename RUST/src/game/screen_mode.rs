@@ -306,3 +306,4 @@ pub fn ScreenHandler(g: &mut GameState) {
     g.a = g.m[0xFC];
     g.nz(g.a);
 }
+

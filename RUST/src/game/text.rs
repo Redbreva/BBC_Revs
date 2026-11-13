@@ -721,3 +721,4 @@ pub fn PrintDriverTable(g: &mut GameState) {
     g.a = g.nz(saved);
     g.jsr(WaitForSpaceReturn);
 }
+

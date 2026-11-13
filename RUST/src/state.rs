@@ -231,6 +231,12 @@ impl GameState {
         self.s = self.s.wrapping_add(2);
     }
 
+    /// Call `default_fn` via `jsr` (extra-track JSR patching can be wired here later).
+    #[inline]
+    pub fn jsr_site(&mut self, _site_addr: usize, default_fn: fn(&mut GameState)) {
+        self.jsr(default_fn);
+    }
+
     /// BBC MOS OSBYTE call (`A`, `X`, `Y`).
     pub fn osbyte(&mut self) {
         if self.record_mos {

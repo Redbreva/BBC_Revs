@@ -164,4 +164,62 @@ impl CodeVars {
             self.draw_byte_op[i] = Self::r8(m, tc, draw_byte_addr(i) + 15);
         }
     }
+
+    /// Return `{code_addr: byte}` for all non-boot self-modifying code operands
+    /// (used by `CopyDashData` when parking code in the dash data block tails).
+    pub fn carried(&self) -> HashMap<usize, u8> {
+        let mut out = HashMap::new();
+        macro_rules! put8 {
+            ($addr:expr, $v:expr) => {
+                out.insert($addr, $v);
+            };
+        }
+        macro_rules! put16 {
+            ($addr:expr, $v:expr) => {
+                let v: u16 = $v;
+                out.insert($addr, (v & 0xFF) as u8);
+                out.insert($addr + 1, (v >> 8) as u8);
+            };
+        }
+        put16!(S::maps5 + 1, self.segment_table);
+        put8!(S::edge7 + 1, self.tyre_edge_pointer);
+        put8!(S::edge11 + 1, self.tyre_edge_branch);
+        put8!(S::edge6 + 1, self.tyre_edge_black);
+        put16!(S::edge9 + 1, self.tyre_edge_block);
+        put8!(S::dlin2, self.dash_line_short_step);
+        put8!(S::dlin8, self.dash_line_step);
+        put8!(S::verl1, self.verge_left_step_in);
+        put8!(S::verb1, self.verge_right_step_in);
+        put8!(S::verl5, self.verge_left_step_out);
+        put8!(S::verb5, self.verge_right_step_out);
+        put16!(S::verl2 + 1, self.verge_left_table);
+        put16!(S::verb2 + 1, self.verge_right_table);
+        put8!(S::strl11, self.steep_left_step);
+        put8!(S::stlr1 + 1, self.steep_right_entry);
+        put8!(S::strl1 + 1, self.steep_left_entry);
+        put8!(S::shlr1 + 1, self.shallow_right_entry);
+        put8!(S::shrl1 + 1, self.shallow_left_entry);
+        put8!(S::DrawGrassLeft, self.grass_left_op);
+        put8!(S::DrawGrassRight, self.grass_right_op);
+        put8!(S::byte3, self.track_bytes_end_op);
+        put8!(S::view3 + 1, self.view3);
+        put8!(S::view4 + 1, self.view4);
+        put8!(S::view6 + 1, self.view6);
+        put8!(S::view8 + 1, self.view8);
+        put8!(S::view9 + 1, self.view9);
+        put8!(S::view13 + 1, self.view13);
+        put8!(S::view14 + 1, self.view14);
+        put8!(S::view15 + 1, self.view15);
+        put8!(S::view17 + 1, self.view17);
+        put8!(S::view20 + 1, self.view20);
+        put8!(S::view21 + 1, self.view21);
+        put8!(S::view22 + 1, self.view22);
+        put16!(S::draw27 + 1, self.object_fill_block);
+        put8!(S::gsec11 + 7, self.section_angles_limit);
+        put8!(S::dobj4 - 1, self.object_horizon_line);
+        for i in 0..40 {
+            out.insert(draw_byte_addr(i) + 15, self.draw_byte_op[i]);
+        }
+        out
+    }
 }

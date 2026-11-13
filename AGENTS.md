@@ -576,8 +576,13 @@ Mark's list, in the order agreed:
       Found by recording every read and write of the displayed bands over the verify sessions
       on all six tracks and a random session; the equivalence check catches any missed one
       (memory's bands are zero after the boot, and the picture comes only from scr).
-   4. **A drawing interface**: separate what is drawn (track lines, objects, dashboard, mirrors,
-      text) from how, so a Hi-Res renderer can take the same calls; F12 switches renderers.
+   4. **A drawing interface** (deferred to a future phase at Mark's request, 13 November 2026;
+      do not start it unless he asks): separate what is drawn (track lines, objects, dashboard,
+      mirrors, text) from how, so a Hi-Res renderer can take the same calls; F12 switches
+      renderers. A start is parked on the branch `parked/step4-drawing-interface` (not proved,
+      not looked at by Mark): `revs/scene.py` records each pass's verge edges, background,
+      objects, mirrors, text and dashboard from hooks in the drawing routines, and
+      `revs/renderers.py` has the BBC renderer and a plain-shapes scene preview on F12.
    The circuit map overlay will be a window layer drawn over the finished picture (like the key
    strip), reading the cars' positions, so it never touches the game's memory.
    Proof for every step: `equiv_check.py` (the game as played is 1.10), and `verify.py` (all

@@ -725,7 +725,14 @@ mod tests {
 
     #[test]
     fn test_headless_boot_menu_and_practice_drive() {
-        let data = GameData::load(Track::Silverstone).expect("GameData::load Silverstone");
+        let data = GameData::load(Track::Silverstone)
+            .or_else(|_| {
+                GameData::load_from_dir(
+                    std::path::Path::new("../PYTHON/Data"),
+                    Track::Silverstone,
+                )
+            })
+            .expect("GameData::load Silverstone");
         let cb: FrameCallback = Box::new(|g, h, snap| {
             match snap.frame_num {
                 10 => {

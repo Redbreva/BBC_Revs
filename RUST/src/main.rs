@@ -192,7 +192,7 @@ fn main() {
         }
     }
 
-    let data = GameData::load(track).unwrap_or_else(|e| {
+    let data = GameData::load_or_prompt(track).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });

@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod code_vars;
 pub mod game;
 pub mod gamedata;
@@ -6,9 +7,289 @@ pub mod picture;
 pub mod state;
 pub mod symbols;
 pub mod track_symbols;
+pub mod video;
 
-fn main() {
-    let _g = state::GameState::new();
-    println!("Acornsoft REVS (Rust conversion in progress)");
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use minifb::{Key, KeyRepeat, Window, WindowOptions};
+
+use crate::audio::BbcAudio;
+use crate::gamedata::{track_from_name, GameData};
+use crate::machine::{run_revs, FrameCallback};
+use crate::track_symbols::Track;
+use crate::video::{render_to_window, BBC_H, BBC_W, TT_H, TT_W, WIN_H, WIN_W};
+
+fn key_to_inkey(k: Key, shift: bool) -> Option<u8> {
+    if shift {
+        match k {
+            Key::Key0 => return Some(33),
+            Key::Key1 => return Some(114),
+            Key::Key2 => return Some(115),
+            Key::Key3 => return Some(116),
+            Key::Key4 => return Some(21),
+            Key::Key5 => return Some(117),
+            Key::Key6 => return Some(118),
+            Key::Key7 => return Some(23),
+            Key::Key8 => return Some(119),
+            Key::Key9 => return Some(120),
+            Key::Right => return Some(122),
+            _ => {}
+        }
+    }
+    match k {
+        Key::Space => Some(99),
+        Key::Enter | Key::NumPadEnter => Some(74),
+        Key::Tab => Some(97),
+        Key::Escape => Some(113),
+        Key::Backspace | Key::Delete => Some(90),
+        Key::LeftShift | Key::RightShift => Some(1),
+        Key::LeftCtrl | Key::RightCtrl => Some(2),
+        Key::Key1 | Key::NumPad1 => Some(49),
+        Key::Key2 | Key::NumPad2 => Some(50),
+        Key::Key3 | Key::NumPad3 => Some(18),
+        Key::Key4 | Key::NumPad4 => Some(19),
+        Key::Key5 | Key::NumPad5 => Some(20),
+        Key::Key6 | Key::NumPad6 => Some(53),
+        Key::Key7 | Key::NumPad7 => Some(37),
+        Key::Key8 | Key::NumPad8 => Some(22),
+        Key::Key9 | Key::NumPad9 => Some(39),
+        Key::Key0 | Key::NumPad0 => Some(40),
+        Key::A => Some(66),
+        Key::B => Some(101),
+        Key::C => Some(83),
+        Key::D => Some(51),
+        Key::E => Some(35),
+        Key::F => Some(68),
+        Key::G => Some(84),
+        Key::H => Some(85),
+        Key::I => Some(38),
+        Key::J => Some(70),
+        Key::K => Some(71),
+        Key::L => Some(87),
+        Key::M => Some(102),
+        Key::N => Some(86),
+        Key::O => Some(55),
+        Key::P => Some(56),
+        Key::Q => Some(17),
+        Key::R => Some(52),
+        Key::S => Some(82),
+        Key::T => Some(36),
+        Key::U => Some(54),
+        Key::V => Some(100),
+        Key::W => Some(34),
+        Key::X => Some(67),
+        Key::Y => Some(69),
+        Key::Z => Some(98),
+        Key::Semicolon => Some(88),
+        Key::Apostrophe => Some(73),
+        Key::Comma => Some(103),
+        Key::Period | Key::NumPadDot => Some(104),
+        Key::Slash => Some(105),
+        Key::F10 => Some(33),
+        Key::F1 => Some(114),
+        Key::F2 => Some(115),
+        Key::F3 => Some(116),
+        Key::F4 => Some(21),
+        Key::F5 => Some(117),
+        Key::F6 => Some(118),
+        Key::F7 => Some(23),
+        Key::End => Some(106),
+        Key::PageDown => Some(122),
+        // Modern arrow aliases
+        Key::Up => Some(82),
+        Key::Down => Some(66),
+        Key::Left => Some(87),
+        Key::Right => Some(88),
+        _ => None,
+    }
 }
 
+fn key_to_ascii(k: Key, shift: bool) -> Option<u8> {
+    match k {
+        Key::Enter | Key::NumPadEnter => Some(b'\r'),
+        Key::Space => Some(b' '),
+        Key::Backspace | Key::Delete => Some(127),
+        Key::Escape => Some(27),
+        Key::Key0 | Key::NumPad0 => Some(b'0'),
+        Key::Key1 | Key::NumPad1 => Some(b'1'),
+        Key::Key2 | Key::NumPad2 => Some(b'2'),
+        Key::Key3 | Key::NumPad3 => Some(b'3'),
+        Key::Key4 | Key::NumPad4 => Some(b'4'),
+        Key::Key5 | Key::NumPad5 => Some(b'5'),
+        Key::Key6 | Key::NumPad6 => Some(b'6'),
+        Key::Key7 | Key::NumPad7 => Some(b'7'),
+        Key::Key8 | Key::NumPad8 => Some(b'8'),
+        Key::Key9 | Key::NumPad9 => Some(b'9'),
+        Key::A => Some(if shift { b'A' } else { b'a' }),
+        Key::B => Some(if shift { b'B' } else { b'b' }),
+        Key::C => Some(if shift { b'C' } else { b'c' }),
+        Key::D => Some(if shift { b'D' } else { b'd' }),
+        Key::E => Some(if shift { b'E' } else { b'e' }),
+        Key::F => Some(if shift { b'F' } else { b'f' }),
+        Key::G => Some(if shift { b'G' } else { b'g' }),
+        Key::H => Some(if shift { b'H' } else { b'h' }),
+        Key::I => Some(if shift { b'I' } else { b'i' }),
+        Key::J => Some(if shift { b'J' } else { b'j' }),
+        Key::K => Some(if shift { b'K' } else { b'k' }),
+        Key::L => Some(if shift { b'L' } else { b'l' }),
+        Key::M => Some(if shift { b'M' } else { b'm' }),
+        Key::N => Some(if shift { b'N' } else { b'n' }),
+        Key::O => Some(if shift { b'O' } else { b'o' }),
+        Key::P => Some(if shift { b'P' } else { b'p' }),
+        Key::Q => Some(if shift { b'Q' } else { b'q' }),
+        Key::R => Some(if shift { b'R' } else { b'r' }),
+        Key::S => Some(if shift { b'S' } else { b's' }),
+        Key::T => Some(if shift { b'T' } else { b't' }),
+        Key::U => Some(if shift { b'U' } else { b'u' }),
+        Key::V => Some(if shift { b'V' } else { b'v' }),
+        Key::W => Some(if shift { b'W' } else { b'w' }),
+        Key::X => Some(if shift { b'X' } else { b'x' }),
+        Key::Y => Some(if shift { b'Y' } else { b'y' }),
+        Key::Z => Some(if shift { b'Z' } else { b'z' }),
+        Key::Period | Key::NumPadDot => Some(b'.'),
+        Key::Comma => Some(b','),
+        Key::Minus => Some(b'-'),
+        Key::Slash => Some(b'/'),
+        _ => None,
+    }
+}
+
+fn main() {
+    let mut track = Track::Silverstone;
+    let mut max_frames: Option<u64> = std::env::var("REVS_FRAMES")
+        .ok()
+        .and_then(|s| s.parse().ok());
+    let mut sound_enabled = true;
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--track" => {
+                if let Some(name) = args.next() {
+                    track = track_from_name(&name).unwrap_or_else(|| {
+                        eprintln!("Unknown track '{name}', using Silverstone");
+                        Track::Silverstone
+                    });
+                }
+            }
+            "--frames" => {
+                if let Some(n) = args.next() {
+                    max_frames = n.parse().ok();
+                }
+            }
+            "--no-sound" => {
+                sound_enabled = false;
+            }
+            "--help" | "-h" => {
+                println!(
+                    "Acornsoft REVS (Rust conversion)\n\
+                     Usage: acornsoft_revs [--track <name>] [--frames <n>] [--no-sound]"
+                );
+                return;
+            }
+            _ => {}
+        }
+    }
+
+    let data = GameData::load(track).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
+
+    let mut window = Window::new(
+        "Acornsoft Revs (BBC Model B, 1985)",
+        WIN_W,
+        WIN_H,
+        WindowOptions {
+            resize: true,
+            ..WindowOptions::default()
+        },
+    )
+    .expect("Failed to open window");
+    window.set_target_fps(50);
+
+    let audio = if sound_enabled {
+        Some(BbcAudio::start())
+    } else {
+        None
+    };
+
+    let teletext_font = data.teletext_font.clone();
+    let mut bmp_scratch = vec![0u32; BBC_W * BBC_H];
+    let mut tt_scratch = vec![0u32; TT_W * TT_H];
+    let mut win_buf = vec![0u32; WIN_W * WIN_H];
+    let mut prev_pressed: HashSet<Key> = HashSet::new();
+    let frame_period = Duration::from_millis(20);
+    let mut next_tick = Instant::now() + frame_period;
+
+    let on_frame: FrameCallback = Box::new(move |g, h, snap| {
+        if let Some(ref au) = audio {
+            let events: Vec<_> = h.sound_log.drain(..).collect();
+            au.push_events(&events);
+        } else {
+            h.sound_log.clear();
+        }
+
+        render_to_window(
+            g,
+            snap,
+            &teletext_font,
+            (&mut bmp_scratch[..]).try_into().unwrap(),
+            (&mut tt_scratch[..]).try_into().unwrap(),
+            &mut win_buf,
+        );
+
+        if window.update_with_buffer(&win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
+            return false;
+        }
+
+        if let Some(limit) = max_frames {
+            if snap.frame_num >= limit {
+                return false;
+            }
+        }
+
+        let keys = window.get_keys();
+        let shift = keys
+            .iter()
+            .any(|k| matches!(k, Key::LeftShift | Key::RightShift));
+
+        h.keys_down.clear();
+        for &k in &keys {
+            if let Some(inkey) = key_to_inkey(k, shift) {
+                h.keys_down.insert(inkey);
+            }
+        }
+
+        let pressed_now: HashSet<Key> = window.get_keys_pressed(KeyRepeat::Yes).into_iter().collect();
+        for k in &pressed_now {
+            if !prev_pressed.contains(k) || true {
+                if let Some(ch) = key_to_ascii(*k, shift) {
+                    h.key_buffer.push_back(ch);
+                }
+            }
+        }
+        prev_pressed = keys.into_iter().collect();
+
+        let now = Instant::now();
+        if next_tick > now {
+            std::thread::sleep(next_tick - now);
+        }
+        next_tick += frame_period;
+        if next_tick + frame_period * 4 < Instant::now() {
+            next_tick = Instant::now() + frame_period;
+        }
+        true
+    });
+
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if info.payload().is::<crate::state::JumpTarget>() {
+            return;
+        }
+        prev_hook(info);
+    }));
+
+    run_revs(track, &data, Some(on_frame));
+}

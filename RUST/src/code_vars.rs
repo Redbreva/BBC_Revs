@@ -63,6 +63,10 @@ pub fn draw_byte_addr(i: usize) -> usize {
     }
 }
 
+pub fn draw_byte_index(addr: usize) -> Option<usize> {
+    (0..40).find(|&i| draw_byte_addr(i) + 15 == addr)
+}
+
 impl Default for CodeVars {
     fn default() -> Self {
         Self {

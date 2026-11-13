@@ -1,7 +1,7 @@
 """Category: Screen buffer."""
 
 from ..harness import routine
-from .. import symbols as S
+from .. import code_vars, symbols as S
 from ..symbols import P, Q, R, T, U, V, UU, backgroundColour, dashDataOffset
 
 
@@ -30,6 +30,9 @@ def CopyDashData(g):
     (A bit 7 clear) or back again (bit 7 set)."""
     m = g.m
     m[T] = g.a
+    # The code parked in the blocks' tail ends carries the values it keeps
+    # (revs/code_vars.py: carried)
+    values = code_vars.carried(g.cv) if g.a & 0x80 else {}
     for x in (3, 2, 1, 0):                  # (Q P) and (S R) from dashDataAddress
         a = m[P + x] = m[S.dashDataAddress + x]
     x = 0
@@ -41,7 +44,8 @@ def CopyDashData(g):
             g.bit(a, m[T])
             if not g.n:
                 a = m[(_ptr(m, R) + y) & 0xFFFF] = m[(_ptr(m, P) + y) & 0xFFFF]
-            a = m[(_ptr(m, P) + y) & 0xFFFF] = m[(_ptr(m, R) + y) & 0xFFFF]
+            run = (_ptr(m, R) + y) & 0xFFFF
+            a = m[(_ptr(m, P) + y) & 0xFFFF] = values.get(run, m[run])
             m[V] = g.inc(m[V])
             y = g.dec(y)
             a = y
@@ -152,9 +156,9 @@ def SetBackground(g):
     g.a, g.x, g.y = a, x, y
 
 
-def _draw_grass(g, ptr, entry):
+def _draw_grass(g, ptr, op):
     m = g.m
-    op = g.code(entry)                      # DrawSegmentEdge switches these off
+    # op: DrawSegmentEdge switches these routines off (RTS) and on (CPX)
     if op == 0x60:                          # RTS: switched off
         return
     if op != 0xE0:
@@ -180,13 +184,13 @@ def DrawGrassRight(g):
     """If no pixel byte has been drawn (X = 128), draw a green byte on track
     line Y in the dash data block at (Q P), where the block has dash data
     there. Returns X = 128 and C clear; A is preserved."""
-    _draw_grass(g, P, S.DrawGrassRight)
+    _draw_grass(g, P, g.cv.grass_right_op)
 
 
 @routine()
 def DrawGrassLeft(g):
     """As DrawGrassRight, for the dash data block at (S R)."""
-    _draw_grass(g, R, S.DrawGrassLeft)
+    _draw_grass(g, R, g.cv.grass_left_op)
 
 
 @routine()

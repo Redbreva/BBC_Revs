@@ -87,9 +87,8 @@ def DrawObjectEdge(g):
     m[P] = g.ror(m[P])
     g.c = 0
     g.a = m[Q] = g.adc(g.a, S.dashData >> 8)
-    m[S.draw27 + 2] = g.a                   # self-modifying: LDX (Q P),Y
     g.a = g.nz(m[P])
-    m[S.draw27 + 1] = g.a
+    g.cv.object_fill_block = g.a | (m[Q] << 8)  # the block the draw27 loop reads
     g.x = g.nz(m[S.blockNumber])
     g.cmp(g.x, 40)
     if g.c:
@@ -211,7 +210,7 @@ def _draw19(g):
             while True:                     # draw26 / draw27
                 m[(base + g.y) & 0xFFFF] = g.a
                 g.y = g.dec(g.y)
-                ldx = m[S.draw27 + 1] | (m[S.draw27 + 2] << 8)
+                ldx = g.cv.object_fill_block
                 g.x = g.nz(m[(ldx + g.y) & 0xFFFF])
                 if not g.z:
                     break

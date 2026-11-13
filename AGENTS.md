@@ -178,9 +178,12 @@ conversion is wrong.
    (`LDA SS,X`) wraps within page zero; absolute indexed does not.
 8. **Decimal mode** has the NMOS 6502's flag behaviour; use the decimal helpers.
 9. **Self-modifying code** (the drawing routines do this a lot: search the source for "Modify").
-   While the routine being modified is still 6502, the Python routine must write the same operand
-   bytes to the same code addresses. When both are Python, keep writing them (verification compares
-   all of memory) and have the Python read them back or carry the value another way.
+   Since the memory map work (section 7, item 5) the Python never writes code: the values the
+   original writes into its instructions are named values in `revs/code_vars.py` (`g.cv.<name>`).
+   While original 6502 code runs beside the Python (verify, `only=`), the store is *mirrored*: each
+   value is read and written at the code address the original keeps it in, so verification still
+   compares all of memory. Everywhere else it is plain Python values. A new one goes in
+   `code_vars.FIELDS`, never back into `g.m`.
 10. **Other releases.** Code inside `IF _SUPERIOR OR _REVSPLUS` is not in this build. If a label is
     not in `revs/symbols.py`, it does not exist: skip it.
 11. **Symbol addresses.** The assembler listing shows nothing for `SKIP`, which once put 55
@@ -523,16 +526,25 @@ Mark's list, in the order agreed:
       all six tracks, and seeded random-input sessions with the window's switches on. Every frame
       they must agree on the clock and where the game was when the frame ended (PC and
       registers), the rendered picture pixel for pixel, the sound, and the game's workspace
-      (every SKIP variable, by name; a build that moves one says where in `revs/state_map.py`).
+      (every SKIP variable, by name; a build that moves one says where in an optional `revs/state_map.py`).
       The reference is a worktree of tag v1.10 at `.equiv-reference/` (git-ignored), made on the
       first run. `--quick` runs Silverstone and one random session; the full run takes about
       an hour. Shown to bite: a changed colour, a changed hidden variable, and one cycle more in
       the driving loop are each caught (a timing change is caught once it makes any observable
       difference; one that makes none is, by definition, not a change in behaviour).
-   2. **Replace the self-modifying code** (about 50 operand writes and 50 operand reads, mostly in
-      the drawing routines, plus the extra tracks' patching): operands become Python variables,
-      and each track's patching becomes a per-track settings object chosen when it loads. One
-      routine family at a time, each proved with equiv_check.
+   2. **Replace the self-modifying code.** Done for the main game (13 November 2026): every
+      value the original writes into its own code (the drawing routines' operands, opcodes and
+      branch offsets, DrawTrackView's re-pointed STAs and JSRs and the 40 DRAW_BYTE opcodes,
+      DrawObject's block pointer, the grass routines' on/off byte, MoveCode's rewritten LDA) is a
+      named value in `revs/code_vars.py`, and the game never writes its code. The store is
+      mirrored into the code while original 6502 code runs (so `verify.py`, `verify_cas.py` and
+      `native_check.py` prove it as before), plain otherwise. One quirk had to be kept:
+      CopyDashData parks the &7B00 code in the dash data blocks' tails, and in 1.10 that copy
+      carries the code's written values; back on the track, DrawTrackView's first frames draw
+      those stale tails into screen lines that are never displayed. The parked copy takes the
+      values from the store (`code_vars.carried`), so memory stays as 1.10's. Still to do: the
+      extra tracks' patching (ModifyGameCode pokes, read back with `g.code`/`g.jsr_site`) becomes
+      a per-track settings object chosen when the track loads.
    3. **Screen memory holds only the picture**: move the code and data CopyDashData parks there
       (&7B00 to &7FFF on the track) and the code drawn as the sky into ordinary storage, keeping
       the picture pixel-identical.
@@ -540,8 +552,16 @@ Mark's list, in the order agreed:
       text) from how, so a Hi-Res renderer can take the same calls; F12 switches renderers.
    The circuit map overlay will be a window layer drawn over the finished picture (like the key
    strip), reading the cars' positions, so it never touches the game's memory.
-   From step 2 on, `verify.py` can no longer compare changed routines with the 6502; the proof
-   is equivalence with 1.10. Keep `verify.py` passing for routines not yet changed.
+   Proof for every step: `equiv_check.py` (the game as played is 1.10), and `verify.py` (all
+   tracks), `verify_cas.py` and `native_check.py` still ending with 0 failing. Where a change
+   keeps a value somewhere the original did not, give the routines a mirrored form for those
+   runs (as `code_vars` does) rather than letting verify stop covering them.
+   **Keep `revs/cycle_costs.json` as it is during this work.** `verify.py` re-measures each
+   routine's time from its own session and rewrites the file, and those times are the game's
+   timing: a rewritten file plays differently from 1.10 (the equivalence check fails at frame
+   23, on "at"). After running verify, `git checkout PYTHON/revs/cycle_costs.json` before
+   running equiv_check or committing. (Section 6's "keep it current" applied while routines
+   were being converted.)
 
 ## 8. Stage two: F12 Hi-Res mode (do not start before the base version is finished)
 
@@ -598,6 +618,7 @@ do, and still wait until the base version is finished.
 | `PYTHON/install_data.py`, `revs/gamedata.py` | Fetch the game data into `PYTHON/Data/`: sources, pinned commits, SHA-256 (`main.py` runs it on the first start) |
 | `PYTHON/revs/game/` | The converted routines, by category |
 | `PYTHON/revs/harness.py` | `@routine`, the `g` object and its helpers, run and verify modes |
+| `PYTHON/revs/code_vars.py` | The values the original keeps in its own code, by name (`g.cv`): plain, or mirrored into the code for verify |
 | `PYTHON/revs/symbols.py` | Label addresses (generated) |
 | `PYTHON/revs/cycle_costs.json` | Measured 6502 time per routine (generated by verify) |
 | `PYTHON/revs/bbc_sound.py` | BBC SOUND and ENVELOPE, SN76489 output |

@@ -107,7 +107,7 @@ def MoveCode(g):
         g.a = m[ZP_S] = g.nz(m[S.blockToHi + g.x])
         while True:                         # move2
             # The instruction here is LDA (P),Y, or LDA #0 once rewritten
-            op, operand = m[S.move2], m[S.move2 + 1]
+            op, operand = g.cv.move_code_op, g.cv.move_code_operand
             if op == 0xB1 and operand == P:
                 g.a = g.nz(m[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF])
             elif op == 0xA9:
@@ -136,8 +136,8 @@ def MoveCode(g):
             break                           # move5
         if not g.z:
             continue
-        g.a = m[S.move2] = g.nz(m[S.ldaZero])           # move2 becomes LDA #0
-        g.a = m[S.move2 + 1] = g.nz(m[S.ldaZero + 1])
+        g.a = g.cv.move_code_op = g.nz(m[S.ldaZero])    # move2 becomes LDA #0
+        g.a = g.cv.move_code_operand = g.nz(m[S.ldaZero + 1])
         # JMP move1
     SetupGame(g)                            # JMP SetupGame
 

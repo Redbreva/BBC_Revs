@@ -30,7 +30,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import symbols
+from . import code_vars, symbols
 from .oracle.cpu6502 import TRAP_OPCODE
 
 ROUTINES: dict[int, "Entry"] = {}
@@ -335,11 +335,13 @@ class Mismatch(Exception):
 class G:
     """What a converted routine sees: registers, flags, memory, the machine."""
 
-    __slots__ = ("m", "a", "x", "y", "s", "up", "c", "z", "n", "v", "i", "mc", "replay", "io_log")
+    __slots__ = ("m", "a", "x", "y", "s", "up", "c", "z", "n", "v", "i", "mc", "replay", "io_log",
+                 "cv")
 
     def __init__(self, mc):
         self.mc = mc
         self.m = mc.mem
+        self.cv = getattr(mc, "code_vars", None)     # the values the original keeps in its code
         self.a = self.x = self.y = 0
         self.s = 0xFF               # the stack pointer on entry (read only)
         self.up = 0                 # extra return addresses dropped (see routine)
@@ -687,6 +689,10 @@ class Harness:
         self.mc = mc
         self.verify = verify
         select_track(getattr(mc, "track", "Silverstone"))
+        # The values the original keeps in its own code (revs/code_vars.py):
+        # kept at their code addresses while original 6502 code runs beside
+        # the Python (verify, only=), else as Python values
+        code_vars.make(mc, mirrored=verify or only is not None)
         # Swap in just these routines (by name), the rest running as the
         # original: for proving changes on another release of the game, whose
         # other code differs (tools/verify_cas.py), never to skip a failure

@@ -707,6 +707,16 @@ at Silverstone; it does 1:44 today), **without losing its reliability**.
   the window (he said the current driver "looked very obvious that the racing line was not being
   followed"). Commit after his check; releases need his say-so.
 
+### Known bugs to fix after Phase 3 (Mark, 14 November 2026)
+
+* **Engine sound carries on into the menus after Change Track.** Pressing Change Track (or ⌘T)
+  while the engine is running leaves the engine note playing through the track menu and the next
+  track's menus, until the engine is started on the new track. Likely cause: `play()` in
+  `main.py` sets `mc.on_sound = None` on the way out but never silences the sound channels that
+  are already playing (`revs/bbc_sound.py`).
+* **The Pro self-driver went off twice at the Nürburgring** in Mark's window run (the headless
+  test laps it cleanly). Belongs with the racing-line task above.
+
 ### Phase 3 (Release 2.0) — Revs+ for modern hardware (F12 Hi-Res mode)
 
 Mark's requirements, in his words where it matters:
@@ -738,6 +748,22 @@ Mark's requirements, in his words where it matters:
 * Engine sound: see `docs/DUAL_MODE_ENGINE_AUDIO_PLAN.md` and `PYTHON/hires/README.md` (`EngineSound`).
 * With F12 off, the game must be exactly the base version and must still pass verification.
 * Once tested, push and release as **v2.0**.
+
+**Progress.** Slice 1 (14 November 2026, checked by Mark in the window on several tracks):
+`revs/hires.py`, F12 or the strip's last button (it shows "Hi-Res View" or "BBC View"). It draws
+only from the scene (`revs/scene.py`) and the game's variables: a sky graded to the game's
+horizon, the grass, the road between the track's edges as one shape (filled down to the bottom of
+the view unless both sides of the car are on grass: `leftSurface`/`rightSurface`, read from the
+picture buffer), narrow kerbs (6% of the road's width, only where the game drew that verge),
+cars and signs as simple shapes at the game's positions and sizes, the two text lines, and the
+approved dashboard with the needle (`revCount`, the original's own needle formula), the gear
+(`gearNumber`) and the wheel (`steeringHi/Lo`, a first guess of 2.5 degrees per unit). The view
+is stretched like the BBC picture (3.0 across, 2.81 down at window size), so everything is scaled
+across and down separately. Problems found and fixed: the dashboard hidden by the strip (scaled
+by width alone), grass flicker (the road had been drawn as pieces pairing the two edges' points
+by list position, but the edges end at different distances), kerbs far too wide at Brands Hatch
+(sized from the verge) and kerbs drawn on hidden verge. To do: the mirrors' contents, the engine
+sound, better cars, signs and corner markers, the wheel's turning amount, the full map.
 
 **Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
 and the sound early): the dashboard artwork and the engine sound are in `PYTHON/hires/`, with a

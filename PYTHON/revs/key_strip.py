@@ -6,7 +6,8 @@ clicking it presses those keys for a few frames. The toggles (keyboard or
 joystick, computer assisted steering, pause or resume, full screen) show what
 a click does next. Two buttons are the window's own (not the game's): the
 track map (M) and the self-driving tutorial (D), whose state main.py keeps in
-WINDOW. The last button is kept for the F12 Hi-Res switch.
+WINDOW. The last button is the F12 switch between the BBC picture and the
+Hi-Res view (revs/hires.py).
 
 The look follows the Elite conversion's strip. Window furniture only: nothing
 here is part of the game.
@@ -41,7 +42,7 @@ class Button:
 
 
 # The window's own switches, set by main.py: the map shown, the self-driver's level
-WINDOW = {"map": False, "auto": None}
+WINDOW = {"map": False, "auto": None, "hires": False}
 AUTO_NEXT = {None: "Novice", "Novice": "Competent", "Competent": "Pro", "Pro": "Off"}
 
 
@@ -73,7 +74,8 @@ BUTTONS = [
     Button("⌘T", "", ["Change", "Track"], set(), action="tracks"),
     Button("⌘F", "", ["Full", "Screen"], set(), on_label=["Exit Full", "Screen"],
            state=lambda m: pygame.display.is_fullscreen(), action="fullscreen"),
-    Button("F12", "", ["Hi-Res", "(to come)"], set(), enabled=False),
+    Button("F12", "", ["Hi-Res", "View"], set(), on_label=["BBC", "View"],
+           state=lambda m: WINDOW["hires"], action="hires"),
 ]
 
 PAUSE_BUTTON = 4                            # the P key acts as this button

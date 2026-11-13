@@ -42,6 +42,7 @@ from revs.pad import Pad
 from revs.key_strip import AUTO_NEXT, KeyStrip, PAUSE_BUTTON, WINDOW
 from revs.track_map import TrackMap
 from revs.autodrive import AutoDriver
+from revs.hires import HiResRenderer
 from revs import extras, gamedata, loader
 
 K = pygame
@@ -180,7 +181,7 @@ class Window:
                 action = self.strip.click(self.strip.hover, mem)
                 if action == "fullscreen":
                     self.toggle_fullscreen()
-                elif action in ("tracks", "map", "autodrive"):
+                elif action in ("tracks", "map", "autodrive", "hires"):
                     return action
         elif e.type == pygame.WINDOWLEAVE:
             self.strip.hover = None
@@ -193,14 +194,18 @@ class Window:
                 return "tracks"
         return None
 
-    def show(self, mc, surf: pygame.Surface, mem, overlay=None):
+    def show(self, mc, surf: pygame.Surface, mem, overlay=None, hires=None):
         """Draw a frame (the picture from mc's CRTC, or mode 7) and the strip,
         at 50 frames a second. overlay(screen, picture_rect) draws over the
-        picture (the track map)."""
+        picture (the track map); hires(size), if given, draws the picture
+        itself (the Hi-Res view) in place of the BBC's."""
         self.screen = pygame.display.get_surface()
         cx, cy, cw, ch, gh, k = layout(self.screen)
         self.screen.fill((0, 0, 0))
-        pic, px = picture(mc, surf, (cw, gh))
+        if hires:
+            pic, px = hires((cw, gh)), 0
+        else:
+            pic, px = picture(mc, surf, (cw, gh))
         self.screen.blit(pic, (cx + px, cy))
         if overlay:
             overlay(self.screen, pygame.Rect(cx + px, cy, *pic.get_size()))
@@ -283,6 +288,7 @@ def play(win: Window, files, track: str) -> str:
     track_map = TrackMap()                          # M (or the strip): the track map
     auto = None                                     # D (or the strip): the self-driving tutorial
     WINDOW["map"], WINDOW["auto"] = False, None
+    hires_view = HiResRenderer()                    # F12 (or the strip): the Hi-Res view
 
     def toggle_map():
         WINDOW["map"] = not WINDOW["map"]
@@ -304,6 +310,8 @@ def play(win: Window, files, track: str) -> str:
                     toggle_map()
                 elif action == "autodrive":
                     next_auto()
+                elif action == "hires":
+                    WINDOW["hires"] = not WINDOW["hires"]
                 elif action:
                     return action
                 pad.handle_event(e)
@@ -313,6 +321,9 @@ def play(win: Window, files, track: str) -> str:
                     if e.key == pygame.K_m and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
                         toggle_map()
+                    if e.key == pygame.K_F12:
+                        WINDOW["hires"] = not WINDOW["hires"]
+                        continue
                     if e.key == pygame.K_d and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
                         next_auto()
@@ -343,8 +354,11 @@ def play(win: Window, files, track: str) -> str:
                     track_map.draw(screen, rect, mc.mem)
                 if auto:
                     auto_label(screen, rect, auto.level)
-            win.show(mc, video.render(mc, frame["start"], frame["log"], win.teletext), mc.mem,
-                     overlay if on_track and (WINDOW["map"] or auto) else None)
+            hires = WINDOW["hires"] and on_track
+            win.show(mc, None if hires else video.render(mc, frame["start"], frame["log"],
+                                                         win.teletext), mc.mem,
+                     overlay if on_track and (WINDOW["map"] or auto) else None,
+                     (lambda size: hires_view.frame(mc, size)) if hires else None)
     finally:
         mc.on_sound = None
 

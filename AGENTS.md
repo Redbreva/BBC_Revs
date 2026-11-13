@@ -618,6 +618,12 @@ Agreed plan (13 November 2026) once the current memory refactoring is complete:
 * **Toggleable Track Overlay:** A window overlay (drawn over the finished picture like `key_strip.py`,
   never touching game memory) showing the plan view of the current circuit with the player's
   location marked. Kept to the player only in 1.3 to avoid clutter at BBC resolution.
+  **Done 13 November 2026** (`revs/track_map.py`, M on the track; Mark checked it in the
+  window): the circuit is the line midway between each section's inner and outer starting
+  points (`xTrackSectionI/O`, `zTrackSectionI/O`), the car is `x/zPlayerCoordTop:Hi` (the
+  same scale as the sections' Hi:Lo), drawn in the top right of the sky over the finished
+  picture, reading memory only. Bends are straight chords between sections; Mark: "a bit crude
+  ... could use some graphical refinement", to be done in the Hi-Res version, not now.
 * **Self-Driving / Tutorial Mode:** Drives a lap of the chosen circuit at **Novice**,
   **Competent**, or **Pro** level so the user can learn the lap, braking points, and acceleration
   zones. Note: `tools/verify.py`'s `drive()` only sends blind timed keypresses, so this needs a

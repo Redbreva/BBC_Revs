@@ -57,6 +57,7 @@ SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the ga
 
 | Action | Mac keys |
 |---|---|
+| Show or hide the track map (on the track) | M |
 | Back to the track menu | ⌘T |
 | Full screen on / off | ⌘F (or the green button) |
 | Quit | ⌘Q |

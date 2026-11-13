@@ -40,6 +40,7 @@ from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness
 from revs.pad import Pad
 from revs.key_strip import KeyStrip, PAUSE_BUTTON
+from revs.track_map import TrackMap
 from revs import extras, gamedata, loader
 
 K = pygame
@@ -191,14 +192,17 @@ class Window:
                 return "tracks"
         return None
 
-    def show(self, mc, surf: pygame.Surface, mem):
+    def show(self, mc, surf: pygame.Surface, mem, overlay=None):
         """Draw a frame (the picture from mc's CRTC, or mode 7) and the strip,
-        at 50 frames a second."""
+        at 50 frames a second. overlay(screen, picture_rect) draws over the
+        picture (the track map)."""
         self.screen = pygame.display.get_surface()
         cx, cy, cw, ch, gh, k = layout(self.screen)
         self.screen.fill((0, 0, 0))
         pic, px = picture(mc, surf, (cw, gh))
         self.screen.blit(pic, (cx + px, cy))
+        if overlay:
+            overlay(self.screen, pygame.Rect(cx + px, cy, *pic.get_size()))
         self.screen.blit(self.strip.surface(mem, (cw, ch - gh)), (cx, cy + gh))
         pygame.display.flip()
         self.clock.tick(50)
@@ -256,6 +260,7 @@ def play(win: Window, files, track: str) -> str:
     pad = Pad()
     limit = int(os.environ.get("REVS_FRAMES", "0"))     # for automated smoke tests
     held: dict[int, int] = {}
+    track_map, show_map = TrackMap(), False         # M shows the map on the track
     try:
         while True:
             if limit and mc.frames >= limit:
@@ -268,6 +273,9 @@ def play(win: Window, files, track: str) -> str:
                 if e.type == pygame.KEYDOWN:
                     if e.mod & pygame.KMOD_META:
                         continue
+                    if e.key == pygame.K_m and not e.mod & pygame.KMOD_SHIFT \
+                            and not mc.ula_ctrl & 0x02:
+                        show_map = not show_map
                     if e.key == pygame.K_p and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
                         strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
@@ -285,7 +293,10 @@ def play(win: Window, files, track: str) -> str:
             strip.joystick = pad.connected
 
             mc.run_frame()                              # one 50 Hz BBC frame
-            win.show(mc, video.render(mc, frame["start"], frame["log"], win.teletext), mc.mem)
+            on_track = not mc.ula_ctrl & 0x02
+            win.show(mc, video.render(mc, frame["start"], frame["log"], win.teletext), mc.mem,
+                     (lambda screen, rect: track_map.draw(screen, rect, mc.mem))
+                     if show_map and on_track else None)
     finally:
         mc.on_sound = None
 

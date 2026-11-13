@@ -667,6 +667,46 @@ Agreed plan (13 November 2026) once the current memory refactoring is complete:
     own Professional time in `trackLapTimeMin/Sec`).
 * Once tested, push and release as **v1.3**.
 
+### Separate task: a racing line for the self-driver (any time; Mark, 14 November 2026)
+
+A self-contained task for its own session (Mark suggested a stronger model might suit it). Read
+the "Self-Driving / Tutorial Mode" notes above first: they record what is measured and what was
+tried. The aim: the self-driver (`revs/autodrive.py`) follows a proper racing line (wide in, the
+apex, wide out) and gets nearer each track's Professional lap time (`trackLapTimeMin/Sec`: 1:29
+at Silverstone; it does 1:44 today), **without losing its reliability**.
+
+* **The gate for every change:** `tools/autodrive_test.py --track=NAME --level=Pro --seconds=330`
+  on all six tracks must still report **0 offs**, and the other two levels must stay clean. Run
+  the six in parallel (about 6 to 7 minutes). A change that helps one track and breaks another is
+  not progress: earlier attempts did exactly that.
+* **Where the time is lost** (measured): not the straights or the gear changes (within a second),
+  not the throttle bands. It is the line (the middle of the road) and the margins. Raising
+  `GRIP` past 0.045 or `BRAKE` past 10 causes offs.
+* **What failed before, and why:**
+  * A line rebuilt each frame by pulling each point straight between its neighbours (clamped
+    inside the verges) gives straights joined by kinks, which the speed planner reads as very
+    sharp bends; and rebuilt from scratch over the moving 32-segment window, it flips from one
+    side of the road to the other when the next bend comes into view (Snetterton spin).
+  * Giving it a memory per circuit segment (`objectSegment` of object 23) and refining a little
+    each frame helped at Silverstone (1:38) and Snetterton, but broke Brands Hatch and Oulton
+    Park, and once mis-tied after a reset.
+  * A "least bending" (biharmonic) smoothing was unstable with the verge clamps.
+* **Suggested approach:**
+  1. Build the line **once per track, offline**, for the whole circuit (step the game's own
+     segment vectors, or record the segment buffer's centre line and verges over a slow lap with
+     the self-driver), then solve a proper minimum-curvature line with the width constraints. At
+     run time, just look it up by segment number: nothing changes frame to frame.
+  2. **Measure the grip curve** per speed from the game's own skid state (the tyre code's skid
+     flags, `tyreSqueal`) rather than one figure, so faster corners can be taken without the
+     slow ones going wrong.
+  3. Consider braking into the corner (trail braking) once 1 and 2 are in.
+* **Keep:** the steering (pure pursuit, `WHEEL_CURVE`, `stick_for`), the never-faster-than-
+  the-arc-being-steered rule (it fixed every track at once), the levels' meaning (Novice as Mark
+  described), and that it never writes the game's memory.
+* **Done when** Pro is clearly faster on every track with zero offs, and Mark has watched it in
+  the window (he said the current driver "looked very obvious that the racing line was not being
+  followed"). Commit after his check; releases need his say-so.
+
 ### Phase 3 (Release 2.0) — Revs+ for modern hardware (F12 Hi-Res mode)
 
 Mark's requirements, in his words where it matters:

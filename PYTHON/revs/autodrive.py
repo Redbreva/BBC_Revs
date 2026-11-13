@@ -57,20 +57,38 @@ than the game's Professional lap times (about 15 to 20%).
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 
 from . import symbols as S
 from .pad import Pad
 
 PLAYER = 23                         # the player's object in the track position tables
 
+# Offline minimum-curvature racing lines (lateral fraction u in [0, 1] from
+# inner verge to outer verge, per circuit segment), keyed by track name and
+# matched at runtime by the circuit's unique trackLength.
+_LINES_FILE = Path(__file__).with_name("racing_lines.json")
+_RACING_LINES: dict[str, list[float]] = (
+    json.loads(_LINES_FILE.read_text()) if _LINES_FILE.exists() else {}
+)
+_TRACK_BY_LENGTH = {
+    914: "BrandsHatch",
+    719: "DoningtonPark",
+    982: "Nurburgring",
+    819: "OultonPark",
+    1024: "Silverstone",
+    686: "Snetterton",
+}
+
 # Per level: sharp corners at this share of their grip speed, gentle bends
 # at this share, braking planned at this (speed squared per unit of
 # distance), full brake pressure always, and slowing this far below the
 # target before letting off
 LEVELS = {
-    "Pro":       dict(sharp=1.0, gentle=1.0, brake=10.0, full_brake=False, overslow=0),
-    "Competent": dict(sharp=0.9, gentle=0.9, brake=8.0, full_brake=False, overslow=0),
+    "Pro":       dict(sharp=1.0, gentle=1.0, brake=6.5, full_brake=False, overslow=0),
+    "Competent": dict(sharp=0.9, gentle=0.9, brake=6.0, full_brake=False, overslow=0),
     "Novice":    dict(sharp=0.75, gentle=1.0, brake=5.0, full_brake=True, overslow=8),
 }
 SHARP = 80              # a bend whose grip speed is below this (cars' units) is sharp
@@ -137,17 +155,32 @@ class AutoDriver(Pad):
                 _s16(m[getattr(S, f"zSegmentCoord{side}Hi") + i] << 8
                      | m[getattr(S, f"zSegmentCoord{side}Lo") + i]))
 
-    def path(self) -> list[tuple[float, float]]:
-        """The middle of the road from the car's segment forwards, over the
-        32 segments the buffer holds ahead."""
+    def _racing_line(self) -> list[float] | None:
         m = self.mc.mem
+        length = m[S.trackLength] | (m[S.trackLength + 1] << 8)
+        name = _TRACK_BY_LENGTH.get(length)
+        line = _RACING_LINES.get(name) if name else None
+        return line if line and len(line) == length else None
+
+    def path(self) -> list[tuple[float, float]]:
+        """The racing line (or middle of the road if none is loaded) from the
+        car's segment forwards, over the 32 segments the buffer holds ahead."""
+        m = self.mc.mem
+        line = self._racing_line()
+        obj_seg = m[S.objectSegmentLo + PLAYER] | (m[S.objectSegmentHi + PLAYER] << 8)
         here = m[S.playerSegmentIndex]
         ahead = (m[S.frontSegmentIndex] - here) % 120 // 3
         out = []
         for k in range(ahead + 1):
             i = (here + 3 * k) % 120
             (xi, zi), (xo, zo) = self._point(i, "I"), self._point(i, "O")
-            out.append(((xi + xo) / 2, (zi + zo) / 2))
+            if line:
+                dx = (xo - xi + 32768) % 65536 - 32768
+                dz = (zo - zi + 32768) % 65536 - 32768
+                u = line[(obj_seg + k) % len(line)]
+                out.append((xi + u * dx, zi + u * dz))
+            else:
+                out.append(((xi + xo) / 2, (zi + zo) / 2))
         return out
 
     def aim(self, pts, speed: int) -> tuple[float, float]:
@@ -261,9 +294,14 @@ class AutoDriver(Pad):
                 out["r1"] = True
                 self.shift_wait = SHIFT_GAP
         elif self.slowing or speed > target + 1:
-            # Braking; a novice keeps braking until well under the target
+            # Braking; a novice keeps braking until well under the target.
+            # When already turning in hard (|wheel| > 12), cap brake pressure
+            # at 0.6 so the rear tyres do not overload and spin.
             self.slowing = style["overslow"] > 0 and speed > target - style["overslow"]
-            out["brake"] = 1.0 if style["full_brake"] or speed > target + 12 else 0.6
+            if style["full_brake"] or (speed > target + 12 and abs(wheel) <= 12):
+                out["brake"] = 1.0
+            else:
+                out["brake"] = 0.6
         elif target == 255 or speed < target - 4:
             out["throttle"] = 1.0
         else:

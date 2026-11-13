@@ -314,6 +314,7 @@ def DrawObjectEdges(g):
             g.a = m[S.nextEdge] = g.nz(m[S.scaledScaffold + g.x])
             g.a = m[S.colourData] = g.nz(m[S.objectColour + g.y])
             m[S.thisObjectIndex] = g.y
+            scene.object_part(g)
             g.y = g.nz(1)
             g.jsr(DrawObjectEdge)           # the left edge
             step = "drob5"
@@ -353,12 +354,14 @@ def DrawObjectEdges(g):
             g.x = g.nz(m[S.objectLeft + g.y])
             g.a = m[S.nextEdge] = g.nz(m[S.scaledScaffold + g.x])
             g.a = m[S.colourData] = g.nz(m[S.objectRight + g.y])
+            scene.object_extra_edge(g)
             g.y = g.nz(0)
             g.jsr(DrawObjectEdge)
             g.y = g.nz(m[S.thisObjectIndex])
             g.x = g.nz(m[S.objectTop + g.y])
             g.a = m[S.nextEdge] = g.nz(m[S.scaledScaffold + g.x])
             g.a = m[S.colourData] = g.nz(m[S.objectColour + g.y])
+            scene.object_extra_edge(g)
             g.y = g.nz(0)
             g.jsr(DrawObjectEdge)
             step = "drob5"

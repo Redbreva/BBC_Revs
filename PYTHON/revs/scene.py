@@ -62,6 +62,16 @@ class DrawnObject:
     scale_down: int
     x: int              # xPixelCoord (pixel column, 0 to 159)
     y: int              # yPixelCoord (a track line)
+    # The parts the game drew it with (DrawObjectEdges): [top line, bottom
+    # line, left column, right column, fill byte, outline byte, extra edges];
+    # lines are track lines as clipped by the game, columns pixel columns
+    # (0-159, or a byte's worth past either side: 200 and over is off the
+    # left), the bytes mode 5 pixel bytes from objectPalette (0 is drawn as
+    # black, the game's &55 marker). A four-edge part (the rear
+    # tyres) has two extra edges inside it, each (column, fill byte to its
+    # right), so it is drawn left to first extra edge in its fill, then to
+    # the second in the first's, then to the right edge in the second's
+    parts: list = field(default_factory=list)
 
 
 @dataclass
@@ -119,6 +129,41 @@ def drawn_object(g):
     m = g.m
     _scene(g).objects.append(DrawnObject(m[S.objectType], g.x, m[S.scaleUp], m[S.scaleDown],
                                          m[S.xPixelCoord], m[S.yPixelCoord]))
+
+
+def object_part(g):
+    """DrawObjectEdges: the part about to be drawn (its edges and colours
+    are in thisEdge, nextEdge, topTrackLine, bottomTrackLine and colourData)."""
+    s = _scene(g)
+    if not s.objects:
+        return
+    m = g.m
+
+    def column(v):
+        # half the scaled measurement, towards zero, plus xPixelCoord (as
+        # _half_edge), kept signed so a part off the side stays off it
+        v = v - 256 if v & 0x80 else v
+        return int(v / 2) + m[S.xPixelCoord]
+
+    c = m[S.colourData]
+    s.objects[-1].parts.append([m[S.topTrackLine], m[S.bottomTrackLine], column(m[S.thisEdge]),
+                                column(m[S.nextEdge]), m[S.objectPalette + (c & 3)],
+                                m[S.objectPalette + ((c >> 2) & 3)], []])
+
+
+def _column(m, v):
+    v = v - 256 if v & 0x80 else v
+    return int(v / 2) + m[S.xPixelCoord]
+
+
+def object_extra_edge(g):
+    """DrawObjectEdges (drob10): an extra edge inside the part being drawn,
+    at nextEdge, with the fill colourData & 3 to its right."""
+    s = _scene(g)
+    if s.objects and s.objects[-1].parts:
+        m = g.m
+        s.objects[-1].parts[-1][6].append((_column(m, m[S.nextEdge]),
+                                           m[S.objectPalette + (m[S.colourData] & 3)]))
 
 
 def mirror(g, segment: int, first: int, last: int):

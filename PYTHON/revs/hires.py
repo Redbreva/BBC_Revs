@@ -23,7 +23,8 @@ edges), the objects (furthest first), the dashboard bitmap, the rev needle
 (revCount), the glass, the gear (gearNumber), the steering wheel
 (steeringHi/Lo), the text lines.
 
-First slice (14 November 2026): no mirrors' contents and no engine sound yet.
+Slice 1 (14 November 2026): the view and dashboard. Slice 2: the mirrors'
+contents, and the engine sound (HiResSound below).
 """
 
 from __future__ import annotations
@@ -47,8 +48,17 @@ KERB_RED, KERB_WHITE = (172, 58, 52), (214, 214, 206)
 KERB_SHARE = 0.06                   # of the road's width, just outside each edge
 FENCE = (150, 120, 84)
 TEXT = (250, 226, 60)
-CARS = [(206, 36, 32), (36, 70, 200), (236, 236, 236), (232, 190, 30)]
 WHEEL_DEGREES = 2.5                 # wheel rotation (degrees) per unit of steeringHi
+
+
+# The track view's palette: mode 5 logical colours 0 to 3 are black, red,
+# white and green (the custom screen's palette for the track)
+BBC_COLOURS = [(18, 18, 20), (196, 40, 34), (236, 236, 232), (60, 150, 60)]
+
+
+def _bbc_colour(byte: int):
+    """The colour of a mode 5 pixel byte (its first pixel: bits 7 and 3)."""
+    return BBC_COLOURS[((byte >> 6) & 2) | ((byte >> 3) & 1)]
 
 
 def _lerp(a, b, t):
@@ -61,6 +71,7 @@ class HiResRenderer:
         self.source: dict = {}          # name -> full-size image
         self.cache: dict = {}           # (name, size) -> scaled image
         self.fonts: dict = {}
+        self._scene = None
 
     # -- assets ---------------------------------------------------------------
 
@@ -91,7 +102,7 @@ class HiResRenderer:
         w, h = size
         ux, uy = w / VIEW_W, h / VIEW_H         # window pixels per view unit
         surf = pygame.Surface((w, h))
-        s = getattr(mc, "scene_shown", None)
+        s = self._scene = getattr(mc, "scene_shown", None)
         m = mc.mem
         horizon_y = (159 - (s.horizon if s else 60)) * uy
         self._sky(surf, horizon_y)
@@ -105,7 +116,7 @@ class HiResRenderer:
                 # (one side briefly on it is just a kerb)
                 on_road = not (scr[S.leftSurface] == 0xFF and scr[S.rightSurface] == 0xFF)
                 self._track(surf, ux, uy, s, on_road)
-                self._objects(surf, ux, uy, s)
+                self._objects(surf, ux, uy, s, m)
         self._dashboard(surf, ux, uy, m)
         if s is not None:
             self._text(surf, ux, uy, s)
@@ -212,31 +223,228 @@ class HiResRenderer:
             if len(pts) > 1:
                 pygame.draw.aalines(surf, (240, 240, 236), False, pts)
 
-    def _objects(self, surf, ux, uy, s):
-        """The cars and signs, furthest first, at the BBC's positions and
-        sizes (scaleUp)."""
+    @staticmethod
+    def _driver_colour(o, m):
+        """The car's colour, as the game picks it (DrawObject): drivers 0, 4,
+        8... black, 1, 5, 9... red, 2, 6, 10... white, 3, 7, 11... green;
+        the four-object car (20-22) is the driver in front's."""
+        n = o.number
+        if 20 <= n <= 22:
+            n = m[S.driversInOrder + m[S.positionAhead]]
+        return BBC_COLOURS[n & 3]
+
+    def _objects(self, surf, ux, uy, s, m=None):
+        """The cars, signs, flag and corner markers, furthest first, each
+        fitted to the box the game's parts fill for it (revs/scene.py), so
+        exactly where and as big as on the BBC: cars as a drawn Formula 3
+        car from behind (the four objects of the car directly ahead taken
+        together as one car), signs as a board on posts with their symbol,
+        the start flag chequered, corner markers in their colours."""
+        near: list = []                 # the four-object car's parts so far
         for o in s.objects:
-            x, y = 2 * o.x * ux, (159 - o.y) * uy
-            sx, sy = max(1.0, o.scale_up * 0.75) * ux, max(1.0, o.scale_up * 0.75) * uy
-            r = max(1, round(ux))
-            if o.number == 23:              # the road sign
-                board = pygame.Rect(0, 0, sx * 2.4, sy * 1.1)
-                board.midbottom = (x, y - sy * 1.2)
-                for dx in (-1, 1):
-                    pygame.draw.line(surf, (60, 60, 60), (x + dx * sx, y), (x + dx * sx, board.bottom), r)
-                pygame.draw.rect(surf, (236, 236, 236), board, border_radius=r)
-                pygame.draw.rect(surf, (30, 30, 30), board, max(1, r // 2), border_radius=r)
-            else:                           # a car: body, cockpit, wheels
-                body = pygame.Rect(0, 0, sx * 2.2, sy * 0.7)
-                body.midbottom = (x, y - sy * 0.15)
-                for dx in (-1, 1):
-                    wheel = pygame.Rect(0, 0, sx * 0.55, sy * 0.6)
-                    wheel.midbottom = (x + dx * sx * 0.95, y)
-                    pygame.draw.rect(surf, (24, 24, 24), wheel, border_radius=r)
-                pygame.draw.rect(surf, CARS[o.number & 3], body, border_radius=r)
-                cockpit = pygame.Rect(0, 0, sx * 0.7, sy * 0.45)
-                cockpit.midbottom = (x, body.top + sy * 0.1)
-                pygame.draw.rect(surf, (30, 30, 34), cockpit, border_radius=r)
+            spans = self._spans(o, ux, uy)
+            if o.kind <= 3:
+                near += spans
+                if o.kind == 3 and near:    # (the rear wing comes last)
+                    self._car_art(surf, self._box(near), self._driver_colour(o, m))
+                    near = []
+                continue
+            if near:
+                self._car_art(surf, self._box(near), self._driver_colour(o, m))
+                near = []
+            if not spans:
+                continue
+            if o.kind <= 5:
+                self._car_art(surf, self._box(spans), self._driver_colour(o, m))
+            elif o.kind == 6:
+                self._marker(surf, spans, ux, uy)
+            else:
+                self._sign(surf, spans, ux, uy, o.kind)
+        if near:
+            self._car_art(surf, self._box(near), BBC_COLOURS[1])
+
+    @staticmethod
+    def _box(spans):
+        rects = [r for r, _ in spans]
+        return rects[0].unionall(rects[1:])
+
+    @staticmethod
+    def _spans(o, ux, uy):
+        """The object's parts as screen rectangles: [(rect, colour byte)]."""
+        out = []
+        # The game keeps an object's column in a byte: 200 and over is off
+        # the left of the view (244 is -12), and the screen wraps its parts
+        shift = 256 if o.x >= 200 else 0
+        for top, bottom, left, right, fill, edge, extra in o.parts:
+            if bottom > top:
+                continue                    # (nothing left above the horizon)
+            y0, y1 = (159 - top) * uy, (159 - bottom + 1) * uy
+            if y1 - y0 < 1:
+                continue
+            # left to right in its fill, or, with extra edges inside it
+            # (the rear tyres), a span for each; a 0 the game draws for an
+            # object becomes black (its &55 marker), so 0 is black here
+            x, colour = left - shift, fill
+            pieces = []
+            for at, after in extra:
+                pieces.append((x, at - shift, colour))
+                x, colour = at - shift, after
+            pieces.append((x, right - shift, colour))
+            for a, b, byte in pieces:
+                x0, x1 = sorted((2 * a * ux, 2 * b * ux))
+                if x1 - x0 >= 1:
+                    out.append((pygame.Rect(round(x0), round(y0), max(1, round(x1 - x0)),
+                                            max(1, round(y1 - y0))), byte))
+        return out
+
+    @staticmethod
+    def _shade(surf, rect, colour, radius):
+        """A rounded block lit from above: lighter at the top, darker at the
+        bottom, with a fine darker outline."""
+        light, dark = _lerp(colour, (255, 255, 255), 0.22), _lerp(colour, (0, 0, 0), 0.3)
+        pygame.draw.rect(surf, dark, rect, border_radius=radius)
+        inner = rect.inflate(-max(0, min(2, rect.w // 4)), -max(0, min(2, rect.h // 4)))
+        pygame.draw.rect(surf, colour, inner, border_radius=radius)
+        if inner.h >= 3:
+            top = pygame.Rect(inner.x, inner.y, inner.w, max(1, inner.h // 3))
+            pygame.draw.rect(surf, light, top, border_top_left_radius=radius,
+                             border_top_right_radius=radius)
+
+    @staticmethod
+    def _body_colour(colour):
+        """Bodywork: a black car is drawn charcoal, so it reads against its
+        own tyres and the road."""
+        return (40, 40, 48) if colour == BBC_COLOURS[0] else colour
+
+    @staticmethod
+    def _tyre(surf, rect):
+        """A slick tyre: rounded rubber with a lighter shoulder."""
+        if rect.w < 1 or rect.h < 1:
+            return
+        radius = max(0, min(rect.w, rect.h) // 3)
+        pygame.draw.rect(surf, (22, 22, 24), rect, border_radius=radius)
+        if rect.w >= 5 and rect.h >= 5:
+            shoulder = pygame.Rect(rect.x + rect.w // 6, rect.y + 1, rect.w - rect.w // 3, max(1, rect.h // 6))
+            pygame.draw.rect(surf, (58, 58, 62), shoulder, border_radius=max(0, radius // 2))
+
+    def _car_art(self, surf, box, colour, front=False):
+        """A 1980s Formula 3 car, drawn into box: from behind (rear tyres at
+        the corners, front tyres further in and higher, the tub and engine
+        cover between in the driver's colour, the helmet, the rear wing on
+        its pillar, a rain light) or, for the mirrors, from in front (front
+        wing low across, nose, front tyres, helmet). A small box gets a
+        simple blob."""
+        body = self._body_colour(colour)
+        w, h = box.w, box.h
+        if w < 6 or h < 4:
+            pygame.draw.rect(surf, body, box, border_radius=1)
+            return
+        X = lambda f: box.x + round(w * f)          # noqa: E731
+        Y = lambda f: box.y + round(h * f)          # noqa: E731
+        if not front:
+            shadow = pygame.Surface((round(w * 1.1), max(2, round(h * 0.18))), pygame.SRCALPHA)
+            pygame.draw.ellipse(shadow, (0, 0, 0, 95), shadow.get_rect())
+            surf.blit(shadow, (box.centerx - shadow.get_width() / 2, box.bottom - shadow.get_height() * 0.55))
+            # front tyres, further away: higher and further in
+            self._tyre(surf, pygame.Rect(X(0.14), Y(0.36), round(w * 0.17), round(h * 0.34)))
+            self._tyre(surf, pygame.Rect(X(0.69), Y(0.36), round(w * 0.17), round(h * 0.34)))
+            # the tub and engine cover
+            tub = pygame.Rect(X(0.3), Y(0.34), round(w * 0.4), round(h * 0.5))
+            self._shade(surf, tub, body, max(1, tub.w // 4))
+            cover = pygame.Rect(X(0.4), Y(0.24), round(w * 0.2), round(h * 0.2))
+            self._shade(surf, cover, body, max(1, cover.w // 3))
+            self._helmet(surf, pygame.Rect(X(0.42), Y(0.2), round(w * 0.16), round(h * 0.17)))
+            # gearbox and diffuser between the rear tyres
+            gear = pygame.Rect(X(0.36), Y(0.66), round(w * 0.28), round(h * 0.22))
+            pygame.draw.rect(surf, (52, 52, 58), gear, border_radius=max(1, gear.h // 3))
+            pygame.draw.circle(surf, (230, 40, 30), (box.centerx, Y(0.8)), max(1, round(min(w, h) * 0.035)))
+            # rear tyres, nearest: wide, at the corners
+            self._tyre(surf, pygame.Rect(box.x, Y(0.42), round(w * 0.27), round(h * 0.58)))
+            self._tyre(surf, pygame.Rect(X(0.73), Y(0.42), round(w * 0.27), round(h * 0.58)))
+            # the rear wing on its pillar
+            pygame.draw.rect(surf, (36, 36, 40), (X(0.47), Y(0.1), round(w * 0.06), round(h * 0.2)))
+            wing = pygame.Rect(X(0.12), box.y, round(w * 0.76), max(2, round(h * 0.13)))
+            self._shade(surf, wing, body if colour != BBC_COLOURS[0] else (210, 210, 206), max(0, wing.h // 3))
+            for x in (wing.x, wing.right - max(1, round(w * 0.04))):
+                pygame.draw.rect(surf, (28, 28, 30), (x, wing.y - max(1, wing.h // 2), max(1, round(w * 0.04)),
+                                                      round(wing.h * 2)))
+        else:
+            # from in front: front tyres at the sides, nose and wing low
+            for x in (box.x, X(0.78)):
+                self._tyre(surf, pygame.Rect(x, Y(0.3), round(w * 0.22), round(h * 0.5)))
+            nose = pygame.Rect(X(0.38), Y(0.3), round(w * 0.24), round(h * 0.55))
+            self._shade(surf, nose, body, max(1, nose.w // 3))
+            self._helmet(surf, pygame.Rect(X(0.41), Y(0.12), round(w * 0.18), round(h * 0.25)))
+            wing = pygame.Rect(X(0.06), Y(0.78), round(w * 0.88), max(2, round(h * 0.14)))
+            self._shade(surf, wing, body if colour != BBC_COLOURS[0] else (210, 210, 206), max(0, wing.h // 3))
+
+    @staticmethod
+    def _helmet(surf, rect):
+        """The driver's helmet with a dark visor."""
+        if rect.w < 1 or rect.h < 1:
+            return
+        pygame.draw.ellipse(surf, (236, 200, 40), rect)
+        if rect.h >= 4:
+            visor = pygame.Rect(rect.x + rect.w // 5, rect.y + rect.h // 3, rect.w * 3 // 5, rect.h // 3)
+            pygame.draw.ellipse(surf, (30, 30, 36), visor)
+
+    def _marker(self, surf, spans, ux, uy):
+        for rect, byte in spans:
+            colour = _bbc_colour(byte)
+            if colour == BBC_COLOURS[0]:
+                colour = (70, 70, 74)
+            self._shade(surf, rect, colour, max(0, min(rect.w, rect.h) // 4))
+
+    def _sign(self, surf, spans, ux, uy, kind):
+        """A road sign (7 straight, 9 blank, 10 chicane, 11 right, 12 left)
+        or the start flag (8): the biggest part is the board, the narrow
+        ones the posts."""
+        board, _ = max(spans, key=lambda s: s[0].w * s[0].h)
+        for rect, byte in spans:
+            if rect is board:
+                continue
+            if rect.w <= max(3, board.w // 5):          # a post
+                pygame.draw.rect(surf, (120, 122, 128), rect)
+                pygame.draw.line(surf, (170, 172, 178), rect.topleft, rect.bottomleft)
+            else:
+                self._shade(surf, rect, _bbc_colour(byte), 0)
+        radius = max(0, min(board.w, board.h) // 8)
+        if kind == 8:                                   # the start flag: chequered
+            pygame.draw.rect(surf, (240, 240, 236), board)
+            n = 6
+            cw, ch = board.w / n, board.h / max(1, round(n * board.h / max(1, board.w)))
+            rows = max(1, round(board.h / max(1, ch)))
+            for i in range(n):
+                for j in range(rows):
+                    if (i + j) % 2:
+                        pygame.draw.rect(surf, (20, 20, 20), (board.x + i * cw, board.y + j * ch,
+                                                              cw + 1, ch + 1))
+            pygame.draw.rect(surf, (40, 40, 40), board, 1)
+            return
+        pygame.draw.rect(surf, (244, 244, 240), board, border_radius=radius)
+        pygame.draw.rect(surf, (200, 30, 28), board, max(1, board.h // 10), border_radius=radius)
+        if board.w < 8 or board.h < 6:
+            return
+        cx, cy = board.center
+        w, h = board.w * 0.32, board.h * 0.3
+        t = max(1, round(board.h / 9))
+        ink = (20, 20, 24)
+        if kind == 11 or kind == 12:                    # a bend to the right or left
+            d = 1 if kind == 11 else -1
+            pts = [(cx - d * w, cy + h), (cx - d * w, cy - h * 0.2), (cx + d * w * 0.5, cy - h * 0.2)]
+            pygame.draw.lines(surf, ink, False, pts, t)
+            pygame.draw.polygon(surf, ink, [(cx + d * w * 0.5, cy - h * 0.75), (cx + d * w * 1.1, cy - h * 0.2),
+                                            (cx + d * w * 0.5, cy + h * 0.35)])
+        elif kind == 10:                                # a chicane
+            pts = [(cx - w * 0.3, cy + h), (cx - w * 0.3, cy + h * 0.3), (cx + w * 0.3, cy - h * 0.1),
+                   (cx + w * 0.3, cy - h * 0.55)]
+            pygame.draw.lines(surf, ink, False, pts, t)
+            pygame.draw.polygon(surf, ink, [(cx + w * 0.3 - w * 0.45, cy - h * 0.5),
+                                            (cx + w * 0.3 + w * 0.45, cy - h * 0.5), (cx + w * 0.3, cy - h * 1.1)])
+        elif kind == 7:                                 # straight on
+            pygame.draw.line(surf, ink, (cx, cy + h), (cx, cy - h * 0.4), t)
+            pygame.draw.polygon(surf, ink, [(cx - w * 0.45, cy - h * 0.35), (cx + w * 0.45, cy - h * 0.35),
+                                            (cx, cy - h * 1.05)])
 
     def _dashboard(self, surf, ux, uy, m):
         lay = self.layout
@@ -254,6 +462,7 @@ class HiResRenderer:
         width = max(2, round(0.9 * ux))
         pygame.draw.line(surf, (0, 0, 0), (tail[0] + 2, tail[1] + 3), (tip[0] + 2, tip[1] + 3), width)
         pygame.draw.line(surf, (242, 100, 24), tail, tip, width)
+        self._mirrors(surf, ux, uy, m)
         surf.blit(self._image("dash_glass.png", size), (0, 0))
         # The gear: gearNumber 0 is reverse, 1 neutral, 2 first...
         gear = m[S.gearNumber]
@@ -276,6 +485,44 @@ class HiResRenderer:
         wx, wy = lay["wheel"]["centre"]
         surf.blit(wheel, (wx * ux - wheel.get_width() / 2, wy * uy - wheel.get_height() / 2))
 
+    def _mirrors(self, surf, ux, uy, m):
+        """The cars the game shows in the wing mirrors. The BBC's mirrors
+        are six one-column segments, 0 to 2 the left mirror (outer to inner)
+        and 3 to 5 the right (inner to outer), measured from what
+        DrawCarInMirror writes; a car fills lines first to last - 1 of its
+        segment's startMirror to endMirror, more of it the closer it is.
+        Here each segment is a third of the mirror's glass (layout.json)."""
+        s = self._scene
+        if s is None:
+            return
+        # the car behind: the game shows driver driversInOrder[positionBehind]
+        behind = BBC_COLOURS[m[S.driversInOrder + m[S.positionBehind]] & 3]
+        for seg, car in s.mirrors.items():
+            if not car or not 0 <= seg < 6:
+                continue
+            first, last = car
+            start, end = m[S.startMirror + seg], m[S.endMirror + seg]
+            lo, hi = min(start, end), max(start, end)
+            if hi <= lo:
+                continue
+            gx, gy, gw, gh = self.layout["mirror_glass"]["left" if seg < 3 else "right"]
+            third = seg if seg < 3 else seg - 3
+            glass = pygame.Rect(round(gx * ux), round(gy * uy), round(gw * ux), round(gh * uy))
+            f0 = max(0.0, min(1.0, (min(first, last) - lo) / (hi - lo)))
+            f1 = max(0.0, min(1.0, (max(first, last) - lo) / (hi - lo)))
+            if f1 - f0 < 0.05:
+                continue
+            cx = glass.x + glass.w * (third + 0.5) / 3
+            height = glass.h * (f1 - f0)
+            width = min(glass.w / 3 * 1.4, height * 2.0)
+            bottom = glass.y + glass.h * (0.55 + (f1 - f0) * 0.45)
+            old = surf.get_clip()
+            surf.set_clip(glass)
+            car = pygame.Rect(0, 0, round(width), round(height))
+            car.midbottom = (round(cx), round(bottom))
+            self._car_art(surf, car, behind, front=True)
+            surf.set_clip(old)
+
     def _text(self, surf, ux, uy, s):
         """The two text lines at the top (lap times, messages), as printed."""
         rows: dict = {}
@@ -286,3 +533,44 @@ class HiResRenderer:
             line = "".join(chr(c) if 32 <= (c := rows[row].get(col, 32)) < 127 else " "
                            for col in range(40))
             surf.blit(font.render(line.rstrip(), True, TEXT), (4 * ux, (2 + 10 * i) * uy))
+
+
+class HiResSound:
+    """The Hi-Res engine sound (PYTHON/hires/engine_sound.py, approved by
+    Mark on 10 November 2026) in place of the BBC's engine note. The game's
+    engine is BBC sound channels 0 to 2 (MakeDrivingSounds: the noise
+    channel below soundRevCount 92, tones 1 and 2 above); channel 3 (the
+    tyre squeal) stays the BBC's. Driven by the game's own values: revCount
+    (16.89 per 1000 rpm), the throttle (throttleBrake while
+    throttleBrakeState is 1) and whether the engine runs (engineStatus)."""
+
+    ENGINE_CHANNELS = {0, 1, 2}
+
+    def __init__(self):
+        import sys
+        sys.path.insert(0, str(ASSETS.parent))
+        from engine_sound import EngineSound
+        self.engine = EngineSound()
+        self.on = False
+
+    def update(self, mc, bbc, on: bool):
+        """Each frame: on (F12 on the track) plays the Hi-Res engine and
+        silences the BBC's engine channels; off gives them back."""
+        if on != self.on:
+            self.on = on
+            if bbc is not None:
+                bbc.mute(self.ENGINE_CHANNELS if on else set())
+            if not on:
+                self.engine.stop()
+        if on:
+            m = mc.mem
+            running = bool(m[S.engineStatus] & 0x80)
+            rpm = m[S.revCount] * 1000 / 16.89 if running else 0.0
+            throttle = m[S.throttleBrake] / 255 if m[S.throttleBrakeState] == 1 else 0.0
+            self.engine.update(rpm, throttle if running else 0.0)
+
+    def stop(self, bbc=None):
+        if self.on and bbc is not None:
+            bbc.mute(set())
+        self.on = False
+        self.engine.stop()

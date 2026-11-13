@@ -762,8 +762,39 @@ is stretched like the BBC picture (3.0 across, 2.81 down at window size), so eve
 across and down separately. Problems found and fixed: the dashboard hidden by the strip (scaled
 by width alone), grass flicker (the road had been drawn as pieces pairing the two edges' points
 by list position, but the edges end at different distances), kerbs far too wide at Brands Hatch
-(sized from the verge) and kerbs drawn on hidden verge. To do: the mirrors' contents, the engine
-sound, better cars, signs and corner markers, the wheel's turning amount, the full map.
+(sized from the verge) and kerbs drawn on hidden verge.
+Slice 2 (14 November 2026): **mirrors** — the BBC's six mirror segments are one column each, 0 to 2
+the left mirror (outer to inner, view x 0-24) and 3 to 5 the right (inner to outer, x 296-320),
+measured from what `DrawCarInMirror` writes (the address tables alone mislead: it steps between
+character rows itself); a car fills lines first to last - 1 of the segment's `startMirror` to
+`endMirror`, drawn here in that third of `layout.json`'s mirror glass. **Engine sound** —
+`HiResSound` plays `hires/engine_sound.py`'s `EngineSound` from `revCount` (16.89 per 1000 rpm),
+the throttle (`throttleBrake` while `throttleBrakeState` is 1) and `engineStatus`, and mutes only
+the BBC's engine channels 0-2 (`BBCSound.mute`); channel 3 (tyre squeal) stays the BBC's.
+**Objects** (after Mark saw cars floating off the track): the game builds every object from
+parts (`DrawObjectEdges`: each part's top and bottom track lines, left and right edges as half a
+`scaledScaffold` measurement either side of `xPixelCoord`, fill `objectPalette[colourData & 3]`
+and outline `objectPalette[(colourData >> 2) & 3]`; object types 0-3 are the four parts of the
+"four-object car" directly ahead, 4 a standard car, 5 a distant car, 6 a corner marker, 7-12 the
+straight sign, start flag and road signs). `scene.object_part` records each part as drawn and the
+Hi-Res view draws the parts themselves (mode 5 colours black, red, white, green), so every object
+is exactly where and as the game draws it. (Drawing each object as an invented whole car stacked
+the four-object car's parts above the road.) Quick equivalence check after the hook: 2 of 2 the
+same as v1.10.
+Each object is then drawn as what it is, fitted to the box its parts fill (so placement and size
+stay the game's): every car as one drawn Formula 3 car from behind (`_car_art`: rear tyres at the
+corners, front tyres higher and further in, tub and engine cover in the driver's colour, helmet,
+gearbox and rain light, rear wing on its pillar, a shadow), the four-object car's four objects
+taken together as one car (styling its pieces one by one did not work: its "front tyres" object
+carries the front wing, and the gap between its rear tyres is black road on the BBC) in the colour
+of the driver in front (`driversInOrder[positionAhead]`); the mirrors' car as the same car from
+in front in the colour of the driver behind (`driversInOrder[positionBehind]`); signs as a
+board on posts with the chicane, turn or straight symbol; the start flag chequered; corner markers
+in their colours. Two traps found on the way: an object's column is a byte (200 and over is off
+the left; wrap its parts by 256), and a 0 the game draws for an object is black (its &55 marker),
+not see-through.
+To do: the wheel's turning amount. (The map's upgrade is being done separately, in
+`revs/track_map.py` only: Mark, 14 November 2026.)
 
 **Already made, ahead of time** (10 November 2026, at Mark's request, so he could approve the look
 and the sound early): the dashboard artwork and the engine sound are in `PYTHON/hires/`, with a

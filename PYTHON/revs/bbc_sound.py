@@ -45,6 +45,16 @@ class BBCSound:
         self.cache: dict = {}
         self.current = [None] * 4
         self.mix = [pygame.mixer.Channel(i) for i in range(4)] if self.enabled else []
+        self.muted: set[int] = set()        # channels kept silent (the Hi-Res engine replaces 0-2)
+
+    def mute(self, channels: set[int]):
+        """Keep these channels silent (the game still drives them), and
+        let the others sound again."""
+        self.muted = set(channels)
+        for n in range(4):
+            if n not in self.muted:
+                self.current[n] = None      # (so it plays again if it should)
+            self._update(n)
 
     # -------------------------------------------------------------- MOS calls
 
@@ -207,7 +217,7 @@ class BBCSound:
         if not self.enabled:
             return
         c = self.ch[n]
-        if c.level <= 0 or not c.playing:
+        if c.level <= 0 or not c.playing or n in self.muted:
             if self.current[n] is not None:
                 self.mix[n].stop()
                 self.current[n] = None

@@ -42,7 +42,7 @@ from revs.pad import Pad
 from revs.key_strip import AUTO_NEXT, KeyStrip, PAUSE_BUTTON, WINDOW
 from revs.track_map import TrackMap
 from revs.autodrive import AutoDriver
-from revs.hires import HiResRenderer
+from revs.hires import HiResRenderer, HiResSound
 from revs import extras, gamedata, loader
 
 K = pygame
@@ -274,7 +274,7 @@ def play(win: Window, files, track: str) -> str:
     extras.RETURN_AS_SPACE = extras.CAS = extras.REVSPLUS_DRIFT = True
     mc = (boot_revs if oracle else boot_native)(files["Revs2.bin"].parent, font=font, track=track)
     extras.apply(mc)
-    mc.on_sound = BBCSound()
+    bbc_sound = mc.on_sound = BBCSound()
     frame = {}
     mc.on_frame = lambda m, start, log: frame.update(start=start, log=log)
 
@@ -289,6 +289,7 @@ def play(win: Window, files, track: str) -> str:
     auto = None                                     # D (or the strip): the self-driving tutorial
     WINDOW["map"], WINDOW["auto"] = False, None
     hires_view = HiResRenderer()                    # F12 (or the strip): the Hi-Res view
+    hires_sound = HiResSound()                      # ... and its engine sound
 
     def toggle_map():
         WINDOW["map"] = not WINDOW["map"]
@@ -348,6 +349,7 @@ def play(win: Window, files, track: str) -> str:
 
             mc.run_frame()                              # one 50 Hz BBC frame
             on_track = not mc.ula_ctrl & 0x02
+            hires_sound.update(mc, bbc_sound, WINDOW["hires"] and on_track)
 
             def overlay(screen, rect):
                 if WINDOW["map"]:
@@ -360,6 +362,7 @@ def play(win: Window, files, track: str) -> str:
                      overlay if on_track and (WINDOW["map"] or auto) else None,
                      (lambda size: hires_view.frame(mc, size)) if hires else None)
     finally:
+        hires_sound.stop(bbc_sound)
         mc.on_sound = None
 
 

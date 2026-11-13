@@ -8,3 +8,8 @@ pub fn ScanKeyboard(g: &mut GameState) {
     g.osbyte();
     g.cmp(g.x, 0xFF);
 }
+
+pub fn WaitForSpace(_g: &mut GameState) {}
+
+pub fn WaitForSpaceReturn(_g: &mut GameState) {}
+

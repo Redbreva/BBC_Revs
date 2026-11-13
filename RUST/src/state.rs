@@ -16,6 +16,13 @@ pub enum MosEvent {
     SheilaWrite { reg: u8, val: u8 },
 }
 
+/// Unwind payload used by `GameState::jump` (e.g. `JMP MainLoop` from `RestartGame`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JumpTarget {
+    pub addr: usize,
+    pub s: u8,
+}
+
 /// Complete state passed to every transliterated REVS routine.
 pub struct GameState {
     /// 64K BBC Micro main memory.
@@ -48,6 +55,10 @@ pub struct GameState {
     /// Optional log of MOS / SHEILA calls (useful for testing and sound/OS integration).
     pub mos_log: Vec<MosEvent>,
     pub record_mos: bool,
+
+    /// Optional host hooks for polling wait points and OSRDCH.
+    pub wait_hook: Option<fn(&mut GameState, usize)>,
+    pub osrdch_hook: Option<fn(&mut GameState)>,
 }
 
 impl Default for GameState {
@@ -76,6 +87,8 @@ impl GameState {
             track: Track::Silverstone,
             mos_log: Vec::new(),
             record_mos: false,
+            wait_hook: None,
+            osrdch_hook: None,
         }
     }
 
@@ -297,6 +310,31 @@ impl GameState {
         if self.record_mos {
             self.mos_log.push(MosEvent::SheilaWrite { reg, val });
         }
+    }
+
+    /// Yield/poll point matching Python's `yield addr`.
+    #[inline]
+    pub fn wait(&mut self, addr: usize) {
+        if let Some(f) = self.wait_hook {
+            f(self, addr);
+        }
+    }
+
+    /// BBC MOS OSRDCH call (wait for key, returning character in `A` and Escape in `C`).
+    #[inline]
+    pub fn osrdch(&mut self) {
+        if let Some(f) = self.osrdch_hook {
+            f(self);
+        } else {
+            self.c = false;
+            self.a = 0;
+        }
+    }
+
+    /// Non-returning jump (e.g. `JMP MainLoop`) that unwinds the Rust call stack.
+    pub fn jump(&mut self, addr: usize, s: u8) -> ! {
+        self.s = s;
+        std::panic::panic_any(JumpTarget { addr, s });
     }
 }
 

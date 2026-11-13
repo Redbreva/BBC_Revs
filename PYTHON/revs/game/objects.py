@@ -396,7 +396,7 @@ def DrawObject(g):
         if g.code(S.dobj4 - 2) == 0xA2:
             # LDX horizonLine is LDX #n in the extra tracks, whose hooks set n
             # (HookFixHorizon, HookFlattenHills)
-            g.x = g.nz(g.code(S.dobj4 - 1))
+            g.x = g.nz(g.cv.object_horizon_line)
         else:
             g.x = g.nz(m[S.horizonLine])
     m[S.lowestTrackLine] = g.x              # dobj4

@@ -84,6 +84,12 @@ FIELDS = {
     "view22": (S.view22 + 1, 1),
     # DrawObject: the dash data block its draw27 loop reads
     "object_fill_block": (S.draw27 + 1, 2),
+    # The extra tracks' hooks, while driving: GetSectionAngles' LDA #7 (7, or
+    # 135, per section: HookSectionFrom), and DrawObject's LDX #n (the
+    # horizon line objects are cut off at: HookFixHorizon, HookFlattenHills;
+    # the extra tracks make that instruction LDX # when they load)
+    "section_angles_limit": (S.gsec11 + 7, 1),
+    "object_horizon_line": (S.dobj4 - 1, 1),
     # MoveCode (the boot): LDA (P),Y, rewritten to LDA #0 for the last block
     "move_code_op": (S.move2, 1),
     "move_code_operand": (S.move2 + 1, 1),
@@ -118,10 +124,16 @@ def _read(mc, addr: int, size: int, entry: bool) -> int:
 
 
 class PlainVars:
-    """Each value a Python attribute, starting from the original's byte."""
+    """Each value a Python attribute, starting from the original's byte.
+
+    track_code holds the changes an extra track makes to the main game's
+    code when it loads (ModifyGameCode, through g.patch): {address: byte}.
+    g.code reads through it, so the routines see the track's version of
+    their code while the code itself stays as the original's."""
 
     def __init__(self, mc):
         object.__setattr__(self, "_mc", mc)
+        object.__setattr__(self, "track_code", {})
 
     def __getattr__(self, name):            # (only for a value not yet set)
         if name == "draw_byte_op":
@@ -129,6 +141,9 @@ class PlainVars:
         elif name in FIELDS:
             addr, size = FIELDS[name]
             v = _read(self._mc, addr, size, name in ENTRY_FIELDS)
+            tc = self.track_code
+            if addr in tc or addr + size - 1 in tc:
+                raise RuntimeError(f"{name}: a track changed its code byte at load")
         else:
             raise AttributeError(name)
         object.__setattr__(self, name, v)

@@ -32,8 +32,6 @@ ALL = ("BrandsHatch", "DoningtonPark", "OultonPark", "Snetterton", "Nurburgring"
 Y_STORE, X_STORE = 0x1B, 0x45               # yStore and xStore in the track files
 TRACK_WIDTH = {"BrandsHatch": 136, "DoningtonPark": 134, "OultonPark": 128,
                "Snetterton": 132, "Nurburgring": 154}
-DOBJ3_LDX = S.dobj4 - 1                     # &1FEA: the operand of LDX #n in DrawObject
-SECTION_ANGLES_LDA = S.gsec11 + 7           # &23B3: the operand of LDA #7 in GetSectionAngles
 
 
 def _t(g) -> dict:
@@ -209,7 +207,7 @@ def HookSectionFrom(g):
     a = g.lsr(g.nz(m[t["trackSubConfig"] + y]))
     m[t["subSection"]] = g.ror(a)
     g.a = g.ror(g.nz(14))                   # 7, or 135 if bit 1 of the config is set
-    g.patch(SECTION_ANGLES_LDA, g.a)
+    g.cv.section_angles_limit = g.a
     g.a = m[t["subSectionSegment"]] = g.nz(0)
     g.bit(g.a, m[S.directionFacing])
     if not g.n:
@@ -356,7 +354,7 @@ def HookFixHorizon(g):
     """In GetTrackAndMarkers (for STA yVergeLeft,Y): cut objects off at the
     horizon line A, set the horizon's left pitch angle, and stop the verges
     crossing beyond it."""
-    g.patch(DOBJ3_LDX, g.a)
+    g.cv.object_horizon_line = g.a
     g.m[S.yVergeLeft + g.y] = g.a
     _fix_horizon_loop(g, False)
 
@@ -365,7 +363,7 @@ def HookFixHorizon(g):
 def HookFixHorizon_nurburgring(g):
     """HookFixHorizon, also zeroing the verge data of the horizon's
     sections."""
-    g.patch(DOBJ3_LDX, g.a)
+    g.cv.object_horizon_line = g.a
     g.m[S.yVergeLeft + g.y] = g.a
     _fix_horizon_loop(g, True)
 
@@ -374,7 +372,7 @@ def HookFixHorizon_nurburgring(g):
 def HookFixHorizon_donington(g):
     """HookFixHorizon for Donington Park: just the cut-off and the pitch
     angle."""
-    g.patch(DOBJ3_LDX, g.a)
+    g.cv.object_horizon_line = g.a
     g.m[S.yVergeLeft + g.y] = g.a
 
 
@@ -431,7 +429,7 @@ def _flatten_hills(g):
         if not g.z:
             continue
         a = g.nz(m[S.topTrackLine])
-        g.patch(DOBJ3_LDX, a)
+        g.cv.object_horizon_line = a
         g.y, g.a = g.inc(y), a
         g.jsr(gtrm2_plus6)
         y = g.dec(g.y)
@@ -659,6 +657,9 @@ _POKES = {
 }
 _POKES["OultonPark"] = _POKES["BrandsHatch"]
 _POKES["Nurburgring"] = _POKES["BrandsHatch"] + [(0xFF, (0x298E,))]
+# The pokes into data tables rather than code (objectTop and objectBottom
+# entry 36): ordinary memory, read as such
+_DATA_POKES = {S.objectTop + 36, S.objectBottom + 36}
 _TABLE_ENTRIES = {"BrandsHatch": 19, "OultonPark": 19, "Nurburgring": 19,
                   "DoningtonPark": 20, "Snetterton": 20}
 
@@ -691,4 +692,7 @@ def ModifyGameCode(g):
             value = label & 0xFF if value[0] == "<" else label >> 8
         g.a = g.nz(value)
         for addr in addresses:
-            g.patch(addr, value)
+            if addr in _DATA_POKES:
+                m[addr] = value             # (a data table, not code)
+            else:
+                g.patch(addr, value)

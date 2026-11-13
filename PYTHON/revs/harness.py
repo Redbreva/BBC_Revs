@@ -429,7 +429,11 @@ class G:
         self.z = 0 if a & value else 1
 
     def code(self, addr: int) -> int:
-        """The game's own byte at a code address (not a harness trap)."""
+        """The game's own byte at a code address (not a harness trap), as
+        the loaded track has changed it (revs/code_vars.py: track_code)."""
+        tc = getattr(self.cv, "track_code", None)
+        if tc and addr in tc:
+            return tc[addr]
         h = getattr(self.mc, "harness", None)
         if h is not None and addr in h.planted and self.m[addr] == TRAP_OPCODE:
             return h.saved[addr]
@@ -450,8 +454,14 @@ class G:
         return self.code(addr) | (self.code(addr + 1) << 8)
 
     def patch(self, addr: int, byte: int):
-        """Write a byte into code, as self-modifying code does, keeping any
-        harness trap at that address."""
+        """Change a byte of code, as an extra track does when it loads. In
+        the game this goes in the track's table of changes (code_vars
+        track_code) and the code is left alone; with the store mirrored the
+        byte is written into the code, keeping any harness trap there."""
+        tc = getattr(self.cv, "track_code", None)
+        if tc is not None:
+            tc[addr] = byte
+            return
         h = getattr(self.mc, "harness", None)
         if h is not None and addr in h.planted and self.m[addr] == TRAP_OPCODE:
             h.saved[addr] = byte

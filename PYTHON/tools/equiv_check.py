@@ -24,6 +24,7 @@ with the game as the window plays it (its switches on).
 
     ../.venv/bin/python tools/equiv_check.py            all sessions (long)
     ../.venv/bin/python tools/equiv_check.py --quick    Silverstone, and one random session
+    ... --quick --track=NAME                            the same on another track
     ... --tree=DIR                                      check another copy of the PYTHON folder
 
 The reference is a git worktree of tag v1.10 at ../../.equiv-reference
@@ -50,9 +51,10 @@ PY = sys.executable
 TRACKS = ["Silverstone", "BrandsHatch", "DoningtonPark", "OultonPark", "Snetterton", "Nurburgring"]
 
 QUICK = "--quick" in sys.argv
+QUICK_TRACK = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--track=")), "Silverstone")
 if QUICK:
-    SESSIONS = [{"session": "verify", "track": "Silverstone"},
-                {"session": "random", "track": "Silverstone", "seed": "1", "frames": "5000"}]
+    SESSIONS = [{"session": "verify", "track": QUICK_TRACK},
+                {"session": "random", "track": QUICK_TRACK, "seed": "1", "frames": "5000"}]
 else:
     SESSIONS = ([{"session": "verify", "track": t} for t in TRACKS]
                 + [{"session": "random", "track": t, "seed": str(i + 1), "frames": "20000"}

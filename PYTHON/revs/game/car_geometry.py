@@ -583,7 +583,7 @@ def GetSectionAngles(g):
     g.x = g.dec(g.nz(m[S.sectionListPointer]))
     SetSectionPointers(g)
     # LDA #7: the extra tracks' HookSectionFrom changes the 7 per section
-    n = g.code(S.gsec11 + 7)
+    n = g.cv.section_angles_limit
     g.a = g.nz(n)
     g.cmp(n, m[S.prevHorizonIndex])
     if not g.c:

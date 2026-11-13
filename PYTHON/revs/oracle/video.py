@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pygame
 
+from ..picture import BITMAP
+
 from .machine import CYCLES_PER_LINE
 
 W, H = 320, 256                         # one BBC frame in mode 4 pixels
@@ -49,6 +51,19 @@ def _table(ppb: int, palette: tuple) -> list[bytes]:
     return t
 
 
+def picture_memory(mc):
+    """What the CRTC reads: the picture buffer for the displayed bands (the
+    custom screen's sky rows, shown in one colour, are the game's memory, as
+    is anything else outside the picture). On the BBC, and whenever the
+    picture is not kept apart (revs/picture.py), that is just the memory."""
+    if mc.scr is mc.mem or not getattr(mc, "picture_separate", False):
+        return mc.mem
+    view = bytearray(mc.mem)
+    for lo, hi in BITMAP:
+        view[lo:hi] = mc.scr[lo:hi]
+    return view
+
+
 def render_bitmap(mc, start, log) -> pygame.Surface:
     """Draw one frame of a bitmap mode from the machine's memory."""
     frame_cycle, (ctrl, palette) = start
@@ -67,7 +82,7 @@ def render_bitmap(mc, start, log) -> pygame.Surface:
     # ... and where the picture sits on a standard 256-line frame (mode 4/5
     # starts 40 lines after the sync pulse begins)
     y_offset = picture_top - 40
-    mem = mc.mem
+    mem = picture_memory(mc)
     out = bytearray(W * H * 3)
     li = 0
     nlog = len(log)
@@ -235,5 +250,5 @@ def render(mc, start, log, teletext: Teletext) -> pygame.Surface:
     # drawn as a bitmap from mode 7's screen address, which runs past the end
     # of memory, and the window crashed.)
     if mc.ula_ctrl & 0x02:
-        return teletext.render(mc.mem)
+        return teletext.render(mc.scr)
     return render_bitmap(mc, start, log)

@@ -30,7 +30,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import code_vars, symbols
+from . import code_vars, picture, symbols
 from .oracle.cpu6502 import TRAP_OPCODE
 
 ROUTINES: dict[int, "Entry"] = {}
@@ -336,12 +336,13 @@ class G:
     """What a converted routine sees: registers, flags, memory, the machine."""
 
     __slots__ = ("m", "a", "x", "y", "s", "up", "c", "z", "n", "v", "i", "mc", "replay", "io_log",
-                 "cv")
+                 "cv", "scr")
 
     def __init__(self, mc):
         self.mc = mc
         self.m = mc.mem
         self.cv = getattr(mc, "code_vars", None)     # the values the original keeps in its code
+        self.scr = getattr(mc, "scr", mc.mem)        # the picture (revs/picture.py)
         self.a = self.x = self.y = 0
         self.s = 0xFF               # the stack pointer on entry (read only)
         self.up = 0                 # extra return addresses dropped (see routine)
@@ -703,6 +704,9 @@ class Harness:
         # kept at their code addresses while original 6502 code runs beside
         # the Python (verify, only=), else as Python values
         code_vars.make(mc, mirrored=verify or only is not None)
+        # Likewise the picture (revs/picture.py): the memory itself, or a
+        # buffer of its own once the boot is done
+        picture.make(mc, mirrored=verify or only is not None)
         # Swap in just these routines (by name), the rest running as the
         # original: for proving changes on another release of the game, whose
         # other code differs (tools/verify_cas.py), never to skip a failure
@@ -738,6 +742,7 @@ class Harness:
     def install(self):
         mem = self.mc.mem
         self.mc.harness = self
+        picture.separate(self.mc)           # (the boot is done: plain buffer only)
         parked = _dash_data_copy_map(mem)
         in_menus = bool(self.mc.ula_ctrl & 2)
         for addr, e in ROUTINES.items():

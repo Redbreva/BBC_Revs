@@ -643,8 +643,11 @@ def ApplyGrassOrTrack(g):
     m[S.G] = g.adc(a ^ 0xFF, 1)             # ... and its negative on the rear
     m[U] = m[S.playerSpeedHi]
     x = 0
-    m[S.W] = m[S.leftSurface] & m[S.rightSurface]
-    if m[S.leftSurface] == 0xFF or m[S.rightSurface] == 0xFF:
+    # leftSurface and rightSurface are picture bytes: the screen under each
+    # side of the car
+    left, right = g.scr[S.leftSurface], g.scr[S.rightSurface]
+    m[S.W] = left & right
+    if left == 0xFF or right == 0xFF:
         # At least one side is on grass: a random bump height of 1 to 7,
         # scaled by speed
         g.a = g.sheila(0x68)

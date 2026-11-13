@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import code_vars, symbols as S
+from ..picture import in_bitmap
 from ..symbols import P, Q, R, T, U, V, UU, backgroundColour, dashDataOffset
 
 
@@ -33,6 +34,7 @@ def CopyDashData(g):
     # The code parked in the blocks' tail ends carries the values it keeps
     # (revs/code_vars.py: carried)
     values = code_vars.carried(g.cv) if g.a & 0x80 else {}
+    scr = g.scr
     for x in (3, 2, 1, 0):                  # (Q P) and (S R) from dashDataAddress
         a = m[P + x] = m[S.dashDataAddress + x]
     x = 0
@@ -42,10 +44,13 @@ def CopyDashData(g):
         m[V] = 0
         while True:
             g.bit(a, m[T])
-            if not g.n:
-                a = m[(_ptr(m, R) + y) & 0xFFFF] = m[(_ptr(m, P) + y) & 0xFFFF]
             run = (_ptr(m, R) + y) & 0xFFFF
-            a = m[(_ptr(m, P) + y) & 0xFFFF] = values.get(run, m[run])
+            # the run address is the picture's (dashboard image) below &7B00,
+            # the moving code's from there on (revs/picture.py)
+            at = scr if in_bitmap(run) else m
+            if not g.n:
+                a = at[run] = m[(_ptr(m, P) + y) & 0xFFFF]
+            a = m[(_ptr(m, P) + y) & 0xFFFF] = values.get(run, at[run])
             m[V] = g.inc(m[V])
             y = g.dec(y)
             a = y

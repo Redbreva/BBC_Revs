@@ -129,6 +129,9 @@ class VIA:
 class Machine:
     def __init__(self, font: bytes | None = None, cpu=CPU):
         self.mem = bytearray(0x10000)
+        # The picture (revs/picture.py): the memory itself, as on the BBC,
+        # unless the harness gives the game a picture buffer of its own
+        self.scr = self.mem
         # Called through lambdas so the harness can wrap io_read, io_write and trap.
         # `cpu` is the 6502 core, or for the native runner revs.native.Platform,
         # which has the same interface and runs no 6502 code
@@ -405,7 +408,7 @@ class Machine:
         self._ula_ctrl(0x4B)
         self.crtc[:14] = [63, 40, 51, 0x24, 30, 2, 25, 27, 0x93, 18, 0x72, 0x13, 0x28, 0x00]
         for i in range(0x7C00, 0x8000):
-            self.mem[i] = 32
+            self.scr[i] = 32
         self.cx = self.cy = 0
 
     def vdu(self, c: int):
@@ -436,7 +439,7 @@ class Machine:
                 self._down()
 
     def _poke(self, c: int):
-        self.mem[0x7C00 + self.cy * 40 + self.cx] = c
+        self.scr[0x7C00 + self.cy * 40 + self.cx] = c
 
     def _left(self):
         self.cx -= 1
@@ -448,7 +451,7 @@ class Machine:
         self.cy += 1
         if self.cy > 24:
             self.cy = 24
-            m = self.mem
+            m = self.scr
             m[0x7C00:0x7C00 + 24 * 40] = m[0x7C28:0x7C28 + 24 * 40]
             for i in range(0x7C00 + 24 * 40, 0x7C00 + 25 * 40):
                 m[i] = 32
@@ -467,7 +470,7 @@ class Machine:
             self.cy = max(0, self.cy - 1)
         elif c == 12:
             for i in range(0x7C00, 0x7C00 + 1000):
-                self.mem[i] = 32
+                self.scr[i] = 32
             self.cx = self.cy = 0
         elif c == 13:
             self.cx = 0
@@ -487,7 +490,7 @@ class Machine:
     def mode7_text(self) -> str:
         rows = []
         for y in range(25):
-            row = self.mem[0x7C00 + y * 40:0x7C00 + y * 40 + 40]
+            row = self.scr[0x7C00 + y * 40:0x7C00 + y * 40 + 40]
             rows.append("".join(chr(b) if 32 <= b < 127 else ("~" if b >= 128 else " ")
                                 for b in row).rstrip())
         return "\n".join(rows)

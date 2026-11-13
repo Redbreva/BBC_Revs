@@ -353,10 +353,11 @@ def _get_steering_assist(g):
     m = g.m
     pushed = g.a                            # PHA
     a = g.nz(m[S.configAssist])
-    m[S.assistRight1] = a
-    a = m[S.assistRight2] = g.lsr(a)
-    a = m[S.assistLeft2] = g.lsr(a)
-    m[S.assistLeft1] = g.lsr(a)
+    scr = g.scr                             # (the mark is in the picture)
+    scr[S.assistRight1] = a
+    a = scr[S.assistRight2] = g.lsr(a)
+    a = scr[S.assistLeft2] = g.lsr(a)
+    scr[S.assistLeft1] = g.lsr(a)
     g.rol(g.nz(m[S.directionFacing]))
     g.a = g.nz(pushed)                      # PLA
     g.x = g.nz(m[S.configAssist])
@@ -746,7 +747,7 @@ def GetMenuOption(g):
             g.a = g.nz(m[S.W])
             if g.z:
                 continue                    # no choice made yet
-            g.a = m[S.row24_column5] = g.nz(152)
+            g.a = g.scr[S.row24_column5] = g.nz(152)
             g.x = g.nz(m[S.G])
             g.x = g.dec(g.x)
             return
@@ -763,7 +764,7 @@ def GetMenuOption(g):
             g.cmp(g.y, m[S.G])
             if g.z:
                 g.a = g.nz(129)
-            m[S.row18_column5 + g.x] = g.a  # mopt7
+            g.scr[S.row18_column5 + g.x] = g.a  # mopt7
             g.a = g.nz(g.x)
             g.c = 0
             g.a = g.adc(g.a, 80)

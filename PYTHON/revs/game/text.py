@@ -2,6 +2,7 @@
 
 from ..harness import routine
 from .. import symbols as S
+from ..picture import in_bitmap
 from .drawing import GetScreenAddress_minus2
 from .drivers import AddTimeToTimer, GetDriverAddress, ZeroTimer
 from .maths import ConvertNumberToBCD
@@ -63,11 +64,11 @@ def PrintHeaderChecks(g):
     while True:
         m[S.T] = g.nz(m[S.endChecks + y])
         x = g.nz(m[S.startChecks + y])
-        m[S.row2_column1 + x] = g.nz(151)
+        g.scr[S.row2_column1 + x] = g.nz(151)
         a = g.nz(226)
         while True:
             x = g.inc(x)
-            m[S.row2_column1 + x] = a
+            g.scr[S.row2_column1 + x] = a
             a = g.nz(230)
             g.cmp(x, m[S.T])
             if g.z:
@@ -132,7 +133,10 @@ def _print_character(g):
     y = g.y
     while True:
         a = g.nz(m[S.characterDef + x])
-        m[((m[S.P] | (m[S.Q] << 8)) + y) & 0xFFFF] = a
+        addr = ((m[S.P] | (m[S.Q] << 8)) + y) & 0xFFFF
+        # (a character on the last text line runs on into the sky rows,
+        # which are the game's memory: revs/picture.py)
+        (g.scr if in_bitmap(addr) else m)[addr] = a
         y = g.dec(y)
         if g.n:                             # into the character row above
             g.c = 1

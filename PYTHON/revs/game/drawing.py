@@ -97,7 +97,7 @@ def EraseRevCounter(g):
         m[P] = m[S.lineBufferAddrLo + x]
         m[Q] = m[S.lineBufferAddrHi + x]
         a = m[S.lineBufferPixel + x]
-        m[m[P] | (m[Q] << 8)] = a
+        g.scr[m[P] | (m[Q] << 8)] = a       # (the picture)
         x = g.dec(x)
         if g.n:
             break
@@ -272,18 +272,19 @@ def AnimateTyres(g):
     if g.z:
         return
     x = 4
+    scr = g.scr                             # (the tyres are in the picture)
     while True:
-        m[S.tyreLeft3 + x] = g.nz(m[S.tyreLeft3 + x] ^ m[S.tyreTreadLeft + x])
-        a = m[S.tyreRight3 + x] = g.nz(m[S.tyreRight3 + x] ^ m[S.tyreTreadRight + x])
+        scr[S.tyreLeft3 + x] = g.nz(scr[S.tyreLeft3 + x] ^ m[S.tyreTreadLeft + x])
+        a = scr[S.tyreRight3 + x] = g.nz(scr[S.tyreRight3 + x] ^ m[S.tyreTreadRight + x])
         g.cmp(x, 3)
         both = g.c
         if not g.c:
-            m[S.tyreLeft1 + x] = g.nz(m[S.tyreLeft1 + x] ^ 0xF0)
-            a = m[S.tyreRight1 + x] = g.nz(m[S.tyreRight1 + x] ^ 0xF0)
+            scr[S.tyreLeft1 + x] = g.nz(scr[S.tyreLeft1 + x] ^ 0xF0)
+            a = scr[S.tyreRight1 + x] = g.nz(scr[S.tyreRight1 + x] ^ 0xF0)
             both = g.z                      # (BNE tyre3: a zero result falls through)
         if both:
-            m[S.tyreLeft2 + x] = g.nz(m[S.tyreLeft2 + x] ^ 0xC0)
-            a = m[S.tyreRight2 + x] = g.nz(m[S.tyreRight2 + x] ^ 0x30)
+            scr[S.tyreLeft2 + x] = g.nz(scr[S.tyreLeft2 + x] ^ 0xC0)
+            a = scr[S.tyreRight2 + x] = g.nz(scr[S.tyreRight2 + x] ^ 0x30)
         x = g.dec(x)
         if g.n:
             break
@@ -313,7 +314,7 @@ def DrawCarInMirror(g):
                 # random speckle from program code (g.code: past any trap)
                 a = g.nz(a & g.code(0x2000 + g.x))
                 a = g.nz(a & m[S.engineStatus])
-        m[((m[P] | (m[Q] << 8)) + y) & 0xFFFF] = a
+        g.scr[((m[P] | (m[Q] << 8)) + y) & 0xFFFF] = a
         y = g.dec(y)
         if g.n:
             a = g.nz(g.nz(y) & 7)
@@ -709,11 +710,11 @@ def DrawDashboardLine(g):
         m[S.lineBufferAddrLo + x] = g.nz(a | m[P])      # dlin7
         m[S.lineBufferAddrHi + x] = g.nz(m[Q])
         addr = ((m[P] | (m[Q] << 8)) + y) & 0xFFFF
-        a = m[S.lineBufferPixel + x] = g.nz(m[addr])
+        a = m[S.lineBufferPixel + x] = g.nz(g.scr[addr])
         m[S.lineBufferSize] = g.inc(m[S.lineBufferSize])
         x = g.nz(m[V])
         a = g.nz(a & m[S.yLookupLo + 8 + x])
-        a = m[addr] = g.nz(a | m[S.pixelByte + x])
+        a = g.scr[addr] = g.nz(a | m[S.pixelByte + x])
         x = g.nz(m[S.W])
         a = g.nz(m[S.II])
         g.c = 0
@@ -1485,7 +1486,7 @@ def _draw_track_bytes(g, i, at=0):
                 raise RuntimeError(f"DRAW_BYTE {i}: &{op:02X} at &{addr + 15:04X}")
             zp = R if i >= 32 else P
             base = m[zp] | (m[zp + 1] << 8)
-            m[(base + g.y) & 0xFFFF] = g.a
+            g.scr[(base + g.y) & 0xFFFF] = g.a
             i += 1
         op = cv.track_bytes_end_op          # byte3
         if op == 0x60:
@@ -1652,7 +1653,7 @@ def DrawTrackView(g):
         g.jsr(DrawTrackLine)                # view5: the left part
         g.a = g.nz(g.a & m[S.leftDashMask + g.x])
         g.a = g.nz(g.a | m[S.leftDashPixels + g.x])
-        m[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
+        g.scr[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
         g.a = g.nz(m[S.dashRightEdge + g.x])
         g.a = g.nz(g.a & m[S.rightDashMask + g.x])
         g.a = g.nz(g.a | m[S.rightDashPixels + g.x])
@@ -1695,7 +1696,7 @@ def DrawTrackView(g):
         _jsr_draw_bytes(g, S.view13, cv.view13)        # the middle part
         g.a = g.nz(g.a & m[S.leftDashMask + g.x])
         g.a = g.nz(g.a | m[S.leftDashPixels + g.x])
-        m[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
+        g.scr[((m[P] | (m[Q] << 8)) + g.y) & 0xFFFF] = g.a
         g.y = g.nz(m[S.staDrawByteTyre + g.x])
         g.cmp(g.y, cv.view14)
         if not g.z:
@@ -1717,7 +1718,7 @@ def DrawTrackView(g):
         g.a = g.nz(g.a & m[S.rightTyreMask + g.y])
         g.a = g.nz(g.a | m[S.rightTyrePixels + g.y])
         g.y = g.nz(m[U])
-        m[((m[R] | (m[S.S] << 8)) + g.y) & 0xFFFF] = g.a
+        g.scr[((m[R] | (m[S.S] << 8)) + g.y) & 0xFFFF] = g.a
         g.cmp(g.x, 3)
         if g.z:
             break

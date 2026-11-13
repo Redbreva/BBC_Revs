@@ -60,8 +60,12 @@ sounds_seen = 0
 
 def _memory_as_game() -> bytes:
     """Memory with the harness's trap bytes (oracle only) read as the game's
-    own bytes, so the oracle and the native runner can be compared."""
+    own bytes, so the oracle and the native runner can be compared (and the
+    picture buffer after it, when the picture is kept apart)."""
     mem = bytearray(mc.mem)
+    scr = getattr(mc, "scr", mc.mem)
+    if scr is not mc.mem:                   # the picture kept apart (revs/picture.py)
+        mem += scr
     if h is not None and not h.native:
         from revs.oracle.cpu6502 import TRAP_OPCODE
         for addr in h.planted:

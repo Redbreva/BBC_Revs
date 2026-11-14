@@ -142,16 +142,41 @@ fn candidate_dirs() -> Vec<PathBuf> {
             dirs.push(d);
         }
     }
+    if let Some(d) = user_data_dir() {
+        dirs.push(d);
+    }
     dirs
 }
 
+/// The app's own folder for the game data on a Mac:
+/// ~/Library/Application Support/Acornsoft Revs/Data. A downloaded app runs
+/// from a read-only place until it is moved (macOS's App Translocation), and
+/// may be in /Applications, so the data cannot go beside it.
+fn user_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")?;
+        Some(PathBuf::from(home).join("Library/Application Support/Acornsoft Revs/Data"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 /// Default directory into which `install_data` writes `Data/`:
-/// `REVS_DATA_DIR` if set, else `Data/` beside `.app` (if in a bundle) or next to the executable.
+/// `REVS_DATA_DIR` if set, else (on a Mac, in an app bundle) the user's
+/// Application Support folder, else `Data/` next to the executable.
 fn default_install_dir() -> PathBuf {
     if let Ok(env_dir) = std::env::var("REVS_DATA_DIR") {
         return PathBuf::from(env_dir);
     }
     if let Ok(exe) = std::env::current_exe() {
+        if app_bundle_sibling_data(&exe).is_some() {
+            if let Some(d) = user_data_dir() {
+                return d;
+            }
+        }
         if let Some(d) = app_bundle_sibling_data(&exe) {
             return d;
         }

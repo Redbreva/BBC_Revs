@@ -4,8 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 cargo build --release
 
-APP="Acornsoft Revs.app"
-rm -rf "$APP"
+# Assembled and signed in a temporary folder outside iCloud Drive (which tags
+# files with extended attributes that codesign refuses), then copied here
+NAME="Acornsoft Revs.app"
+WORK="$(mktemp -d)"
+APP="$WORK/$NAME"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/acornsoft_revs "$APP/Contents/MacOS/acornsoft_revs"
 chmod +x "$APP/Contents/MacOS/acornsoft_revs"
@@ -104,9 +107,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>2.10</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>210</string>
     <key>LSMinimumSystemVersion</key>
     <string>11.0</string>
     <key>NSHighResolutionCapable</key>
@@ -116,5 +119,17 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
-touch "$APP"
-echo "Built $PWD/$APP"
+# Sign it ad hoc (no developer identity): Apple silicon needs a signature on
+# the whole bundle for it to open cleanly once it has been downloaded
+xattr -cr "$APP"
+codesign --force --deep -s - "$APP"
+codesign --verify --deep --strict "$APP"
+# A signed copy for packaging (zip it from here: no extended attributes)
+if [[ -n "${REVS_BUNDLE_OUT:-}" ]]; then
+    rm -rf "$REVS_BUNDLE_OUT/$NAME"
+    ditto --norsrc --noextattr "$APP" "$REVS_BUNDLE_OUT/$NAME"
+fi
+rm -rf "$NAME"
+ditto --norsrc --noextattr "$APP" "$NAME"
+rm -rf "$WORK"
+echo "Built $PWD/$NAME"

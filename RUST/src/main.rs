@@ -284,15 +284,19 @@ fn run_loader(
     win_buf: &mut [u32],
     max_frames: Option<u64>,
     loading_screen: bool,
+    pad: &RefCell<pad::Pad>,
 ) -> Option<(Track, u64)> {
     let mut scr = [0u8; 65536];
     let frame_period = Duration::from_millis(20);
     let mut frames_elapsed = 0u64;
+    // The controller is looked for here too, so the strip's Use Joystick
+    // button shows it before a track is chosen
+    let mut ctl = pad.borrow_mut().poll_connected();
 
     // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
     loader::loading_screen(&mut scr, &data.pluscrn);
     render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, false);
+    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, ctl);
     for _ in 0..if loading_screen { loader::LOADING_FRAMES } else { 0 } {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
@@ -302,6 +306,10 @@ fn run_loader(
             if frames_elapsed >= limit {
                 return Some((Track::Silverstone, frames_elapsed));
             }
+        }
+        if pad.borrow_mut().poll_connected() != ctl {
+            ctl = !ctl;
+            key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, ctl);
         }
         if !window.get_keys_pressed(KeyRepeat::No).is_empty() {
             break;
@@ -313,7 +321,7 @@ fn run_loader(
     let mut chosen: Option<usize> = None;
     let mut w = loader::menu(&mut scr);
     render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), false);
+    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
 
     loop {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
@@ -325,6 +333,10 @@ fn run_loader(
                 let t = chosen.map(|n| loader::TRACKS[n - 1]).unwrap_or(Track::Silverstone);
                 return Some((t, frames_elapsed));
             }
+        }
+        if pad.borrow_mut().poll_connected() != ctl {
+            ctl = !ctl;
+            key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
         }
         for k in window.get_keys_pressed(KeyRepeat::No) {
             let num = match k {
@@ -341,7 +353,7 @@ fn run_loader(
                 w = loader::menu(w.into_scr());
                 loader::choose(&mut w, n);
                 render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), false);
+                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
             } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
                     while window.is_open()
@@ -460,6 +472,7 @@ fn main() {
             &mut win_buf,
             max_frames,
             first,
+            &pad,
         ) else {
             return;
         };
@@ -510,9 +523,14 @@ fn main() {
             let events: Vec<_> = h.sound_log.drain(..).collect();
             au.push_events(&events);
             let running = (g.m[symbols::engineStatus] & 0x80) != 0;
-            // The Hi-Res engine takes over once the engine runs: until then
-            // the BBC's channels carry the starter, so cranking is heard
-            let hires_audio = hires_mode && on_track && running;
+            let hires_audio = hires_mode && on_track;
+            // The Hi-Res starter motor in place of the BBC's (on the same
+            // muted channels): while the engine is off and the starter key,
+            // T (INKEY 36, also the controller's Triangle), is held, with the
+            // game on the track and not paused, as ProcessEngineStart sees it
+            let starter = !running
+                && h.keys_down.contains(&36)
+                && g.m[symbols::configPause] & 0x80 == 0;
             let rpm = if running {
                 g.m[symbols::revCount] as f64 * 1000.0 / 16.89
             } else {
@@ -523,7 +541,7 @@ fn main() {
             } else {
                 0.0
             };
-            au.set_hires(hires_audio, rpm, throttle);
+            au.set_hires(hires_audio, rpm, throttle, starter);
         } else {
             h.sound_log.clear();
         }

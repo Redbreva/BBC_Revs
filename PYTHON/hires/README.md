@@ -37,10 +37,17 @@ It is laid out **exactly over the original BBC dashboard**, in the original's co
 (320 x 208 "view units": BBC mode 4 pixels, with y = 0 at the top of the BBC picture, which is 16
 lines below the top of a standard 256-line frame). One view unit is 6 image pixels. So:
 
-* the rev counter is where the original's is (centre 160, 175, radius 33) and uses the original's
-  scale: a full-circle dial with 6 at the top and 12 at the bottom, 152 needle steps to the turn.
-  The original's needle position can be used unchanged:
-  `clock angle = ((max(revCount, 30) * 0.75 - 76) mod 152) * 360 / 152` degrees.
+* the rev counter is where the original's is (centre 160, 175, radius 33), and its needle moves
+  exactly as the original's: a full turn is 12,000 of the game's rpm (`revCount / 16.89`
+  thousand), 152 needle steps to the turn,
+  `clock angle = ((max(revCount, 30) * 0.75 - 76) mod 152) * 360 / 152` degrees
+  (with the engine off the Hi-Res needle drops below 30: zero when stopped, a flicker while
+  cranking). Since 14 November 2026 (Mark's request) the face is marked for a real 1980s Formula 3
+  engine, a restricted 2-litre four making about 170 bhp at 6,000 rpm and revving to about
+  6,500: the game's revs are shown at `DIAL_SCALE` (0.8) of their value, 0 to 7 thousand with the
+  red from 6,000. Set with Mark from where the needle sits flat out on a straight (revCount about
+  137), which reads 6,500, the middle of the red; the self-driver changes up at about 5,250
+  (revCount 111), just past twelve o'clock, and idle reads about 1,900. The engine sound still follows the game's own rpm.
 * the steering wheel is a separate image so it can be rotated about its hub (160, 232), which is
   below the bottom of the picture, as in the original where only the top of the rim shows;
 * the gear lever knob is where the original's gear indicator is (280, 194), with a blank white top
@@ -56,6 +63,16 @@ Not yet drawn, because they depend on decisions for the Hi-Res mode itself: the 
 with the steering and their tread animation, and what the mirrors show.
 
 ## The engine sound
+
+**The starter motor** (`StarterSynth`, 14 November 2026): in the Hi-Res mode it replaces the BBC's
+starter (which plays on the engine channels, muted there) while the engine is off and T (or the
+controller's Triangle) is held on the track. The solenoid's clack, the motor spinning up with the
+pinion's whine on the ring gear (13 to 1, the crank at about 250 rpm) and the commutator's buzz,
+the crank slowing and growling at each of two compressions a turn, a puff after each, and a lighter
+clack on release. Measured: the level rises and falls every 140 ms or so, and it sits between the
+idling engine and full throttle. `EngineSynth.render(..., starter=True)` mixes it in; the Rust
+version has the same synth (`StarterSynth` in `RUST/src/hires.rs`). The demo WAV now begins with a
+start that does not catch and one that does.
 
 `EngineSound.update(rpm, throttle)` is called every frame (throttle 0.0 to 1.0). The game's rev
 counter converts as `rpm = revCount * 1000 / 16.89`.

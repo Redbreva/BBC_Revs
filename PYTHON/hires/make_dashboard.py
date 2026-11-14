@@ -40,6 +40,7 @@ S = SCALE * SS
 
 # --- layout, in view units (taken from the original dashboard) ---------------
 TACHO = (160.0, 175.0, 33.0)            # centre x, y and radius of the rev counter
+DIAL_SCALE = 0.8                        # rpm shown on the rev counter's face / the game's rpm
 GAUGE_L = (100.0, 207.0, 27.0)          # the two half-hidden small dials
 GAUGE_R = (220.0, 207.0, 27.0)
 WHEEL = (160.0, 232.0, 110.0, 11.5)     # centre x, y, outer radius, rim thickness
@@ -530,10 +531,19 @@ def build():
     draw_body(base)
     draw_screen(base)
     draw_panel(base)
-    # The rev counter uses the original's full-circle scale: 6 at the top,
-    # 12 at the bottom, one unit every 30 degrees
-    dial_face(base, *TACHO, numbers=list(range(0, 13)), start_value=6, units_per_turn=12,
-              red_from=10.5, label=("RPM", "x 1000"), number_size=5.4)
+    # The rev counter: the needle moves exactly as the original's (a full
+    # turn is 12,000 of the game's rpm, revCount / 16.89 thousand, 6,000 at
+    # the top), but the face is marked for a 1980s Formula 3 engine: a
+    # restricted 2-litre four making about 170 bhp at 6,000 rpm and revving
+    # to about 6,500. The game's revs are shown at DIAL_SCALE of their value,
+    # set (with Mark, 14 November 2026) so that where the needle sits flat
+    # out on a straight (revCount about 137) reads 6,500, the middle of the
+    # red; the self-driver changes up at about 5,250 (revCount 111), just
+    # past twelve o'clock, and idle (40) reads about 1,900. The engine sound
+    # still follows the game's own rpm
+    dial_face(base, *TACHO, numbers=list(range(0, 8)), start_value=6 * DIAL_SCALE,
+              units_per_turn=12 * DIAL_SCALE, red_from=6.0, label=("RPM", "x 1000"),
+              number_size=5.4)
     dial_face(base, *GAUGE_L, numbers=[0, 20, 40, 60, 80, 100], start_value=50, units_per_turn=260,
               minor=0.1, number_size=3.6, label=None)
     dial_face(base, *GAUGE_R, numbers=[40, 60, 80, 100, 120], start_value=80, units_per_turn=210,

@@ -814,8 +814,14 @@ impl HiResRenderer {
         self.dash_base.blit_onto(buf, 0, 0, clip);
 
         // Rev needle
-        let revs = m[S::revCount] as f64;
-        let a = ((revs.max(30.0) * 0.75 - 76.0).rem_euclid(152.0)) * 2.0 * PI / 152.0;
+        // (with the engine off it reads the true revs below 30: zero when
+        // stopped, a flicker while the starter turns it over; the BBC needle
+        // stops at 30, as its line routine cannot draw lower down cleanly)
+        let mut revs = m[S::revCount] as f64;
+        if m[S::engineStatus] & 0x80 != 0 {
+            revs = revs.max(30.0);
+        }
+        let a = ((revs * 0.75 - 76.0).rem_euclid(152.0)) * 2.0 * PI / 152.0;
         let (px, py) = (160.0, 175.0);
         let length = 28.38;
         let (sx, sy) = (a.sin(), -a.cos());
@@ -1245,6 +1251,9 @@ pub struct EngineSynth {
     pub target_rpm: f64,
     pub target_throttle: f64,
     pub active: bool,
+    /// The starter motor is turning the engine over (heard while active)
+    pub starter_on: bool,
+    starter: StarterSynth,
     firing_gain: [f64; 4],
     rng: u32,
 }
@@ -1268,14 +1277,21 @@ impl EngineSynth {
             target_rpm: 0.0,
             target_throttle: 0.0,
             active: false,
+            starter_on: false,
+            starter: StarterSynth::new(),
             firing_gain: [1.0; 4],
             rng: 11,
         }
     }
 
     pub fn next_sample(&mut self, sample_rate: f64) -> f32 {
+        let crank = if self.active {
+            self.starter.next_sample(self.starter_on, sample_rate)
+        } else {
+            0.0
+        };
         if !self.active || self.target_rpm <= 150.0 {
-            return 0.0;
+            return crank as f32;
         }
         let r = self.target_rpm.clamp(MIN_RPM * 0.6, MAX_RPM);
         let th = self.target_throttle.clamp(0.0, 1.0);
@@ -1310,8 +1326,122 @@ impl EngineSynth {
         let breath = 0.55 + 0.45 * (self.phase * 8.0 * PI).sin();
         s += self.noise[self.noise_pos] * breath * (0.05 + 0.22 * th) * (0.35 + 0.65 * (r / 7000.0).min(1.0));
         let level = (0.34 + 0.66 * th) * (0.55 + 0.45 * (r / 6000.0).min(1.0));
-        let out = (s * level * (1.5 + 1.3 * th)).tanh() * 0.35;
+        let out = (s * level * (1.5 + 1.3 * th)).tanh() * 0.35 + crank;
         out as f32
+    }
+}
+
+/// The starter motor, as hires/engine_sound.py's StarterSynth (see there
+/// for what is heard and why): the solenoid's clack, the motor spinning up
+/// with the pinion's whine on the ring gear and the commutator's buzz, the
+/// crank labouring and slowing at each of two compressions a turn, and a
+/// puff from the exhaust after each.
+pub struct StarterSynth {
+    spin: f64,
+    crank: f64,
+    mesh: f64,
+    comm: f64,
+    engaged: bool,
+    clack: f64,
+    clack_level: f64,
+    clack_t: f64,
+    puff: f64,
+    puff_phase: f64,
+    strength: f64,
+    hp: f64,
+    rng: u32,
+}
+
+impl StarterSynth {
+    const CRANK_RPM: f64 = 250.0;
+    const RING_RATIO: f64 = 13.0;
+    const PINION_TEETH: f64 = 9.0;
+    const COMMUTATOR: f64 = 24.0;
+    const SPIN_UP: f64 = 0.12;
+    const SPIN_DOWN: f64 = 0.07;
+    /// The Python's 0.6 of full scale, on this mixer's scale (the engine is
+    /// 0.35 here against the Python's 21000 / 32768)
+    const LEVEL: f64 = 0.6 * 0.35 / (21000.0 / 32768.0);
+
+    pub fn new() -> Self {
+        Self {
+            spin: 0.0,
+            crank: 0.0,
+            mesh: 0.0,
+            comm: 0.0,
+            engaged: false,
+            clack: 0.0,
+            clack_level: 0.0,
+            clack_t: 0.0,
+            puff: 0.0,
+            puff_phase: 0.0,
+            strength: 1.0,
+            hp: 0.0,
+            rng: 7,
+        }
+    }
+
+    fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+        self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        lo + (hi - lo) * (self.rng as f64 / u32::MAX as f64)
+    }
+
+    pub fn next_sample(&mut self, active: bool, rate: f64) -> f64 {
+        let two_pi = 2.0 * PI;
+        if active && !self.engaged {
+            (self.clack, self.clack_level, self.clack_t) = (1.0, 1.0, 0.0);
+        } else if self.engaged && !active {
+            (self.clack, self.clack_level, self.clack_t) = (1.0, 0.55, 0.0);
+        }
+        self.engaged = active;
+        if active {
+            self.spin = (self.spin + (1.15 - self.spin) / (Self::SPIN_UP * rate)).min(1.0);
+        } else {
+            self.spin = (self.spin - 1.0 / (Self::SPIN_DOWN * rate)).max(0.0);
+        }
+        if self.spin == 0.0 && self.clack < 0.002 && self.puff < 0.002 {
+            return 0.0;
+        }
+        let c_old = (self.crank * 2.0) % 1.0;
+        let load = (PI * c_old).sin().max(0.0).powi(3) * self.strength;
+        let speed = self.spin * (1.0 - 0.38 * load);
+        self.crank = (self.crank + speed * Self::CRANK_RPM / 60.0 / rate) % 1.0;
+        let c = (self.crank * 2.0) % 1.0;
+        if c < c_old {
+            self.strength = 1.0 + self.uniform(-0.15, 0.12);
+        }
+        if c_old < 0.55 && 0.55 <= c && self.spin > 0.3 {
+            self.puff = 1.0;
+        }
+        let motor_hz = speed * Self::CRANK_RPM / 60.0 * Self::RING_RATIO;
+        self.mesh = (self.mesh + motor_hz * Self::PINION_TEETH / rate) % 1.0;
+        self.comm = (self.comm + motor_hz * Self::COMMUTATOR / rate) % 1.0;
+        let m = two_pi * self.mesh;
+        let whine = m.sin() + 0.45 * (2.0 * m + 0.3).sin() + 0.2 * (3.0 * m + 1.1).sin();
+        let buzz = if self.comm < 0.5 { 1.0 } else { -1.0 };
+        let white = self.uniform(-1.0, 1.0);
+        self.hp = 0.6 * self.hp + 0.4 * white;
+        let rattle = white - self.hp;
+        let level = self.spin * (0.55 + 0.6 * load);
+        let mut s = level * (0.30 * whine + 0.06 * buzz + 0.16 * rattle);
+        s += self.spin * load * 0.35 * (two_pi * self.crank * 2.0 * 6.0).sin();
+        if self.puff > 0.002 {
+            self.puff_phase += 82.0 / rate;
+            s += self.puff * (0.45 * (two_pi * self.puff_phase).sin() + 0.25 * self.hp);
+            self.puff *= (-1.0 / (0.07 * rate)).exp();
+        }
+        if self.clack > 0.002 {
+            self.clack_t += 1.0 / rate;
+            s += self.clack * self.clack_level * (0.7 * white + 0.5 * (two_pi * 1900.0 * self.clack_t).sin());
+            self.clack *= (-1.0 / (0.012 * rate)).exp();
+        }
+        (s * 1.4).tanh() * Self::LEVEL
+    }
+}
+
+impl Default for StarterSynth {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

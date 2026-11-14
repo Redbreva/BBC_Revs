@@ -299,10 +299,11 @@ pub struct BbcAudio {
 }
 
 impl BbcAudio {
-    pub fn set_hires(&self, active: bool, rpm: f64, throttle: f64) {
+    pub fn set_hires(&self, active: bool, rpm: f64, throttle: f64, starter: bool) {
         if let Ok(mut s) = self.state.lock() {
             s.mute_mask = if active { 0b0111 } else { 0 };
             s.engine.active = active;
+            s.engine.starter_on = starter;
             s.engine.target_rpm = rpm;
             s.engine.target_throttle = throttle;
         }

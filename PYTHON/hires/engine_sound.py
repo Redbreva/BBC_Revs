@@ -130,9 +130,13 @@ class EngineSynth:
         self.rng = random.Random(11)
         self.volume = 0.0
 
-    def render(self, rpm: float, throttle: float, n: int = CHUNK) -> array:
-        """The next n samples, moving smoothly to this rpm and throttle."""
+    def render(self, rpm: float, throttle: float, n: int = CHUNK, starter: bool = False) -> array:
+        """The next n samples, moving smoothly to this rpm and throttle, with
+        the starter motor (StarterSynth) while starter is set."""
         out = array("h")
+        if not hasattr(self, "starter"):
+            self.starter = StarterSynth()
+        crank = self.starter.render(starter, n)
         running = rpm > 150.0
         rpm = max(MIN_RPM * 0.6, min(MAX_RPM, rpm))
         throttle = max(0.0, min(1.0, throttle))
@@ -177,10 +181,110 @@ class EngineSynth:
             s += noise[npos] * breath * (0.05 + 0.22 * th) * (0.35 + 0.65 * min(1.0, r / 7000.0))
             # level: quieter at idle and on the overrun; then a soft limit for bite
             level = (0.34 + 0.66 * th) * (0.55 + 0.45 * min(1.0, r / 6000.0))
-            s = tanh(s * level * (1.5 + 1.3 * th)) * vol
-            out.append(int(s * 21000))
+            s = tanh(s * level * (1.5 + 1.3 * th)) * vol + crank[i]
+            out.append(int(max(-1.0, min(1.0, s)) * 21000))
         self.phase, self.noise_pos = phase, npos
         self.rpm, self.throttle, self.volume = rpm, throttle, vol1
+        return out
+
+
+class StarterSynth:
+    """The starter motor, for the Hi-Res mode: what is heard while the
+    starter turns the engine over, until it catches.
+
+    A starter is a small, fast electric motor whose pinion meshes with the
+    flywheel's ring gear (about 13 to 1), turning the crank at about 250
+    rpm. What you hear:
+      * the solenoid's clack as the pinion is thrown in (and a lighter one
+        as it comes out);
+      * the motor spinning up, and the high whine of the pinion's teeth on
+        the ring gear, with the buzz of the motor's commutator above it;
+      * the compressions: a four-stroke four compresses twice every turn,
+        and each one loads the starter, which slows and growls, then
+        speeds up again as the piston passes the top; the rhythmic
+        "rrr-rrr-rrr" of an engine turning over;
+      * a puff from the exhaust as each compression is released.
+    Each compression is a little different, as real ones are."""
+
+    CRANK_RPM = 250.0
+    RING_RATIO = 13.0                   # ring gear teeth / pinion teeth
+    PINION_TEETH = 9
+    COMMUTATOR = 24                     # commutator segments
+    SPIN_UP, SPIN_DOWN = 0.12, 0.07     # seconds
+
+    def __init__(self, rate: int = RATE):
+        self.rate = rate
+        self.spin = 0.0                 # 0 stopped .. 1 at full cranking speed
+        self.crank = 0.0                # crank position, turns (0..1)
+        self.mesh = 0.0                 # gear mesh phase (cycles)
+        self.comm = 0.0                 # commutator phase (cycles)
+        self.engaged = False
+        self.clack = 0.0                # the solenoid's click, decaying
+        self.clack_level = 0.0
+        self.clack_t = 0.0              # seconds since the click
+        self.puff = 0.0                 # the exhaust puff, decaying
+        self.puff_phase = 0.0
+        self.strength = 1.0             # this compression's strength
+        self.rng = random.Random(7)
+        self.hp = 0.0                   # (one-pole state for the noise)
+
+    def render(self, active: bool, n: int = CHUNK) -> list[float]:
+        """The next n samples (-1..1), the starter engaged while active."""
+        out = []
+        rate = self.rate
+        rng = self.rng
+        two_pi = 2.0 * math.pi
+        if active and not self.engaged:
+            self.clack, self.clack_level, self.clack_t = 1.0, 1.0, 0.0
+        elif self.engaged and not active:
+            self.clack, self.clack_level, self.clack_t = 1.0, 0.55, 0.0
+        self.engaged = active
+        rise = 1.0 / (self.SPIN_UP * rate)
+        fall = 1.0 / (self.SPIN_DOWN * rate)
+        click_decay = math.exp(-1.0 / (0.012 * rate))
+        puff_decay = math.exp(-1.0 / (0.07 * rate))
+        for _ in range(n):
+            # spin up while engaged, run down when released
+            if active:
+                self.spin = min(1.0, self.spin + rise * (1.15 - self.spin))
+            else:
+                self.spin = max(0.0, self.spin - fall)
+            # two compressions a turn: the load builds towards top dead
+            # centre and lets go after it
+            c = (self.crank * 2.0) % 1.0
+            load = max(0.0, math.sin(math.pi * c)) ** 3 * self.strength
+            speed = self.spin * (1.0 - 0.38 * load)
+            c_old = c
+            self.crank = (self.crank + speed * self.CRANK_RPM / 60.0 / rate) % 1.0
+            c = (self.crank * 2.0) % 1.0
+            if c < c_old:                   # a compression begins: no two alike
+                self.strength = 1.0 + rng.uniform(-0.15, 0.12)
+            if c_old < 0.55 <= c and self.spin > 0.3:
+                self.puff = 1.0             # released past the top: a puff
+            motor_hz = speed * self.CRANK_RPM / 60.0 * self.RING_RATIO
+            self.mesh = (self.mesh + motor_hz * self.PINION_TEETH / rate) % 1.0
+            self.comm = (self.comm + motor_hz * self.COMMUTATOR / rate) % 1.0
+            m = two_pi * self.mesh
+            whine = math.sin(m) + 0.45 * math.sin(2 * m + 0.3) + 0.2 * math.sin(3 * m + 1.1)
+            buzz = 1.0 if self.comm < 0.5 else -1.0
+            # noise: brushes and gear rattle, brighter under load
+            white = rng.uniform(-1.0, 1.0)
+            self.hp = 0.6 * self.hp + 0.4 * white
+            rattle = white - self.hp
+            level = self.spin * (0.55 + 0.6 * load)
+            s = level * (0.30 * whine + 0.06 * buzz + 0.16 * rattle)
+            # a low growl as the motor strains on each compression
+            s += self.spin * load * 0.35 * math.sin(two_pi * self.crank * 2.0 * 6.0)
+            if self.puff > 0.002:
+                self.puff_phase += 82.0 / rate
+                s += self.puff * (0.45 * math.sin(two_pi * self.puff_phase) + 0.25 * self.hp)
+                self.puff *= puff_decay
+            if self.clack > 0.002:
+                # a sharp click and the solenoid's metallic ring
+                self.clack_t += 1.0 / rate
+                s += self.clack * self.clack_level * (0.7 * white + 0.5 * math.sin(two_pi * 1900.0 * self.clack_t))
+                self.clack *= click_decay
+            out.append(math.tanh(s * 1.4) * 0.6)
         return out
 
 
@@ -195,13 +299,16 @@ class EngineSound:
             self.channel = pygame.mixer.Channel(channel)
         self.rpm = 0.0
         self.throttle = 0.0
+        self.starter = False
 
     def _chunk(self) -> pygame.mixer.Sound:
-        return pygame.mixer.Sound(buffer=self.synth.render(self.rpm, self.throttle).tobytes())
+        return pygame.mixer.Sound(buffer=self.synth.render(self.rpm, self.throttle,
+                                                           starter=self.starter).tobytes())
 
-    def update(self, rpm: float, throttle: float):
-        """Call every frame. Keeps one chunk playing and one queued."""
-        self.rpm, self.throttle = rpm, throttle
+    def update(self, rpm: float, throttle: float, starter: bool = False):
+        """Call every frame (starter: the starter motor is turning the
+        engine over). Keeps one chunk playing and one queued."""
+        self.rpm, self.throttle, self.starter = rpm, throttle, starter
         if not self.enabled:
             return
         if not self.channel.get_busy():
@@ -227,6 +334,11 @@ def write_demo(path, seconds: float = 14.0):
         (1.6, 4200, 0.0), (0.8, 1200, 0.0), (0.4, 0, 0.0),
     ]
     frames = array("h")
+    # the starter: a short try that does not catch, a pause, then a longer
+    # one that does
+    for seconds, on in ((0.9, True), (0.5, False), (1.6, True)):
+        for _ in range(max(1, int(seconds * RATE / CHUNK))):
+            frames.extend(synth.render(0.0, 0.0, starter=on))
     rpm = 1100.0
     for duration, target, throttle in script:
         chunks = max(1, int(duration * RATE / CHUNK))

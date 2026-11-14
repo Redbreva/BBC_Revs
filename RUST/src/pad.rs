@@ -108,6 +108,18 @@ impl Pad {
         })
     }
 
+    /// Look for a controller without feeding the game (the track menu,
+    /// where no game is running): keeps `connected` current, so the key
+    /// strip's Use Joystick button is live before a track is chosen.
+    pub fn poll_connected(&mut self) -> bool {
+        let now = self.read().is_some();
+        if now != self.connected {
+            self.connected = now;
+            self.to_joystick = now;
+        }
+        now
+    }
+
     /// Feed the controller to the BBC's joystick port for this frame.
     /// Returns the BBC keys (INKEY numbers) the controller is holding down.
     pub fn update(&mut self, g: &GameState, h: &mut BbcHost, on_track: bool) -> Vec<u8> {

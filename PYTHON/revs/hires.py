@@ -476,8 +476,13 @@ class HiResRenderer:
         surf.blit(self._image("dash_base.png", size), (0, 0))
         # The rev needle: the original's own position for revCount, worked
         # out in view units and then stretched like everything else
+        # (with the engine off it reads the true revs below 30: zero when
+        # stopped, a flicker while the starter turns it over; the BBC needle
+        # stops at 30, as its line routine cannot draw lower down cleanly)
         revs = m[S.revCount]
-        a = ((max(revs, 30) * 0.75 - 76) % 152) * 2 * math.pi / 152
+        if m[S.engineStatus] & 0x80:
+            revs = max(revs, 30)
+        a = ((revs * 0.75 - 76) % 152) * 2 * math.pi / 152
         px, py = lay["rev_needle"]["pivot"]
         length = lay["rev_needle"]["length"]
         sx, sy = math.sin(a), -math.cos(a)
@@ -564,7 +569,13 @@ class HiResSound:
     channel below soundRevCount 92, tones 1 and 2 above); channel 3 (the
     tyre squeal) stays the BBC's. Driven by the game's own values: revCount
     (16.89 per 1000 rpm), the throttle (throttleBrake while
-    throttleBrakeState is 1) and whether the engine runs (engineStatus)."""
+    throttleBrakeState is 1) and whether the engine runs (engineStatus).
+    The BBC's engine channels also carry its starter; in their place the
+    Hi-Res starter motor (StarterSynth) turns while the engine is off and
+    the starter key, T (INKEY 36, also the controller's Triangle), is held,
+    with the game on the track and not paused, as ProcessEngineStart sees it."""
+
+    STARTER_KEY = 36
 
     ENGINE_CHANNELS = {0, 1, 2}
 
@@ -589,7 +600,9 @@ class HiResSound:
             running = bool(m[S.engineStatus] & 0x80)
             rpm = m[S.revCount] * 1000 / 16.89 if running else 0.0
             throttle = m[S.throttleBrake] / 255 if m[S.throttleBrakeState] == 1 else 0.0
-            self.engine.update(rpm, throttle if running else 0.0)
+            starter = (not running and self.STARTER_KEY in mc.keys_down
+                       and not m[S.configPause] & 0x80)
+            self.engine.update(rpm, throttle if running else 0.0, starter)
 
     def stop(self, bbc=None):
         if self.on and bbc is not None:

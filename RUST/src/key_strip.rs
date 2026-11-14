@@ -1,0 +1,205 @@
+//! Function-key strip rendered in the bottom 64px of the window,
+//! using the BBC MOS 8x8 bitmap font (zero external font dependencies).
+
+use crate::symbols as S;
+use crate::video::{GAME_H, STRIP_H, WIN_W};
+
+const BG: u32 = 0x0014_1418;
+const BORDER: u32 = 0x0032_323C;
+const BTN_BG: u32 = 0x0024_242E;
+const BTN_HOVER: u32 = 0x0034_3444;
+const BTN_ACTIVE: u32 = 0x009E_1818;
+const CAP_RED: u32 = 0x00D8_2828;
+const TEXT_WHITE: u32 = 0x00EC_ECEC;
+const TEXT_DIM: u32 = 0x0078_7884;
+
+pub struct StripButton {
+    pub key_cap: &'static str,
+    pub label1: &'static str,
+    pub label2: &'static str,
+    pub inkeys: &'static [u8],
+    pub action: Option<&'static str>,
+    pub enabled: bool,
+}
+
+pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
+    let cas_on = (mem[S::configAssist] & 0x80) != 0;
+    let paused = (mem[S::configPause] & 0x80) != 0;
+    vec![
+        StripButton {
+            key_cap: "S-0",
+            label1: "Pit",
+            label2: "Stop",
+            inkeys: &[1, 33],
+            action: None,
+            enabled: true,
+        },
+        StripButton {
+            key_cap: if cas_on { "S-3" } else { "S-6" },
+            label1: "CAS",
+            label2: if cas_on { "Off" } else { "On" },
+            inkeys: if cas_on { &[1, 116] } else { &[1, 118] },
+            action: None,
+            enabled: true,
+        },
+        StripButton {
+            key_cap: "S-7",
+            label1: "Retire",
+            label2: "",
+            inkeys: &[1, 23],
+            action: None,
+            enabled: true,
+        },
+        StripButton {
+            key_cap: "P",
+            label1: if paused { "Resume" } else { "Pause" },
+            label2: "",
+            inkeys: if paused { &[90] } else { &[1, 106] },
+            action: None,
+            enabled: true,
+        },
+        StripButton {
+            key_cap: "S-Rt",
+            label1: "Restart",
+            label2: "Game",
+            inkeys: &[1, 122],
+            action: None,
+            enabled: true,
+        },
+        StripButton {
+            key_cap: "M",
+            label1: "Map",
+            label2: "(Py)",
+            inkeys: &[],
+            action: Some("map"),
+            enabled: false,
+        },
+        StripButton {
+            key_cap: "D",
+            label1: "Drive",
+            label2: "(Py)",
+            inkeys: &[],
+            action: Some("autodrive"),
+            enabled: false,
+        },
+        StripButton {
+            key_cap: "Cmd-T",
+            label1: "Change",
+            label2: "Track",
+            inkeys: &[],
+            action: Some("tracks"),
+            enabled: true,
+        },
+        StripButton {
+            key_cap: "F12",
+            label1: "Hi-Res",
+            label2: "(Py)",
+            inkeys: &[],
+            action: Some("hires"),
+            enabled: false,
+        },
+    ]
+}
+
+fn fill_rect(buf: &mut [u32], x0: usize, y0: usize, w: usize, h: usize, color: u32) {
+    let x1 = (x0 + w).min(WIN_W);
+    let y1 = (y0 + h).min(GAME_H + STRIP_H);
+    for y in y0..y1 {
+        let row = &mut buf[y * WIN_W..y * WIN_W + WIN_W];
+        for x in x0..x1 {
+            row[x] = color;
+        }
+    }
+}
+
+fn draw_char(buf: &mut [u32], mos_font: &[u8], ch: u8, x0: usize, y0: usize, color: u32) {
+    if !(32..128).contains(&ch) || mos_font.len() < 96 * 8 {
+        return;
+    }
+    let glyph = &mos_font[((ch - 32) as usize) * 8..((ch - 32) as usize) * 8 + 8];
+    for (r, &bits) in glyph.iter().enumerate() {
+        let y = y0 + r;
+        if y >= GAME_H + STRIP_H {
+            break;
+        }
+        for c in 0..8 {
+            if (bits & (0x80 >> c)) != 0 {
+                let x = x0 + c;
+                if x < WIN_W {
+                    buf[y * WIN_W + x] = color;
+                }
+            }
+        }
+    }
+}
+
+fn draw_text_centered(
+    buf: &mut [u32],
+    mos_font: &[u8],
+    text: &str,
+    cx: usize,
+    y0: usize,
+    color: u32,
+) {
+    let w = text.len() * 8;
+    let x0 = cx.saturating_sub(w / 2);
+    for (i, b) in text.bytes().enumerate() {
+        draw_char(buf, mos_font, b, x0 + i * 8, y0, color);
+    }
+}
+
+pub fn button_at(mx: f32, my: f32, count: usize) -> Option<usize> {
+    if my < GAME_H as f32 || my >= (GAME_H + STRIP_H) as f32 || mx < 0.0 || mx >= WIN_W as f32 {
+        return None;
+    }
+    let pad = 6usize;
+    let slot_w = (WIN_W - pad * 2) / count.max(1);
+    let idx = ((mx as usize).saturating_sub(pad)) / slot_w.max(1);
+    if idx < count {
+        Some(idx)
+    } else {
+        None
+    }
+}
+
+pub fn render_strip(
+    buf: &mut [u32],
+    mos_font: &[u8],
+    mem: &[u8; 65536],
+    hover: Option<usize>,
+    active: Option<usize>,
+) {
+    fill_rect(buf, 0, GAME_H, WIN_W, STRIP_H, BG);
+    fill_rect(buf, 0, GAME_H, WIN_W, 1, BORDER);
+
+    let btns = buttons(mem);
+    let pad = 6usize;
+    let slot_w = (WIN_W - pad * 2) / btns.len().max(1);
+
+    for (i, b) in btns.iter().enumerate() {
+        let bx = pad + i * slot_w + 3;
+        let bw = slot_w.saturating_sub(6);
+        let by = GAME_H + 6;
+        let bh = STRIP_H - 12;
+
+        let bg = if Some(i) == active {
+            BTN_ACTIVE
+        } else if Some(i) == hover && b.enabled {
+            BTN_HOVER
+        } else {
+            BTN_BG
+        };
+        fill_rect(buf, bx, by, bw, bh, bg);
+        fill_rect(buf, bx, by, bw, 14, if b.enabled { CAP_RED } else { BORDER });
+
+        let fg = if b.enabled { TEXT_WHITE } else { TEXT_DIM };
+        let cx = bx + bw / 2;
+        draw_text_centered(buf, mos_font, b.key_cap, cx, by + 3, TEXT_WHITE);
+        if b.label2.is_empty() {
+            draw_text_centered(buf, mos_font, b.label1, cx, by + 26, fg);
+        } else {
+            draw_text_centered(buf, mos_font, b.label1, cx, by + 20, fg);
+            draw_text_centered(buf, mos_font, b.label2, cx, by + 33, fg);
+        }
+    }
+}

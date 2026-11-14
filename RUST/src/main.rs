@@ -2,6 +2,7 @@ pub mod audio;
 pub mod code_vars;
 pub mod game;
 pub mod gamedata;
+pub mod key_strip;
 pub mod loader;
 pub mod machine;
 pub mod picture;
@@ -13,7 +14,7 @@ pub mod video;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use minifb::{Key, KeyRepeat, Window, WindowOptions};
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
 
 use crate::audio::BbcAudio;
 use crate::gamedata::{track_from_name, GameData};
@@ -172,6 +173,7 @@ fn run_loader(
     // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
     loader::loading_screen(&mut scr, &data.pluscrn);
     render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
+    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None);
     for _ in 0..loader::LOADING_FRAMES {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
@@ -191,7 +193,8 @@ fn run_loader(
     // 2. Mode 7 Track Selection menu
     let mut chosen: Option<usize> = None;
     let mut w = loader::menu(&mut scr);
-    render_teletext_to_window(&w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
+    render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
+    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None);
 
     loop {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
@@ -219,7 +222,8 @@ fn run_loader(
                 w = loader::menu(w.into_scr());
                 loader::choose(&mut w, n);
                 render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-            } else if k == Key::Space {
+                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None);
+            } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
                     return Some((loader::TRACKS[n - 1], frames_elapsed));
                 }
@@ -321,7 +325,10 @@ fn main() {
     };
 
     let teletext_font = data.teletext_font.clone();
+    let mos_font = data.mos_font.clone();
     let mut prev_pressed: HashSet<Key> = HashSet::new();
+    let mut prev_mouse_down = false;
+    let mut strip_inject: Option<(Vec<u8>, u8, usize)> = None;
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;
 
@@ -342,6 +349,22 @@ fn main() {
             &mut win_buf,
         );
 
+        let btns = key_strip::buttons(&g.m);
+        let hover = window
+            .get_mouse_pos(MouseMode::Discard)
+            .and_then(|(mx, my)| key_strip::button_at(mx, my, btns.len()));
+        let mouse_down = window.get_mouse_down(MouseButton::Left);
+        if mouse_down && !prev_mouse_down {
+            if let Some(idx) = hover {
+                if btns[idx].enabled && !btns[idx].inkeys.is_empty() {
+                    strip_inject = Some((btns[idx].inkeys.to_vec(), 5, idx));
+                }
+            }
+        }
+        prev_mouse_down = mouse_down;
+        let active = strip_inject.as_ref().map(|(_, _, idx)| *idx);
+        key_strip::render_strip(&mut win_buf, &mos_font, &g.m, hover, active);
+
         if window.update_with_buffer(&win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return false;
         }
@@ -356,11 +379,25 @@ fn main() {
         let shift = keys
             .iter()
             .any(|k| matches!(k, Key::LeftShift | Key::RightShift));
+        let in_mode7 = (snap.end_ula_ctrl & 0x02) != 0;
 
         h.keys_down.clear();
         for &k in &keys {
             if let Some(inkey) = key_to_inkey(k, shift) {
                 h.keys_down.insert(inkey);
+            }
+            // Allow Return/Enter to act as Space on Practice/Competition & Wing Setting menus
+            if in_mode7 && matches!(k, Key::Enter | Key::NumPadEnter) {
+                h.keys_down.insert(99);
+            }
+        }
+        if let Some((ref iks, ref mut rem, _)) = strip_inject {
+            for &ik in iks {
+                h.keys_down.insert(ik);
+            }
+            *rem -= 1;
+            if *rem == 0 {
+                strip_inject = None;
             }
         }
 

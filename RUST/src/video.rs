@@ -15,7 +15,9 @@ pub const TT_W: usize = 40 * TT_CELL_W; // 480
 pub const TT_H: usize = 25 * TT_CELL_H; // 500
 
 pub const WIN_W: usize = 960;
-pub const WIN_H: usize = 585; // round(720 * 208 / 256)
+pub const GAME_H: usize = 585; // round(720 * 208 / 256)
+pub const STRIP_H: usize = 64;
+pub const WIN_H: usize = GAME_H + STRIP_H;
 
 const RGB: [u32; 8] = [
     0x0000_0000, // black
@@ -280,7 +282,7 @@ pub fn render_teletext(scr: &[u8; 65536], font: &[u8], out_480x500: &mut [u32; T
     }
 }
 
-/// Render a Mode 7 teletext screen into `WIN_W x WIN_H`.
+/// Render a Mode 7 teletext screen into the top `WIN_W x GAME_H` area of `win_buf`.
 pub fn render_teletext_to_window(
     scr: &[u8; 65536],
     teletext_font: &[u8],
@@ -288,12 +290,12 @@ pub fn render_teletext_to_window(
     win_buf: &mut [u32],
 ) {
     render_teletext(scr, teletext_font, tt_scratch);
-    // Scale 480x500 centered in WIN_W x WIN_H keeping 4:3-ish aspect (780x585)
-    win_buf.fill(0);
-    let dst_w = (WIN_H * 4) / 3; // 780
+    // Scale 480x500 centered in WIN_W x GAME_H keeping 4:3-ish aspect (780x585)
+    win_buf[..WIN_W * GAME_H].fill(0);
+    let dst_w = (GAME_H * 4) / 3; // 780
     let x_off = (WIN_W - dst_w) / 2;
-    for dy in 0..WIN_H {
-        let sy = (dy * TT_H) / WIN_H;
+    for dy in 0..GAME_H {
+        let sy = (dy * TT_H) / GAME_H;
         let src_row = &tt_scratch[sy * TT_W..(sy + 1) * TT_W];
         let dst_row = &mut win_buf[dy * WIN_W..dy * WIN_W + WIN_W];
         for dx in 0..dst_w {
@@ -303,7 +305,7 @@ pub fn render_teletext_to_window(
     }
 }
 
-/// Render a frame (Mode 7 teletext or custom Mode 4/5 bitmap) into a `WIN_W x WIN_H` buffer.
+/// Render a frame (Mode 7 teletext or custom Mode 4/5 bitmap) into the top `WIN_W x GAME_H` area of `win_buf`.
 pub fn render_to_window(
     g: &GameState,
     snap: &FrameSnapshot,
@@ -315,10 +317,13 @@ pub fn render_to_window(
     if (snap.end_ula_ctrl & 0x02) != 0 {
         render_teletext_to_window(&g.scr, teletext_font, tt_scratch, win_buf);
     } else {
-        render_bitmap(g, snap, false, bmp_scratch);
-        // Scale 320x208 -> WIN_W x WIN_H (960x585)
-        for dy in 0..WIN_H {
-            let sy = (dy * PICTURE_LINES) / WIN_H;
+        render_bitmap(g, snap, true, bmp_scratch);
+        let crtc = snap.crtc;
+        let top = ((crtc[4] as isize + 1 - crtc[7] as isize) * 8 + crtc[5] as isize - 40)
+            .clamp(0, BBC_H as isize - 1) as usize;
+        let lines = (crtc[6] as usize * 8).clamp(1, BBC_H - top);
+        for dy in 0..GAME_H {
+            let sy = top + (dy * lines) / GAME_H;
             let src_row = &bmp_scratch[sy * BBC_W..(sy + 1) * BBC_W];
             let dst_row = &mut win_buf[dy * WIN_W..(dy + 1) * WIN_W];
             for dx in 0..WIN_W {

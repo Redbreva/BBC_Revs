@@ -797,6 +797,10 @@ mod tests {
                 _ => {}
             }
             if snap.frame_num >= 120 {
+                let dash_row1 = g.scr[0x7240..0x7380].iter().filter(|&&b| b != 0).count();
+                let dash_row2 = g.scr[0x7380..0x74C0].iter().filter(|&&b| b != 0).count();
+                assert!(dash_row1 > 150, "expected upper dashboard in scr[7240..7380], got {dash_row1}/320");
+                assert!(dash_row2 > 150, "expected upper dashboard in scr[7380..74C0], got {dash_row2}/320");
                 let mut text = String::new();
                 for y in 0..25 {
                     let row = &g.scr[0x7C00 + y * 40..0x7C00 + y * 40 + 40];

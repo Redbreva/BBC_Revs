@@ -185,6 +185,7 @@ pub fn SetupGame(g: &mut GameState) {
     g.x = g.nz(g.s);
     g.m[S::startingStack] = g.x;
     g.jsr(CallTrackHook);
+    crate::picture::separate(g);
     MainLoop(g);
 }
 

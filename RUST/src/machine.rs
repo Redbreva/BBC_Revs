@@ -798,6 +798,7 @@ pub fn boot_machine(track: Track, data: &GameData, on_frame: Option<FrameCallbac
     g.track = track;
     g.m[0x1200..0x1200 + data.revs2.len()].copy_from_slice(&data.revs2);
     g.m[0x70DB..0x70DB + data.track_bin.len()].copy_from_slice(&data.track_bin);
+    crate::extras::apply(&mut g.m);
     g.m[0xFFFC] = (MOS_RESET & 0xFF) as u8;
     g.m[0xFFFD] = (MOS_RESET >> 8) as u8;
     g.m[S::IRQ1V] = (MOS_IRQ & 0xFF) as u8;

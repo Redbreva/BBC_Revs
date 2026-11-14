@@ -37,7 +37,7 @@ pub fn buttons(
     let joystick = (mem[S::configJoystick] & 0x80) != 0;
     vec![
         StripButton {
-            key_cap: "S-0",
+            key_cap: "⇧0",
             label1: "Pit",
             label2: "Stop",
             inkeys: &[1, 33],
@@ -47,7 +47,7 @@ pub fn buttons(
         },
         // Keyboard or joystick: greyed out with no controller
         StripButton {
-            key_cap: if joystick { "S-1" } else { "S-2" },
+            key_cap: if joystick { "⇧1" } else { "⇧2" },
             label1: "Use",
             label2: if joystick { "Keyboard" } else { "Joystick" },
             inkeys: if joystick { &[1, 114] } else { &[1, 115] },
@@ -56,7 +56,7 @@ pub fn buttons(
             active_on: joystick,
         },
         StripButton {
-            key_cap: if cas_on { "S-3" } else { "S-6" },
+            key_cap: "C",
             label1: "CAS",
             label2: if cas_on { "Off" } else { "On" },
             inkeys: if cas_on { &[1, 116] } else { &[1, 118] },
@@ -65,7 +65,7 @@ pub fn buttons(
             active_on: cas_on,
         },
         StripButton {
-            key_cap: "S-7",
+            key_cap: "⇧7",
             label1: "Retire",
             label2: "",
             inkeys: &[1, 23],
@@ -83,7 +83,7 @@ pub fn buttons(
             active_on: paused,
         },
         StripButton {
-            key_cap: "S-Rt",
+            key_cap: "⇧→",
             label1: "Restart",
             label2: "Game",
             inkeys: &[1, 122],
@@ -110,7 +110,7 @@ pub fn buttons(
             active_on: auto_level.is_some(),
         },
         StripButton {
-            key_cap: "Cmd-T",
+            key_cap: "⌘T",
             label1: "Change",
             label2: "Track",
             inkeys: &[],
@@ -119,7 +119,7 @@ pub fn buttons(
             active_on: false,
         },
         StripButton {
-            key_cap: "Cmd-F",
+            key_cap: "⌘F",
             label1: if full_screen { "Exit Full" } else { "Full" },
             label2: "Screen",
             inkeys: &[],
@@ -150,11 +150,28 @@ fn fill_rect(buf: &mut [u32], x0: usize, y0: usize, w: usize, h: usize, color: u
     }
 }
 
-fn draw_char(buf: &mut [u32], mos_font: &[u8], ch: u8, x0: usize, y0: usize, color: u32) {
-    if !(32..128).contains(&ch) || mos_font.len() < 96 * 8 {
-        return;
+/// The Mac's key symbols, drawn in the style of the BBC font (which has none)
+fn symbol_glyph(ch: char) -> Option<[u8; 8]> {
+    match ch {
+        '⇧' => Some([0x18, 0x24, 0x42, 0xE7, 0x24, 0x24, 0x3C, 0x00]),
+        '⌘' => Some([0x66, 0xA5, 0x7E, 0x24, 0x7E, 0xA5, 0x66, 0x00]),
+        '→' => Some([0x00, 0x08, 0x04, 0xFE, 0x04, 0x08, 0x00, 0x00]),
+        _ => None,
     }
-    let glyph = &mos_font[((ch - 32) as usize) * 8..((ch - 32) as usize) * 8 + 8];
+}
+
+fn draw_char(buf: &mut [u32], mos_font: &[u8], ch: char, x0: usize, y0: usize, color: u32) {
+    let sym;
+    let glyph: &[u8] = if let Some(g) = symbol_glyph(ch) {
+        sym = g;
+        &sym
+    } else {
+        let c = ch as u32;
+        if !(32..128).contains(&c) || mos_font.len() < 96 * 8 {
+            return;
+        }
+        &mos_font[((c - 32) as usize) * 8..((c - 32) as usize) * 8 + 8]
+    };
     for (r, &bits) in glyph.iter().enumerate() {
         let y = y0 + r;
         if y >= GAME_H + STRIP_H {
@@ -179,10 +196,10 @@ fn draw_text_centered(
     y0: usize,
     color: u32,
 ) {
-    let w = text.len() * 8;
+    let w = text.chars().count() * 8;
     let x0 = cx.saturating_sub(w / 2);
-    for (i, b) in text.bytes().enumerate() {
-        draw_char(buf, mos_font, b, x0 + i * 8, y0, color);
+    for (i, ch) in text.chars().enumerate() {
+        draw_char(buf, mos_font, ch, x0 + i * 8, y0, color);
     }
 }
 
@@ -200,6 +217,26 @@ pub fn button_at(mx: f32, my: f32, count: usize) -> Option<usize> {
     }
 }
 
+/// The strip in the Revs+ loader (loading screen and track menu): no game is
+/// running yet to take the keys, so every button but Full Screen is greyed
+/// out. Returns the index of the Full Screen button.
+pub fn render_loader_strip(
+    buf: &mut [u32],
+    mos_font: &[u8],
+    mem: &[u8; 65536],
+    hover: Option<usize>,
+    full_screen: bool,
+    controller: bool,
+) -> usize {
+    let mut btns = buttons(mem, false, None, false, full_screen, controller);
+    for b in btns.iter_mut() {
+        b.enabled = b.action == Some("fullscreen");
+        b.active_on &= b.enabled;
+    }
+    draw_buttons(buf, mos_font, &btns, hover, None);
+    btns.iter().position(|b| b.enabled).unwrap_or(0)
+}
+
 pub fn render_strip(
     buf: &mut [u32],
     mos_font: &[u8],
@@ -212,10 +249,19 @@ pub fn render_strip(
     full_screen: bool,
     controller: bool,
 ) {
+    let btns = buttons(mem, show_map, auto_level, hires, full_screen, controller);
+    draw_buttons(buf, mos_font, &btns, hover, active);
+}
+
+fn draw_buttons(
+    buf: &mut [u32],
+    mos_font: &[u8],
+    btns: &[StripButton],
+    hover: Option<usize>,
+    active: Option<usize>,
+) {
     fill_rect(buf, 0, GAME_H, WIN_W, STRIP_H, BG);
     fill_rect(buf, 0, GAME_H, WIN_W, 1, BORDER);
-
-    let btns = buttons(mem, show_map, auto_level, hires, full_screen, controller);
     let pad = 6usize;
     let slot_w = (WIN_W - pad * 2) / btns.len().max(1);
 

@@ -1,14 +1,13 @@
 #![allow(non_snake_case)]
 
 use crate::game::drivers::GetDriverAddress;
-use crate::game::maths::{Absolute16Bit, Multiply8x8, Negate16Bit, Negate16Bit_plus2};
+use crate::game::maths::{Absolute16Bit, Multiply8x16, Multiply8x8, Negate16Bit, Negate16Bit_plus2};
 use crate::game::screen_buffer::ResetTrackLines;
 use crate::game::sound::{DefineEnvelope, FlushSoundBuffers};
 use crate::game::text::{GetNumberFromText, PrintGearNumber, PrintHeader, PrintToken};
 use crate::state::GameState;
 use crate::symbols as S;
 
-const RETURN_AS_SPACE: bool = false;
 
 /// Scan the keyboard for a specific key press (`X` = negative INKEY value, `&80..&FF`).
 /// Returns `Z` set if pressed.
@@ -43,7 +42,7 @@ pub fn ProcessDrivingKeys(g: &mut GameState) {
     g.m[S::V] = 0;
     g.m[S::T] = 0;
     g.m[S::gearChangeKey] = 0;
-    let (step, mut a) = steering(g);
+    let (step, mut a) = if crate::extras::cas() { steering_cas(g) } else { steering(g) };
     if step == "keys11" {
         if let Some(av) = a {
             let mut av = av;
@@ -284,6 +283,263 @@ fn steering(g: &mut GameState) -> (&'static str, Option<u8>) {
     (step, out_a)
 }
 
+// -- Computer assisted steering (CAS), from the Revs+ / Superior release ------
+// Used instead of `steering` when extras::CAS is on, as the Python game's
+// _steering_cas. The Revs+ code scans SPACE before choosing joystick or
+// keyboard, limits the wheel's self-centring to how far it is turned
+// (SetSteeringLimit), and passes the steering through AssistSteering
+// (joystick) or AssistSteeringKeys (keyboard). Those are reached by JMP from
+// ProcessDrivingKeys and JMP back into it, so they are part of it here.
+
+/// ProcessDrivingKeys parts 1 and 2, as in Revs+: returns where it goes on
+/// (keys11 with A, or keys13).
+fn steering_cas(g: &mut GameState) -> (&'static str, Option<u8>) {
+    g.x = g.nz(0x9D); // SPACE, scanned first (PHP)
+    ScanKeyboard(g);
+    let space = g.php();
+    g.bit(g.a, g.m[S::configJoystick]);
+    let mut label;
+    if g.n {
+        // Part 1: joystick steering, squared, a quarter as much without SPACE
+        g.x = g.nz(1);
+        GetADCChannel(g);
+        g.m[S::U] = g.a;
+        g.jsr_site(S::ProcessDrivingKeys + 26, Multiply8x8); // (HookJoystick)
+        g.plp(space);
+        let mut a = g.a;
+        if !g.z {
+            a = g.lsr(a);
+            g.m[S::T] = g.ror(g.m[S::T]);
+            a = g.lsr(a);
+            g.m[S::T] = g.ror(g.m[S::T]);
+        }
+        g.m[S::U] = a; // keys1: STA U
+        g.m[S::T] = g.nz(g.m[S::T] & 0xFE);
+        let xnz = g.nz(g.x);
+        g.m[S::T] = g.nz(xnz | g.m[S::T]); // bit 0 = the direction
+        g.a = g.nz(g.m[S::U]);
+        label = assist_steering(g); // JMP AssistSteering
+        if label == "keys11" {
+            return ("keys11", Some(g.a));
+        }
+    } else {
+        // Part 2: keyboard steering
+        g.x = g.nz(0xA9);
+        ScanKeyboard(g);
+        if g.z {
+            g.a = g.nz(2);
+            g.m[S::V] = g.a;
+        }
+        g.x = g.nz(0xA8);
+        ScanKeyboard(g);
+        if g.z {
+            g.m[S::V] = g.inc(g.m[S::V]);
+        }
+        g.a = g.nz(3);
+        g.m[S::U] = g.a;
+        g.plp(space); // PLP: was SPACE pressed?
+        if !g.z {
+            g.a = g.nz(0);
+            g.x = g.nz(2);
+            g.cmp(2, g.m[S::steeringHi]);
+            if g.c {
+                g.a = g.nz(1);
+            }
+            g.m[S::U] = g.a;
+            g.a = g.nz(128);
+            g.m[S::T] = g.a;
+        }
+        let a = g.nz(g.m[S::V]); // keys6
+        if g.z {
+            label = "keys7";
+        } else {
+            g.cmp(a, 3);
+            if g.z {
+                return ("keys13", None); // both keys: leave the steering alone
+            }
+            let xored = g.nz(a ^ g.m[S::steeringLo]);
+            g.nz(xored & 1);
+            if !g.z {
+                Negate16Bit_plus2(g);
+                g.m[S::U] = g.a; // keys8
+            }
+            label = "keys9";
+        }
+    }
+    if label == "keys7" {
+        // centre the wheel
+        g.m[S::T] = g.nz(g.m[S::xTyreForceNoseLo] & 0xF0);
+        g.a = g.nz(g.m[S::xTyreForceNoseHi]);
+        Absolute16Bit(g);
+        let mut a = g.lsr(g.a);
+        g.m[S::T] = g.ror(g.m[S::T]);
+        a = g.lsr(a);
+        g.m[S::T] = g.ror(g.m[S::T]);
+        g.cmp(a, g.m[S::steeringHi]); // no further than the wheel is turned
+        g.a = a;
+        g.jsr(set_steering_limit);
+        g.m[S::U] = g.a; // keys8
+        label = "keys9";
+    }
+    if label == "keys9" {
+        assist_steering_keys(g); // JMP AssistSteeringKeys (A = steeringLo)
+    }
+    // keys10: steering(Hi Lo) - (U T)
+    g.c = true;
+    let t = g.sbc(g.a, g.m[S::T]);
+    g.m[S::T] = t;
+    let mut a = g.sbc(g.m[S::steeringHi], g.m[S::U]);
+    g.cmp(a, 200);
+    if g.c {
+        g.a = a;
+        Negate16Bit(g);
+        g.m[S::U] = g.a;
+        g.m[S::T] = g.nz(g.m[S::T] ^ 1);
+        a = g.nz(g.m[S::U]);
+    }
+    ("keys11", Some(a))
+}
+
+/// GetSteeringAssist: show or hide the CAS mark on the rev counter, and
+/// return X = configAssist (Z set if CAS is off), C = bit 7 of
+/// directionFacing (set if the car faces backwards), A preserved.
+fn get_steering_assist(g: &mut GameState) {
+    let pushed = g.a; // PHA
+    let a = g.nz(g.m[S::configAssist]);
+    g.scr[S::assistRight1] = a; // (the mark is in the picture)
+    let a = g.lsr(a);
+    g.scr[S::assistRight2] = a;
+    let a = g.lsr(a);
+    g.scr[S::assistLeft2] = a;
+    g.scr[S::assistLeft1] = g.lsr(a);
+    let df = g.nz(g.m[S::directionFacing]);
+    g.rol(df);
+    g.a = g.nz(pushed); // PLA
+    g.x = g.nz(g.m[S::configAssist]);
+}
+
+/// SetSteeringLimit: after CMP steeringHi, if A >= steeringHi set
+/// (A T) = |steering(Hi Lo)|.
+fn set_steering_limit(g: &mut GameState) {
+    if g.c {
+        g.m[S::T] = g.nz(g.m[S::steeringLo] & 0xFE);
+        g.a = g.nz(g.m[S::steeringHi]);
+    }
+}
+
+/// AssistSteering (the joystick): with A the joystick's steering, return
+/// where ProcessDrivingKeys goes on: keys11 (CAS off, or facing backwards:
+/// A kept), keys7 (the joystick is hardly steering) or keys10 (CAS applied,
+/// A = steeringLo).
+fn assist_steering(g: &mut GameState) -> &'static str {
+    g.jsr(get_steering_assist);
+    if g.z || g.c {
+        return "keys11"; // asst1
+    }
+    g.cmp(g.a, 5);
+    if !g.c {
+        return "keys7";
+    }
+    let a = g.nz(g.m[S::T] ^ 1); // asst4: 3 for right, 2 for left
+    g.lsr(a);
+    let three = g.nz(3);
+    g.a = g.sbc(three, 0);
+    assist(g);
+    "keys10"
+}
+
+/// AssistSteeringKeys (the keyboard): apply CAS while a steering key is
+/// held, and return A = steeringLo.
+fn assist_steering_keys(g: &mut GameState) {
+    g.jsr(get_steering_assist);
+    if !g.z && !g.c {
+        g.a = g.nz(g.m[S::V]);
+        if !g.z {
+            assist(g);
+            return;
+        }
+    }
+    g.a = g.nz(g.m[S::steeringLo]); // asst13
+}
+
+/// asst5 to asst13: with A = 2 when steering left, set (U T) to the assisted
+/// steering change, pulling towards the verge being steered for, harder at
+/// low speed and on tighter corners; return A = steeringLo.
+fn assist(g: &mut GameState) {
+    g.x = g.nz(50); // left: the left verge's entry
+    g.cmp(g.a, 2);
+    if !g.z {
+        g.x = g.nz(10); // right
+    }
+    // (W V) = steering(Hi Lo) as a signed number, +256 right or -256 left
+    let v = g.nz(g.m[S::steeringLo]);
+    g.m[S::V] = v;
+    g.lsr(v);
+    let mut a = g.nz(g.m[S::steeringHi]);
+    if g.c {
+        g.nz(0);
+        g.c = true;
+        g.m[S::V] = g.sbc(0, g.m[S::V]);
+        a = g.sbc(0, g.m[S::steeringHi]);
+    }
+    g.c = false; // asst7
+    a = g.adc(a, 1);
+    g.cmp(g.x, 50);
+    if g.z {
+        a = g.sbc(a, 2);
+    }
+    g.m[S::W] = a; // asst8
+    // (A T) = X-th xVergeRight - (W V), and its size in (V T)
+    g.c = true;
+    let x = g.x as usize;
+    g.m[S::T] = g.sbc(g.m[S::xVergeRightLo + x], g.m[S::V]);
+    g.a = g.sbc(g.m[S::xVergeRightHi + x], g.m[S::W]);
+    let sign = g.php();
+    g.jsr(Absolute16Bit);
+    g.m[S::V] = g.a;
+    g.y = g.nz(g.m[S::playerSegmentIndex]);
+    // U = max(32 + 2 * max(0, 60 - playerSpeedHi), 16 * the corner's steering)
+    g.c = true;
+    let mut a = g.sbc(60, g.m[S::playerSpeedHi]);
+    if g.n {
+        a = g.nz(0);
+    }
+    a = g.asl(a); // asst9
+    a = g.adc(a, 32);
+    g.m[S::U] = a;
+    let mut a = g.nz(g.m[S::segmentSteering + g.y as usize]);
+    a = g.nz(a & 0x7F);
+    g.cmp(a, 64);
+    if g.c {
+        a = g.nz(2);
+    }
+    g.cmp(a, 8); // asst10
+    if g.c {
+        a = g.nz(7);
+    }
+    a = g.asl(a); // asst11
+    a = g.asl(a);
+    a = g.asl(a);
+    a = g.asl(a);
+    g.cmp(a, g.m[S::U]);
+    if g.c {
+        g.m[S::U] = a;
+    }
+    g.jsr(Multiply8x16); // asst12: (U T) = U * (V T) / 256
+    g.a = g.nz(g.m[S::U]);
+    g.plp(sign);
+    g.jsr(Absolute16Bit);
+    g.m[S::U] = g.a;
+    g.m[S::T] = g.nz(g.m[S::T] & 0xFE);
+    let lo = g.nz(g.m[S::steeringLo]);
+    g.lsr(lo);
+    if !g.c {
+        g.jsr(Negate16Bit_plus2);
+        g.m[S::U] = g.a;
+    }
+    g.a = g.nz(g.m[S::steeringLo]); // asst13
+}
+
 /// Read a line of up to X characters from the keyboard into the buffer
 /// at (Y A), echoing it and padding it with spaces to X characters; SPACE
 /// is ignored at the start of the line. Waits for each key.
@@ -514,7 +770,7 @@ pub fn WaitForSpaceReturn(g: &mut GameState) {
     g.m[S::G] = g.a;
     g.x = g.nz(30);
     g.jsr(PrintToken);
-    let as_space = RETURN_AS_SPACE && (g.m[S::G] & 0x80) == 0;
+    let as_space = crate::extras::return_as_space() && (g.m[S::G] & 0x80) == 0;
     loop {
         g.wait(S::wait1);
         g.x = g.nz(0x9D);
@@ -572,9 +828,9 @@ pub fn GetMenuOption(g: &mut GameState) {
         let mut pressed = false;
         loop {
             g.m[S::V] = g.y;
-            g.x = g.nz(g.m[S::menuKeys + g.y as usize]);
+            g.x = g.nz(g.m[crate::extras::menu_keys() + g.y as usize]); // (menuKeysSup with CAS)
             g.jsr(ScanKeyboard);
-            if !g.z && g.m[S::V] == 0 && RETURN_AS_SPACE {
+            if !g.z && g.m[S::V] == 0 && crate::extras::return_as_space() {
                 g.x = g.nz(0xB6);
                 g.jsr(ScanKeyboard);
             }

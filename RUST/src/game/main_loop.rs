@@ -331,7 +331,8 @@ pub fn MainDrivingLoop(g: &mut GameState) {
             }
             label = "main13";
         } else if label == "main10" {
-            g.y = g.nz(9);
+            // (Revs+ adds SHIFT-f3 and f6)
+            g.y = g.nz(if crate::extras::cas() { 11 } else { 9 });
             g.jsr(keyboard::ProcessShiftedKeys);
             g.a = g.nz(g.m[S::configStop]);
             if g.z {

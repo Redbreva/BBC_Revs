@@ -111,8 +111,9 @@ unsafe fn read_inner() -> Option<GcReading> {
             fire: pressed(pad, c"buttonA"),
             starter: pressed(pad, c"buttonY"),
             start: pressed(pad, c"buttonMenu"),
-            r1: pressed(pad, c"rightShoulder"),
-            l1: pressed(pad, c"leftShoulder"),
+            // Circle (B) and Square (X) change gear too, as R1 and L1
+            r1: pressed(pad, c"rightShoulder") || pressed(pad, c"buttonB"),
+            l1: pressed(pad, c"leftShoulder") || pressed(pad, c"buttonX"),
         });
     }
     None

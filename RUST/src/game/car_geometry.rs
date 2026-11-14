@@ -20,7 +20,6 @@ use crate::game::track_geometry::{
 use crate::state::GameState;
 use crate::symbols as S;
 
-const REVSPLUS_DRIFT: bool = false;
 
 /// Hide object objectNumber by setting bit 7 of its status byte.
 pub fn HideObject(g: &mut GameState) {
@@ -178,7 +177,7 @@ pub fn MovePlayerOnTrack(g: &mut GameState) {
         a = g.nz(a ^ 0xFF);
     }
     g.cmp(a, 22);
-    if g.c && REVSPLUS_DRIFT {
+    if g.c && crate::extras::revsplus_drift() {
         let seg = g.nz(g.m[S::objSectionSegmt + g.x as usize]);
         g.cmp(seg, 3);
     }

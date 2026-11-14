@@ -39,7 +39,7 @@ from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
 from revs.harness import Harness
 from revs.pad import Pad
-from revs.key_strip import AUTO_NEXT, KeyStrip, PAUSE_BUTTON, WINDOW
+from revs.key_strip import AUTO_NEXT, CAS_BUTTON, KeyStrip, PAUSE_BUTTON, WINDOW
 from revs.track_map import TrackMap
 from revs.autodrive import AutoDriver
 from revs.hires import HiResRenderer, HiResSound
@@ -264,6 +264,14 @@ def auto_label(screen: pygame.Surface, rect: pygame.Rect, level: str):
 def run_loader(win: Window, files, loading_screen: bool = True) -> str | None:
     """The Revs+ loader: its loading screen (on the first start), then the
     track menu. Returns the chosen track, or None to quit."""
+    win.strip.loader = True                 # (only Full Screen works here)
+    try:
+        return _run_loader(win, files, loading_screen)
+    finally:
+        win.strip.loader = False
+
+
+def _run_loader(win: Window, files, loading_screen: bool) -> str | None:
     mem = bytearray(0x10000)
     loader.loading_screen(mem, files["PLUSCRN.bin"].read_bytes())
     stage, frames, number, w = "loading", 0, None, None
@@ -360,6 +368,9 @@ def play(win: Window, files, track: str) -> str:
                     if e.key == pygame.K_p and not e.mod & pygame.KMOD_SHIFT \
                             and not mc.ula_ctrl & 0x02:
                         strip.click(PAUSE_BUTTON, mc.mem)   # P: pause or resume, on the track
+                    if e.key == pygame.K_c and not e.mod & pygame.KMOD_SHIFT \
+                            and not mc.ula_ctrl & 0x02:
+                        strip.click(CAS_BUTTON, mc.mem)     # C: CAS on or off, on the track
                     code = SHIFTED.get(e.key) if e.mod & pygame.KMOD_SHIFT else None
                     code = code or INKEY.get(e.key)
                     if code:

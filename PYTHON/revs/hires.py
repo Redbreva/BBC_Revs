@@ -597,6 +597,11 @@ class HiResSound:
                 self.engine.stop()
         if on:
             m = mc.mem
+            if m[S.configPause] & 0x80:
+                # Paused: the BBC's own sound stops in the pause, so the
+                # Hi-Res engine does too (it starts again on resuming)
+                self.engine.stop()
+                return
             running = bool(m[S.engineStatus] & 0x80)
             rpm = m[S.revCount] * 1000 / 16.89 if running else 0.0
             throttle = m[S.throttleBrake] / 255 if m[S.throttleBrakeState] == 1 else 0.0

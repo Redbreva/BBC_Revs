@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod autodrive;
 pub mod code_vars;
+pub mod extras;
 pub mod game;
 #[cfg(target_os = "macos")]
 pub mod gc_pad;
@@ -8,6 +9,7 @@ pub mod gamedata;
 pub mod hires;
 pub mod key_strip;
 pub mod loader;
+pub mod mac_window;
 pub mod pad;
 pub mod machine;
 pub mod fullscreen;
@@ -261,8 +263,16 @@ fn pad_probe(secs: u64) {
 /// scaled to fit, keeping its proportions and centred (minifb's
 /// AspectRatioStretch), so the window's points are mapped back through that.
 fn mouse_in_buffer(window: &Window) -> Option<(f32, f32)> {
-    let (mx, my) = window.get_mouse_pos(MouseMode::Pass)?;
-    let (ww, wh) = window.get_size();
+    // Read against the drawing view itself where we can (see mac_window.rs:
+    // minifb's own figures go stale after full screen)
+    let (mx, my, ww, wh) = match mac_window::mouse_in_view(window) {
+        Some((x, y, w, h)) => (x, y, w as usize, h as usize),
+        None => {
+            let (mx, my) = window.get_mouse_pos(MouseMode::Pass)?;
+            let (ww, wh) = window.get_size();
+            (mx, my, ww, wh)
+        }
+    };
     if ww == 0 || wh == 0 {
         return None;
     }
@@ -275,6 +285,23 @@ fn mouse_in_buffer(window: &Window) -> Option<(f32, f32)> {
         return None;
     }
     Some((x, y))
+}
+
+/// The key strip in the Revs+ loader: every button greyed out but Full
+/// Screen, which hovers and clicks as in the game.
+fn loader_strip(window: &mut Window, win_buf: &mut [u32], mos_font: &[u8], ctl: bool, prev_down: &mut bool) {
+    let empty = [0u8; 65536];
+    let count = key_strip::buttons(&empty, false, None, false, false, false).len();
+    let hover = mouse_in_buffer(window).and_then(|(mx, my)| key_strip::button_at(mx, my, count));
+    let down = window.get_mouse_down(MouseButton::Left);
+    let full = fullscreen::is_on(window);
+    let fs = key_strip::render_loader_strip(win_buf, mos_font, &empty, hover, full, ctl);
+    if down && !*prev_down && hover == Some(fs) {
+        fullscreen::toggle(window);
+    }
+    *prev_down = down;
+    let hover = hover.filter(|&i| i == fs);
+    key_strip::render_loader_strip(win_buf, mos_font, &empty, hover, full, ctl);
 }
 
 fn run_loader(
@@ -292,12 +319,14 @@ fn run_loader(
     // The controller is looked for here too, so the strip's Use Joystick
     // button shows it before a track is chosen
     let mut ctl = pad.borrow_mut().poll_connected();
+    let mut prev_down = false;
+    loader_strip(window, win_buf, &data.mos_font, ctl, &mut prev_down);
 
     // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
     loader::loading_screen(&mut scr, &data.pluscrn);
     render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, ctl);
     for _ in 0..if loading_screen { loader::LOADING_FRAMES } else { 0 } {
+        mac_window::fit_view(window);
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
         }
@@ -307,10 +336,8 @@ fn run_loader(
                 return Some((Track::Silverstone, frames_elapsed));
             }
         }
-        if pad.borrow_mut().poll_connected() != ctl {
-            ctl = !ctl;
-            key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, ctl);
-        }
+        ctl = pad.borrow_mut().poll_connected();
+        loader_strip(window, win_buf, &data.mos_font, ctl, &mut prev_down);
         if !window.get_keys_pressed(KeyRepeat::No).is_empty() {
             break;
         }
@@ -321,9 +348,9 @@ fn run_loader(
     let mut chosen: Option<usize> = None;
     let mut w = loader::menu(&mut scr);
     render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
 
     loop {
+        mac_window::fit_view(window);
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
         }
@@ -334,10 +361,8 @@ fn run_loader(
                 return Some((t, frames_elapsed));
             }
         }
-        if pad.borrow_mut().poll_connected() != ctl {
-            ctl = !ctl;
-            key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
-        }
+        ctl = pad.borrow_mut().poll_connected();
+        loader_strip(window, win_buf, &data.mos_font, ctl, &mut prev_down);
         for k in window.get_keys_pressed(KeyRepeat::No) {
             let num = match k {
                 Key::Key1 | Key::NumPad1 => Some(1),
@@ -353,8 +378,7 @@ fn run_loader(
                 w = loader::menu(w.into_scr());
                 loader::choose(&mut w, n);
                 render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), ctl);
-            } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
+                        } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
                     while window.is_open()
                         && (window.is_key_down(Key::Space)
@@ -421,6 +445,9 @@ fn main() {
         }
     }
 
+    // The post-1.00 changes, on for play (the replay check runs them off)
+    extras::set_all(true);
+
     let mut data = GameData::load_or_prompt(track_arg.unwrap_or(Track::Silverstone)).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
@@ -442,6 +469,7 @@ fn main() {
     ));
     window.borrow_mut().set_target_fps(50);
     fullscreen::allow(&window.borrow());
+    mac_window::lock_aspect(&window.borrow(), WIN_W, WIN_H);
 
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -519,6 +547,7 @@ fn main() {
     let on_frame: FrameCallback = Box::new(move |g, h, snap| {
         let mut window = win_rc.borrow_mut();
         let on_track = (snap.end_ula_ctrl & 0x02) == 0;
+        mac_window::fit_view(&window);
         if let Some(ref au) = audio {
             let events: Vec<_> = h.sound_log.drain(..).collect();
             au.push_events(&events);
@@ -541,7 +570,8 @@ fn main() {
             } else {
                 0.0
             };
-            au.set_hires(hires_audio, rpm, throttle, starter);
+            let paused = g.m[symbols::configPause] & 0x80 != 0;
+            au.set_hires(hires_audio, paused, rpm, throttle, starter);
         } else {
             h.sound_log.clear();
         }
@@ -706,6 +736,22 @@ fn main() {
             for k in pressed_now {
                 match k {
                     Key::M if on_track => show_map = !show_map,
+                    // P: pause or resume on the track, as the strip's button
+                    // (SHIFT+COPY to pause, DELETE to resume)
+                    Key::P if on_track && !shift => {
+                        let btns = key_strip::buttons(&g.m, false, None, false, false, false);
+                        if let Some(idx) = btns.iter().position(|b| b.key_cap == "P") {
+                            strip_inject = Some((btns[idx].inkeys.to_vec(), 5, idx));
+                        }
+                    }
+                    // C: computer assisted steering on or off, as the strip's
+                    // button (SHIFT-f6 on, SHIFT-f3 off, as the BBC keys)
+                    Key::C if on_track && !shift => {
+                        let btns = key_strip::buttons(&g.m, false, None, false, false, false);
+                        if let Some(idx) = btns.iter().position(|b| b.key_cap == "C") {
+                            strip_inject = Some((btns[idx].inkeys.to_vec(), 5, idx));
+                        }
+                    }
                     Key::F12 => hires_mode = !hires_mode,
                     Key::D if on_track => {
                         let next = autodrive::AutoLevel::next(auto_driver.as_ref().map(|d| d.level));

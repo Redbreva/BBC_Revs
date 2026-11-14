@@ -508,6 +508,11 @@ pub fn run(path: &str) {
             g.track = crate::gamedata::track_from_name(t).unwrap_or(g.track);
         }
     }
+    // A recording made with the post-1.00 switches on (the Revs+ CAS session,
+    // tools/verify_cas.py) is replayed with them on
+    if path.contains("CAS") {
+        crate::extras::set_all(true);
+    }
     while r.p < data.len() {
         let n = r.u8() as usize;
         let name = String::from_utf8_lossy(r.take(n)).to_string();
@@ -525,6 +530,7 @@ pub fn run(path: &str) {
         st.0 += 1;
         let Some(f) = routine(&name) else { continue };
         load(&mut g, &pre);
+        let mirrored = pre.scr == pre.m;
         g.replay_mos = Some(io.iter().cloned().collect());
         g.replay_mismatch = None;
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut g)));
@@ -532,6 +538,19 @@ pub fn run(path: &str) {
         let wrote = io.iter().any(|e| e.0 == 4);
         let mut diffs = match res {
             Ok(()) => {
+                // A recording made in verify mode (the CAS session) has the
+                // picture mirrored into memory (scr is memory): fold what the
+                // Rust wrote into its picture back into memory, as Python's
+                // writes landed there
+                if mirrored {
+                    for a in 0..65536 {
+                        if g.scr[a] != pre.scr[a] {
+                            g.m[a] = g.scr[a];
+                        }
+                    }
+                    let m = g.m;
+                    g.scr.copy_from_slice(&m);
+                }
                 // OSWRCH's effect (the mode 7 screen) belongs to the BBC model,
                 // not the routine: leave that screen out where it was used
                 if wrote {

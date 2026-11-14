@@ -299,10 +299,13 @@ pub struct BbcAudio {
 }
 
 impl BbcAudio {
-    pub fn set_hires(&self, active: bool, rpm: f64, throttle: f64, starter: bool) {
+    /// active: the Hi-Res sound replaces the BBC's engine channels (muted);
+    /// paused: the game is paused, so the Hi-Res engine is silent too, as
+    /// the BBC's own sound is in the pause.
+    pub fn set_hires(&self, active: bool, paused: bool, rpm: f64, throttle: f64, starter: bool) {
         if let Ok(mut s) = self.state.lock() {
             s.mute_mask = if active { 0b0111 } else { 0 };
-            s.engine.active = active;
+            s.engine.active = active && !paused;
             s.engine.starter_on = starter;
             s.engine.target_rpm = rpm;
             s.engine.target_throttle = throttle;

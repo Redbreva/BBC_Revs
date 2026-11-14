@@ -10,6 +10,7 @@
 //!     Left stick left/right   joystick x-axis (steering)
 //!     R2 / L2 triggers        joystick y-axis (throttle / brake)
 //!     R1 / L1                 gear up / gear down
+//!     Circle / Square (B / X) gear up / gear down, as R1 / L1
 //!     Cross (A)               the fire button, as on the BBC; SPACE in the menus
 //!     Triangle (Y)            T, the starter
 //!     Options (Start)         SPACE
@@ -103,8 +104,9 @@ impl Pad {
             fire: pad.is_pressed(Button::South),
             starter: pad.is_pressed(Button::North),
             start: pad.is_pressed(Button::Start),
-            r1: pad.is_pressed(Button::RightTrigger),
-            l1: pad.is_pressed(Button::LeftTrigger),
+            // Circle and Square change gear too, as R1 and L1
+            r1: pad.is_pressed(Button::RightTrigger) || pad.is_pressed(Button::East),
+            l1: pad.is_pressed(Button::LeftTrigger) || pad.is_pressed(Button::West),
         })
     }
 

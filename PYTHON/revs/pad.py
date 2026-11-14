@@ -11,6 +11,7 @@ steering feel is the original's own joystick code:
     Left stick left/right   joystick x-axis (steering)
     R2 / L2 triggers        joystick y-axis (throttle / brake)
     R1 / L1                 gear up / gear down
+    Circle / Square (B / X) gear up / gear down, as R1 / L1
     Cross (A)               the fire button, as on the BBC; SPACE in the menus
     Triangle (Y)            T, the starter
     Options (Start)         SPACE
@@ -105,8 +106,12 @@ class Pad:
             fire=bool(c.get_button(B.CONTROLLER_BUTTON_A)),
             starter=bool(c.get_button(B.CONTROLLER_BUTTON_Y)),
             start=bool(c.get_button(B.CONTROLLER_BUTTON_START)),
-            r1=bool(c.get_button(B.CONTROLLER_BUTTON_RIGHTSHOULDER)),
-            l1=bool(c.get_button(B.CONTROLLER_BUTTON_LEFTSHOULDER)),
+            # Circle (B) and Square (X) change gear too, as R1 and L1, so a
+            # thumb can change gear while a finger stays on each trigger
+            r1=bool(c.get_button(B.CONTROLLER_BUTTON_RIGHTSHOULDER)
+                    or c.get_button(B.CONTROLLER_BUTTON_B)),
+            l1=bool(c.get_button(B.CONTROLLER_BUTTON_LEFTSHOULDER)
+                    or c.get_button(B.CONTROLLER_BUTTON_X)),
         )
 
     def update(self, mc) -> set[int]:

@@ -9,7 +9,7 @@ Mark wants a Python version of Geoff Crammond's Revs (BBC Micro, Acornsoft 1985 
 **as accurate to the original as it is possible to be**, and then, as a second stage, an optional
 "Hi-Res" presentation switched with F12.
 
-The first attempt (`PYTHON_V1/`, deleted in November 2026, and the `RUST/` port made from it) was rejected. It was written by
+The first attempt (`PYTHON_V1/`, and the `RUST/` port made from it, both deleted in November 2026) was rejected. It was written by
 reading about the game and re-imagining it: float physics, a spline track, a dashboard drawn in
 code, invented driver names, a made-up font. It looked plausible and was wrong everywhere. The
 specific complaint was that the dashboard was generated instead of being the original bitmap.
@@ -18,7 +18,9 @@ So the rule for this rebuild is: **nothing is written from an idea of what the g
 routine is transliterated from the 6502 source and proved against the original binary.** If you
 find yourself writing game behaviour that you have not read in the assembly, stop.
 
-Do not use `RUST/` (or `PYTHON_V1/` from the git history) as a source for anything.
+Do not use the old `RUST/` port or `PYTHON_V1/` (both in the git history) as a source for anything.
+The current Rust version, converted from this Python and proved against it, is on the
+`rust-conversion` branch.
 
 ## 2. How the rebuild works
 
@@ -830,7 +832,7 @@ game are still to do, and still wait until the base version (and v1.2/v1.3) are 
   needs his say-so again: ask first.
 * End commit messages with a `Co-Authored-By:` line naming the model.
 * **Releases get a player package** (from 2.00, Mark's request): GitHub's own "Source code"
-  downloads are the whole repository (AGENTS.md, CLAUDE.md, tools, docs, `RUST/`, `SAVES/`), so
+  downloads are the whole repository (AGENTS.md, CLAUDE.md, tools, docs, `SAVES/`), so
   each release also gets `Revs-X.YY.zip`, built from the tag with `git archive --format=zip
   --prefix=Revs-X.YY/` of `PYTHON/main.py`, `PYTHON/Play Revs.command`, `PYTHON/install_data.py`,
   `PYTHON/requirements.txt`, `PYTHON/revs`, `PYTHON/hires/engine_sound.py` and the five

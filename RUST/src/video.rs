@@ -280,6 +280,29 @@ pub fn render_teletext(scr: &[u8; 65536], font: &[u8], out_480x500: &mut [u32; T
     }
 }
 
+/// Render a Mode 7 teletext screen into `WIN_W x WIN_H`.
+pub fn render_teletext_to_window(
+    scr: &[u8; 65536],
+    teletext_font: &[u8],
+    tt_scratch: &mut [u32; TT_W * TT_H],
+    win_buf: &mut [u32],
+) {
+    render_teletext(scr, teletext_font, tt_scratch);
+    // Scale 480x500 centered in WIN_W x WIN_H keeping 4:3-ish aspect (780x585)
+    win_buf.fill(0);
+    let dst_w = (WIN_H * 4) / 3; // 780
+    let x_off = (WIN_W - dst_w) / 2;
+    for dy in 0..WIN_H {
+        let sy = (dy * TT_H) / WIN_H;
+        let src_row = &tt_scratch[sy * TT_W..(sy + 1) * TT_W];
+        let dst_row = &mut win_buf[dy * WIN_W..dy * WIN_W + WIN_W];
+        for dx in 0..dst_w {
+            let sx = (dx * TT_W) / dst_w;
+            dst_row[x_off + dx] = src_row[sx];
+        }
+    }
+}
+
 /// Render a frame (Mode 7 teletext or custom Mode 4/5 bitmap) into a `WIN_W x WIN_H` buffer.
 pub fn render_to_window(
     g: &GameState,
@@ -290,20 +313,7 @@ pub fn render_to_window(
     win_buf: &mut [u32],
 ) {
     if (snap.end_ula_ctrl & 0x02) != 0 {
-        render_teletext(&g.scr, teletext_font, tt_scratch);
-        // Scale 480x500 centered in WIN_W x WIN_H keeping 4:3-ish aspect (780x585)
-        win_buf.fill(0);
-        let dst_w = (WIN_H * 4) / 3; // 780
-        let x_off = (WIN_W - dst_w) / 2;
-        for dy in 0..WIN_H {
-            let sy = (dy * TT_H) / WIN_H;
-            let src_row = &tt_scratch[sy * TT_W..(sy + 1) * TT_W];
-            let dst_row = &mut win_buf[dy * WIN_W..dy * WIN_W + WIN_W];
-            for dx in 0..dst_w {
-                let sx = (dx * TT_W) / dst_w;
-                dst_row[x_off + dx] = src_row[sx];
-            }
-        }
+        render_teletext_to_window(&g.scr, teletext_font, tt_scratch, win_buf);
     } else {
         render_bitmap(g, snap, false, bmp_scratch);
         // Scale 320x208 -> WIN_W x WIN_H (960x585)

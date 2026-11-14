@@ -2,6 +2,7 @@ pub mod audio;
 pub mod code_vars;
 pub mod game;
 pub mod gamedata;
+pub mod loader;
 pub mod machine;
 pub mod picture;
 pub mod state;
@@ -18,7 +19,9 @@ use crate::audio::BbcAudio;
 use crate::gamedata::{track_from_name, GameData};
 use crate::machine::{run_revs, FrameCallback};
 use crate::track_symbols::Track;
-use crate::video::{render_to_window, BBC_H, BBC_W, TT_H, TT_W, WIN_H, WIN_W};
+use crate::video::{
+    render_teletext_to_window, render_to_window, BBC_H, BBC_W, TT_H, TT_W, WIN_H, WIN_W,
+};
 
 fn key_to_inkey(k: Key, shift: bool) -> Option<u8> {
     if shift {
@@ -155,8 +158,79 @@ fn key_to_ascii(k: Key, shift: bool) -> Option<u8> {
     }
 }
 
+fn run_loader(
+    window: &mut Window,
+    data: &GameData,
+    tt_scratch: &mut [u32; TT_W * TT_H],
+    win_buf: &mut [u32],
+    max_frames: Option<u64>,
+) -> Option<(Track, u64)> {
+    let mut scr = [0u8; 65536];
+    let frame_period = Duration::from_millis(20);
+    let mut frames_elapsed = 0u64;
+
+    // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
+    loader::loading_screen(&mut scr, &data.pluscrn);
+    render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
+    for _ in 0..loader::LOADING_FRAMES {
+        if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
+            return None;
+        }
+        frames_elapsed += 1;
+        if let Some(limit) = max_frames {
+            if frames_elapsed >= limit {
+                return Some((Track::Silverstone, frames_elapsed));
+            }
+        }
+        if !window.get_keys_pressed(KeyRepeat::No).is_empty() {
+            break;
+        }
+        std::thread::sleep(frame_period);
+    }
+
+    // 2. Mode 7 Track Selection menu
+    let mut chosen: Option<usize> = None;
+    let mut w = loader::menu(&mut scr);
+    render_teletext_to_window(&w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
+
+    loop {
+        if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
+            return None;
+        }
+        frames_elapsed += 1;
+        if let Some(limit) = max_frames {
+            if frames_elapsed >= limit {
+                let t = chosen.map(|n| loader::TRACKS[n - 1]).unwrap_or(Track::Silverstone);
+                return Some((t, frames_elapsed));
+            }
+        }
+        for k in window.get_keys_pressed(KeyRepeat::No) {
+            let num = match k {
+                Key::Key1 | Key::NumPad1 => Some(1),
+                Key::Key2 | Key::NumPad2 => Some(2),
+                Key::Key3 | Key::NumPad3 => Some(3),
+                Key::Key4 | Key::NumPad4 => Some(4),
+                Key::Key5 | Key::NumPad5 => Some(5),
+                Key::Key6 | Key::NumPad6 => Some(6),
+                _ => None,
+            };
+            if let Some(n) = num {
+                chosen = Some(n);
+                w = loader::menu(w.into_scr());
+                loader::choose(&mut w, n);
+                render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
+            } else if k == Key::Space {
+                if let Some(n) = chosen {
+                    return Some((loader::TRACKS[n - 1], frames_elapsed));
+                }
+            }
+        }
+        std::thread::sleep(frame_period);
+    }
+}
+
 fn main() {
-    let mut track = Track::Silverstone;
+    let mut track_arg: Option<Track> = None;
     let mut max_frames: Option<u64> = std::env::var("REVS_FRAMES")
         .ok()
         .and_then(|s| s.parse().ok());
@@ -167,10 +241,10 @@ fn main() {
         match arg.as_str() {
             "--track" => {
                 if let Some(name) = args.next() {
-                    track = track_from_name(&name).unwrap_or_else(|| {
+                    track_arg = Some(track_from_name(&name).unwrap_or_else(|| {
                         eprintln!("Unknown track '{name}', using Silverstone");
                         Track::Silverstone
-                    });
+                    }));
                 }
             }
             "--frames" => {
@@ -192,7 +266,7 @@ fn main() {
         }
     }
 
-    let data = GameData::load_or_prompt(track).unwrap_or_else(|e| {
+    let mut data = GameData::load_or_prompt(track_arg.unwrap_or(Track::Silverstone)).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
@@ -209,6 +283,37 @@ fn main() {
     .expect("Failed to open window");
     window.set_target_fps(50);
 
+    let mut bmp_scratch = vec![0u32; BBC_W * BBC_H];
+    let mut tt_scratch = vec![0u32; TT_W * TT_H];
+    let mut win_buf = vec![0u32; WIN_W * WIN_H];
+
+    let track = if let Some(t) = track_arg {
+        t
+    } else {
+        let Some((chosen_track, loader_frames)) = run_loader(
+            &mut window,
+            &data,
+            (&mut tt_scratch[..]).try_into().unwrap(),
+            &mut win_buf,
+            max_frames,
+        ) else {
+            return;
+        };
+        if let Some(limit) = max_frames {
+            if loader_frames >= limit {
+                return;
+            }
+            max_frames = Some(limit - loader_frames);
+        }
+        if chosen_track != Track::Silverstone {
+            if let Err(e) = data.reload_track(chosen_track) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        chosen_track
+    };
+
     let audio = if sound_enabled {
         Some(BbcAudio::start())
     } else {
@@ -216,9 +321,6 @@ fn main() {
     };
 
     let teletext_font = data.teletext_font.clone();
-    let mut bmp_scratch = vec![0u32; BBC_W * BBC_H];
-    let mut tt_scratch = vec![0u32; TT_W * TT_H];
-    let mut win_buf = vec![0u32; WIN_W * WIN_H];
     let mut prev_pressed: HashSet<Key> = HashSet::new();
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;

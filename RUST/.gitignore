@@ -1,3 +1,5 @@
 /target
+/Data
+*.app/
 .DS_Store
 

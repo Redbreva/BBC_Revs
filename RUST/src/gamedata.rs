@@ -3,7 +3,7 @@
 //!
 //! Mirrors `PYTHON/revs/gamedata.py` and `PYTHON/install_data.py`.
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -113,6 +113,19 @@ fn has_all_files(dir: &Path) -> bool {
     ALL_FILES.iter().all(|name| dir.join(name).is_file())
 }
 
+fn app_bundle_sibling_data(exe: &Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent()?;
+    let contents_dir = macos_dir.parent()?;
+    let app_dir = contents_dir.parent()?;
+    if macos_dir.file_name()?.to_str() == Some("MacOS")
+        && contents_dir.file_name()?.to_str() == Some("Contents")
+        && app_dir.extension()?.to_str() == Some("app")
+    {
+        return app_dir.parent().map(|p| p.join("Data"));
+    }
+    None
+}
+
 fn candidate_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(env_dir) = std::env::var("REVS_DATA_DIR") {
@@ -125,17 +138,23 @@ fn candidate_dirs() -> Vec<PathBuf> {
         if let Some(d) = exe.parent() {
             dirs.push(d.join("Data"));
         }
+        if let Some(d) = app_bundle_sibling_data(&exe) {
+            dirs.push(d);
+        }
     }
     dirs
 }
 
 /// Default directory into which `install_data` writes `Data/`:
-/// `REVS_DATA_DIR` if set, else `Data/` next to the executable (or `./Data`).
+/// `REVS_DATA_DIR` if set, else `Data/` beside `.app` (if in a bundle) or next to the executable.
 fn default_install_dir() -> PathBuf {
     if let Ok(env_dir) = std::env::var("REVS_DATA_DIR") {
         return PathBuf::from(env_dir);
     }
     if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = app_bundle_sibling_data(&exe) {
+            return d;
+        }
         if let Some(d) = exe.parent() {
             return d.join("Data");
         }
@@ -329,6 +348,47 @@ fn install_to(data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn confirm_download(target: &Path) -> bool {
+    if io::stdin().is_terminal() {
+        println!(
+            "Revs needs the original game data (the Acornsoft files, the Revs+ tracks and two fonts,\n\
+             about 85 KB),\n\
+             downloaded from Mark Moxon's Revs source and jsbeeb on GitHub into {}.",
+            target.display()
+        );
+        print!("Download it now? [Y/n] ");
+        let _ = io::stdout().flush();
+
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer).is_err() {
+            return false;
+        }
+        let ans = answer.trim().to_ascii_lowercase();
+        matches!(ans.as_str(), "" | "y" | "yes")
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            let msg = format!(
+                "Revs needs the original game data (about 85 KB) downloaded from GitHub into:\\n{}",
+                target.display()
+            );
+            let script = format!(
+                "display dialog \"{}\" with title \"Acornsoft Revs\" buttons {{\"Cancel\", \"Download\"}} default button \"Download\"",
+                msg.replace('\"', "\\\"")
+            );
+            return Command::new("osascript")
+                .args(["-e", &script])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+}
+
 impl GameData {
     pub fn load(track: Track) -> Result<Self, String> {
         let dir = find_data_dir().ok_or_else(|| {
@@ -342,25 +402,17 @@ impl GameData {
             return Self::load_from_dir(&dir, track);
         }
         let target = default_install_dir();
-        println!(
-            "Revs needs the original game data (the Acornsoft files, the Revs+ tracks and two fonts,\n\
-             about 85 KB),\n\
-             downloaded from Mark Moxon's Revs source and jsbeeb on GitHub into {}.",
-            target.display()
-        );
-        print!("Download it now? [Y/n] ");
-        let _ = io::stdout().flush();
-
-        let mut answer = String::new();
-        if io::stdin().read_line(&mut answer).is_err() {
-            return Err("Game data not downloaded.".to_string());
-        }
-        let ans = answer.trim().to_ascii_lowercase();
-        if !matches!(ans.as_str(), "" | "y" | "yes") {
+        if !confirm_download(&target) {
             return Err("Not downloaded. Cannot start without game data.".to_string());
         }
         install_to(&target)?;
         Self::load_from_dir(&target, track)
+    }
+
+    pub fn reload_track(&mut self, track: Track) -> Result<(), String> {
+        let dir = find_data_dir().ok_or_else(|| "Data directory missing".to_string())?;
+        self.track_bin = load_file(&dir, track_filename(track))?;
+        Ok(())
     }
 
     pub fn load_from_dir(dir: &Path, track: Track) -> Result<Self, String> {

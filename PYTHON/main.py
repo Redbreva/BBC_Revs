@@ -138,6 +138,33 @@ def picture(mc, surf: pygame.Surface, size: tuple[int, int]) -> tuple[pygame.Sur
     return pygame.transform.scale(surf.subsurface((0, top, video.W, lines)), (gw, gh)), 0
 
 
+def lock_aspect(w: int, h: int):
+    """On a Mac, have the window keep the proportions w:h while it is being
+    dragged (NSWindow contentAspectRatio), as the Rust version's does; the
+    VIDEORESIZE handling below only corrects the size once the drag ends.
+    Elsewhere, or if anything here fails, that correction is all there is."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import ctypes
+        import ctypes.util
+        cap = pygame.display.get_wm_info()["window"]
+        get = ctypes.pythonapi.PyCapsule_GetPointer
+        get.restype, get.argtypes = ctypes.c_void_p, [ctypes.py_object, ctypes.c_char_p]
+        nswindow = get(cap, b"window")
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+
+        class NSSize(ctypes.Structure):
+            _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+        send = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, NSSize)(
+            ("objc_msgSend", objc))
+        send(nswindow, objc.sel_registerName(b"setContentAspectRatio:"), NSSize(w, h))
+    except Exception:
+        pass
+
+
 class Window:
     """The window: the picture above the key strip, kept in proportion, with
     full screen and the strip's buttons. Shared by the loader and the game."""
@@ -146,6 +173,7 @@ class Window:
         self.screen = pygame.display.set_mode(WIN, pygame.RESIZABLE)
         self.window = pygame.Window.from_display_module()
         self.window.minimum_size = (MIN_W, MIN_W * WIN[1] // WIN[0])
+        lock_aspect(*WIN)
         self.last_size = WIN
         self.strip = KeyStrip()
         self.clock = pygame.time.Clock()

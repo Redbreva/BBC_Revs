@@ -4,8 +4,9 @@ A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's p
 
 > **Status (November 2026): the Python version is an exact, routine-by-routine conversion of the
 > 6502 code, complete as of release 1.00.** The first attempt (a Python re-imagining with a drawn
-> dashboard, deleted in November 2026 and still in the git history) and the `RUST/` port made from
-> it are not accurate. The feature list further down describes that first attempt, not the rebuild.
+> dashboard) and the Rust port made from it were not accurate; both were deleted in November 2026
+> and are still in the git history. The feature list further down describes that first attempt,
+> not the rebuild.
 
 - **[`PYTHON/`](PYTHON/) — the exact conversion.** Each 6502 routine becomes a Python
   function of the same name, working on the same memory map and screen memory, so the dashboard,
@@ -13,14 +14,16 @@ A standalone, zero-knowledge native macOS implementation of **Geoff Crammond's p
   original code by [`PYTHON/tools/verify.py`](PYTHON/tools/verify.py); progress is listed in
   [`PYTHON/CONVERSION_STATUS.md`](PYTHON/CONVERSION_STATUS.md). All 231 routines are converted, and
   the game runs them natively, with no 6502 code.
-- **[`RUST/`](RUST/) — a port of the first attempt** (vector cockpit, approximate physics).
+- **The Rust app**: a native Mac version converted from this Python, routine for routine, on the
+  [`rust-conversion`](https://github.com/Redbreva/Acornsoft-Revs/tree/rust-conversion) branch and
+  released as [Revs 2.10 for Mac (Rust app)](https://github.com/Redbreva/Acornsoft-Revs/releases/tag/v2.10-rust).
 
 **Since 1.00** the code has been free to change as long as the game plays the same, proved frame
 for frame against the frozen release 1.10 (`PYTHON/tools/equiv_check.py`): 1.10 added the Revs+
 tracks, computer assisted steering and a Mac-friendly window; 1.20 removed the self-modifying
 code and gave the picture its own buffer; 1.30 added a track map and a self-driving tutorial;
 **2.00 adds the F12 Hi-Res view** with its own cockpit and engine sound
-(`PYTHON/revs/hires.py`, drawn from `PYTHON/revs/scene.py`). Controls: [`docs/CONTROLS.md`](docs/CONTROLS.md).
+(`PYTHON/revs/hires.py`, drawn from `PYTHON/revs/scene.py`), and 2.10 polishes it. Controls: [`docs/CONTROLS.md`](docs/CONTROLS.md).
 
 **Continuing the conversion:** read [`AGENTS.md`](AGENTS.md) first. It sets out the method, the batch
 loop, the mistakes already made and the order of the remaining work.
@@ -88,13 +91,9 @@ To prove the converted routines against the original 6502 code:
 ../.venv/bin/python tools/verify.py
 ```
 
-### Rust Implementation (High-Performance Standalone)
-1. **From Finder:** Open the [`RUST/`](RUST/) folder and double-click **`Acornsoft REVS.app`** or **`Launch Acornsoft REVS.command`**.
-2. **From Terminal:**
-   ```bash
-   cd "RUST"
-   cargo run --release
-   ```
+### The Rust app
+Download it from the [Revs 2.10 for Mac (Rust app)](https://github.com/Redbreva/Acornsoft-Revs/releases/tag/v2.10-rust)
+release (Apple silicon). Its source is in `RUST/` on the `rust-conversion` branch.
 
 ---
 
@@ -143,15 +142,3 @@ Just like the original BBC Model B game (`GetWingSettings` / `ScaleWingSettings`
   - [`PYTHON/revs/bbc_sound.py`](PYTHON/revs/bbc_sound.py) — the BBC SOUND/ENVELOPE system and SN76489 chip.
   - [`PYTHON/revs/oracle/`](PYTHON/revs/oracle/) — reference equipment only: a 6502 core, the minimal BBC Micro around it, and the screen renderer (mode 7, and the Revs custom split mode 4/5 screen).
   - [`PYTHON/tools/verify.py`](PYTHON/tools/verify.py) — plays a scripted session and proves each converted routine; writes `CONVERSION_STATUS.md`.
-- [`RUST/`](RUST/) — Standalone Native macOS Rust implementation (`eframe 0.36`, `egui`, `AVFoundation`, `GameController`, `CoreHaptics`):
-  - [`RUST/Launch Acornsoft REVS.command`](RUST/Launch%20Acornsoft%20REVS.command) — Double-clickable launcher script.
-  - [`RUST/Acornsoft REVS.app`](RUST/Acornsoft%20REVS.app) — Standalone macOS application bundle.
-  - [`RUST/src/main.rs`](RUST/src/main.rs) — Entry point with sRGB colour space setup and base directory resolution.
-  - [`RUST/src/game.rs`](RUST/src/game.rs) — Game loop, session management, and records persistence (`SAVES/silverstone_records.json`).
-  - [`RUST/src/renderer.rs`](RUST/src/renderer.rs) — Dual-mode renderer (BBC Mode 5 CRT scanline emulation & Hi-Res mode), 3D track perspective projection, wing mirrors, tachometer, and minimap.
-  - [`RUST/src/physics.rs`](RUST/src/physics.rs) — Formula 3 vehicle dynamics, 5-speed transmission, clutch, wing scaling, tyre slip, and 19 AI competitors.
-  - [`RUST/src/silverstone.rs`](RUST/src/silverstone.rs) — 24 Silverstone track sections, 960 segments, Catmull-Rom spline resampling, and 16 trackside road signs.
-  - [`RUST/src/cpu6502_math.rs`](RUST/src/cpu6502_math.rs) — 6502 8/16-bit math engine (`adc8`, `sbc8`, `multiply_8x8_signed`, etc.).
-  - [`RUST/src/controller.rs`](RUST/src/controller.rs) — Bluetooth controller abstraction with deadzone shaping and keyboard inputs.
-  - [`RUST/src/sound.rs`](RUST/src/sound.rs) — Procedural SN76489 engine RPM harmonic tone generator and SFX engine.
-  - [`RUST/src/macos_bridge.m`](RUST/src/macos_bridge.m) — Objective-C bridge for AVFAudio, Apple GameController framework, and CoreHaptics rumble.

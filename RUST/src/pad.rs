@@ -72,6 +72,21 @@ impl Pad {
     }
 
     fn read(&mut self) -> Option<Reading> {
+        // The Mac's own controller support first (it has Bluetooth
+        // controllers that gilrs cannot read), then gilrs
+        #[cfg(target_os = "macos")]
+        if let Some(r) = crate::gc_pad::read() {
+            return Some(Reading {
+                steer: r.steer,
+                throttle: r.throttle,
+                brake: r.brake,
+                fire: r.fire,
+                starter: r.starter,
+                start: r.start,
+                r1: r.r1,
+                l1: r.l1,
+            });
+        }
         let gilrs = self.gilrs.as_mut()?;
         // Keep gilrs's state current (connections come and go as events)
         while gilrs.next_event().is_some() {}

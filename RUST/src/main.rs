@@ -2,6 +2,8 @@ pub mod audio;
 pub mod autodrive;
 pub mod code_vars;
 pub mod game;
+#[cfg(target_os = "macos")]
+pub mod gc_pad;
 pub mod gamedata;
 pub mod hires;
 pub mod key_strip;
@@ -167,6 +169,44 @@ fn key_to_ascii(k: Key, shift: bool) -> Option<u8> {
     }
 }
 
+/// Shows what the game reads from the controller, through the Mac's own
+/// controller support and through gilrs, for `secs` seconds (in a small
+/// window: the Mac hands controllers to an app with a window).
+fn pad_probe(secs: u64) {
+    let mut window = Window::new("Controller probe", 320, 120, WindowOptions::default())
+        .expect("window");
+    window.set_target_fps(50);
+    let buf = vec![0u32; 320 * 120];
+    let mut gilrs = gilrs::Gilrs::new().ok();
+    let end = Instant::now() + Duration::from_secs(secs);
+    let mut last = String::new();
+    println!("press buttons and move the sticks for {secs} seconds...");
+    while Instant::now() < end && window.is_open() {
+        let _ = window.update_with_buffer(&buf, 320, 120);
+        #[cfg(target_os = "macos")]
+        let mac = gc_pad::read().map(|r| {
+            format!(
+                "steer {:+.2} throttle {:.2} brake {:.2} A {} Y {} menu {} R1 {} L1 {}",
+                r.steer, r.throttle, r.brake, r.fire as u8, r.starter as u8, r.start as u8,
+                r.r1 as u8, r.l1 as u8
+            )
+        });
+        #[cfg(not(target_os = "macos"))]
+        let mac: Option<String> = None;
+        let mut gil = 0;
+        if let Some(g) = gilrs.as_mut() {
+            while g.next_event().is_some() {
+                gil += 1;
+            }
+        }
+        let line = format!("mac: {}", mac.unwrap_or_else(|| "no controller".into()));
+        if line != last || gil > 0 {
+            println!("{line}   gilrs events: {gil}");
+            last = line;
+        }
+    }
+}
+
 /// The mouse in the frame buffer's pixels: the window shows the buffer
 /// scaled to fit, keeping its proportions and centred (minifb's
 /// AspectRatioStretch), so the window's points are mapped back through that.
@@ -280,6 +320,10 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--pad-probe" => {
+                pad_probe(args.next().and_then(|s| s.parse().ok()).unwrap_or(20));
+                return;
+            }
             "--replay" => {
                 replay::run(&args.next().expect("--replay FILE"));
                 return;

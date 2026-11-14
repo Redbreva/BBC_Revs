@@ -225,6 +225,14 @@ fn run_loader(
                 key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None);
             } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
+                    while window.is_open()
+                        && (window.is_key_down(Key::Space)
+                            || window.is_key_down(Key::Enter)
+                            || window.is_key_down(Key::NumPadEnter))
+                    {
+                        let _ = window.update_with_buffer(win_buf, WIN_W, WIN_H);
+                        std::thread::sleep(frame_period);
+                    }
                     return Some((loader::TRACKS[n - 1], frames_elapsed));
                 }
             }
@@ -329,6 +337,8 @@ fn main() {
     let mut prev_pressed: HashSet<Key> = HashSet::new();
     let mut prev_mouse_down = false;
     let mut strip_inject: Option<(Vec<u8>, u8, usize)> = None;
+    let mut was_waiting = false;
+    let mut suppress_enter_space = false;
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;
 
@@ -381,13 +391,28 @@ fn main() {
             .any(|k| matches!(k, Key::LeftShift | Key::RightShift));
         let in_mode7 = (snap.end_ula_ctrl & 0x02) != 0;
 
+        if was_waiting && !h.waiting_for_key {
+            suppress_enter_space = true;
+        }
+        was_waiting = h.waiting_for_key;
+        if !keys
+            .iter()
+            .any(|k| matches!(k, Key::Enter | Key::NumPadEnter))
+        {
+            suppress_enter_space = false;
+        }
+
         h.keys_down.clear();
         for &k in &keys {
             if let Some(inkey) = key_to_inkey(k, shift) {
                 h.keys_down.insert(inkey);
             }
-            // Allow Return/Enter to act as Space on Practice/Competition & Wing Setting menus
-            if in_mode7 && matches!(k, Key::Enter | Key::NumPadEnter) {
+            // Allow Return/Enter to act as Space on Practice/Competition & WaitForSpace menus
+            if in_mode7
+                && !h.waiting_for_key
+                && !suppress_enter_space
+                && matches!(k, Key::Enter | Key::NumPadEnter)
+            {
                 h.keys_down.insert(99);
             }
         }
@@ -401,13 +426,18 @@ fn main() {
             }
         }
 
-        let pressed_now: HashSet<Key> = window.get_keys_pressed(KeyRepeat::Yes).into_iter().collect();
-        for k in &pressed_now {
-            if !prev_pressed.contains(k) || true {
-                if let Some(ch) = key_to_ascii(*k, shift) {
-                    h.key_buffer.push_back(ch);
+        if h.waiting_for_key {
+            let pressed_now: HashSet<Key> =
+                window.get_keys_pressed(KeyRepeat::Yes).into_iter().collect();
+            for k in &pressed_now {
+                if !prev_pressed.contains(k) || true {
+                    if let Some(ch) = key_to_ascii(*k, shift) {
+                        h.key_buffer.push_back(ch);
+                    }
                 }
             }
+        } else {
+            h.key_buffer.clear();
         }
         prev_pressed = keys.into_iter().collect();
 

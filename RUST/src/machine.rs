@@ -336,7 +336,6 @@ impl BbcHost {
             2 | 4 | 126 | 140 | 190 | 200 => {}
             other => panic!("unimplemented OSBYTE {other} X={} Y={}", g.x, g.y),
         }
-        self.cyc += 80;
     }
 
     pub fn osword(&mut self, g: &mut GameState) {
@@ -370,12 +369,10 @@ impl BbcHost {
             }
             other => panic!("unimplemented OSWORD {other}"),
         }
-        self.cyc += 200;
     }
 
     pub fn oswrch(&mut self, g: &mut GameState) {
         self.vdu(g, g.a);
-        self.cyc += 300;
     }
 
     fn mode7(&mut self, g: &mut GameState) {
@@ -611,6 +608,38 @@ fn dispatch_irq(g: &mut GameState) {
     }
 
     (g.a, g.x, g.y, g.c, g.z, g.n, g.v, g.d, g.i) = saved;
+}
+
+pub fn host_advance(g: &mut GameState, mut cycles: u64) {
+    while cycles > 0 {
+        let Some(mut h) = g.host.take() else {
+            return;
+        };
+        let prev_cyc = h.cyc;
+        let snap = h.step_cycles(g, cycles);
+        let used = h.cyc.saturating_sub(prev_cyc);
+        cycles = cycles.saturating_sub(used.max(1));
+        let irq_pending = (h.sysvia.irq() || h.uservia.irq()) && !g.i;
+
+        if let Some(ref frame_snap) = snap {
+            if let Some(mut cb) = h.on_frame.take() {
+                let keep_going = cb(g, &mut h, frame_snap);
+                h.on_frame = Some(cb);
+                if !keep_going {
+                    h.quit_requested = true;
+                }
+            }
+        }
+        let quit = h.quit_requested;
+        g.host = Some(h);
+
+        if quit {
+            g.jump(QUIT_TARGET, g.s);
+        }
+        if irq_pending {
+            dispatch_irq(g);
+        }
+    }
 }
 
 pub fn host_wait(g: &mut GameState, addr: usize) {

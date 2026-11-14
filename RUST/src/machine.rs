@@ -212,6 +212,8 @@ pub struct BbcHost {
     pub waiting_for_key: bool,
     pub quit_requested: bool,
     pub on_frame: Option<FrameCallback>,
+    /// The screen interrupt handler's last wait (0: its start), for costing
+    pub handler_prev: usize,
 }
 
 impl BbcHost {
@@ -250,6 +252,7 @@ impl BbcHost {
             waiting_for_key: false,
             quit_requested: false,
             on_frame: None,
+            handler_prev: 0,
         };
         host.crtc[..14].copy_from_slice(&[63, 40, 51, 0x24, 30, 2, 25, 27, 0x93, 18, 0x72, 0x13, 0x28, 0x00]);
         host
@@ -570,6 +573,43 @@ impl BbcHost {
     }
 }
 
+/// The screen interrupt handler's stretches, costed by path as the Python
+/// game costs them (cycle_costs.json, measured against the original):
+/// (previous wait, this wait), 0 for the handler's start, END for its
+/// return and JUMP for its jump on to the MOS handler.
+const HANDLER_END: usize = 1;
+const HANDLER_JUMP: usize = 2;
+
+fn handler_cost(prev: usize, next: usize) -> u64 {
+    const END: usize = HANDLER_END;
+    const JUMP: usize = HANDLER_JUMP;
+    match (prev, next) {
+        (0x4E7E, 0x4E86) => 10,
+        (0x4E86, 0x4E86) => 13,
+        (0x4E86, 0x4F01) => 16,
+        (0x4E9D, 0x4EA3) => 8,
+        (0x4EA3, 0x4EA3) => 9,
+        (0x4EA3, 0x4F01) => 42,
+        (0x4EC8, 0x4EC8) => 13,
+        (0x4EC8, 0x4F01) => 20,
+        (0x4EDB, 0x4EDB) => 13,
+        (0x4EDB, 0x4F01) => 16,
+        (0x4EEC, 0x4EEC) => 13,
+        (0x4EEC, 0x4EFA) => 79,
+        (0x4EFA, 0x4F01) => 8,
+        (0x4F01, END) => 29,
+        (0, 0x4E7E) => 28,
+        (0, 0x4E9D) => 34,
+        (0, 0x4EC8) => 40,
+        (0, 0x4EDB) => 44,
+        (0, 0x4EEC) => 46,
+        (0, 0x4F01) => 49,
+        (0, END) => 49,
+        (0, JUMP) => 14,
+        _ => 16,
+    }
+}
+
 fn dispatch_irq(g: &mut GameState) {
     let irq_vec = (g.m[S::IRQ1V] as usize) | ((g.m[S::IRQ1V + 1] as usize) << 8);
     g.m[0xFC] = g.a;
@@ -578,6 +618,7 @@ fn dispatch_irq(g: &mut GameState) {
 
     if let Some(mut h) = g.host.take() {
         h.cyc += 19;
+        h.handler_prev = 0;
         g.host = Some(h);
     }
 
@@ -586,10 +627,11 @@ fn dispatch_irq(g: &mut GameState) {
             ScreenHandler(g);
         }));
         match res {
-            Ok(()) => {}
+            Ok(()) => handler_last_stretch(g, HANDLER_END),
             Err(payload) => {
                 if let Some(jt) = payload.downcast_ref::<JumpTarget>() {
                     if jt.addr == MOS_IRQ {
+                        handler_last_stretch(g, HANDLER_JUMP);
                         if let Some(mut h) = g.host.take() {
                             h.mos_irq(g);
                             g.host = Some(h);
@@ -608,6 +650,23 @@ fn dispatch_irq(g: &mut GameState) {
     }
 
     (g.a, g.x, g.y, g.c, g.z, g.n, g.v, g.d, g.i) = saved;
+}
+
+/// The handler's last stretch (to its return, or its jump to the MOS),
+/// spent with interrupts held off, as the Python game spends it.
+fn handler_last_stretch(g: &mut GameState, to: usize) {
+    if let Some(mut h) = g.host.take() {
+        let cost = handler_cost(h.handler_prev, to);
+        if let Some(snap) = h.step_cycles(g, cost) {
+            if let Some(mut cb) = h.on_frame.take() {
+                if !cb(g, &mut h, &snap) {
+                    h.quit_requested = true;
+                }
+                h.on_frame = Some(cb);
+            }
+        }
+        g.host = Some(h);
+    }
 }
 
 pub fn host_advance(g: &mut GameState, mut cycles: u64) {
@@ -662,10 +721,16 @@ pub fn host_wait(g: &mut GameState, addr: usize) {
         _ => {}
     }
     let inside_handler = addr >= S::ScreenHandler && addr < S::ScreenHandler + 0x200;
-    let step = if inside_handler { 16 } else { 400 };
 
     let Some(mut h) = g.host.take() else {
         return;
+    };
+    let step = if inside_handler {
+        let cost = handler_cost(h.handler_prev, addr);
+        h.handler_prev = addr;
+        cost
+    } else {
+        400
     };
     let snap = h.step_cycles(g, step);
     let irq_pending = (h.sysvia.irq() || h.uservia.irq()) && !g.i;

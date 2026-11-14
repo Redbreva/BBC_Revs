@@ -315,7 +315,6 @@ impl GameState {
         if let Some(mut h) = self.host.take() {
             h.osbyte(self);
             self.host = Some(h);
-            crate::machine::host_advance(self, 80);
         }
     }
 
@@ -348,7 +347,6 @@ impl GameState {
         if let Some(mut h) = self.host.take() {
             h.osword(self);
             self.host = Some(h);
-            crate::machine::host_advance(self, 200);
         }
     }
 
@@ -367,7 +365,6 @@ impl GameState {
         if let Some(mut h) = self.host.take() {
             h.oswrch(self);
             self.host = Some(h);
-            crate::machine::host_advance(self, 300);
         }
     }
 

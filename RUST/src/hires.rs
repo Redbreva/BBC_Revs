@@ -364,7 +364,10 @@ impl HiResRenderer {
             let raw: Vec<(f64, f64, bool)> = e
                 .points
                 .iter()
-                .map(|p| (p.yaw as f64, p.pitch as f64, p.drawn))
+                // The line is a signed byte (MapSegmentsToLines: 80 to 127
+                // is above the view, 128 and over below its bottom, under
+                // the car, as when the car runs wide)
+                .map(|p| (p.yaw as f64, p.pitch as i8 as f64, p.drawn))
                 .collect();
             if e.kind == 1 {
                 edge1 = Some(Self::extended(&raw));

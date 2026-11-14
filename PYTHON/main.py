@@ -37,6 +37,7 @@ from revs.oracle.machine import boot_revs
 from revs.native import boot_native
 from revs.bbc_sound import BBCSound
 from revs import game  # noqa: F401  (registers the converted routines)
+from revs import symbols as S
 from revs.harness import Harness
 from revs.pad import Pad
 from revs.key_strip import AUTO_NEXT, KeyStrip, PAUSE_BUTTON, WINDOW
@@ -349,7 +350,10 @@ def play(win: Window, files, track: str) -> str:
 
             mc.run_frame()                              # one 50 Hz BBC frame
             on_track = not mc.ula_ctrl & 0x02
-            hires_sound.update(mc, bbc_sound, WINDOW["hires"] and on_track)
+            # The Hi-Res engine takes over once the engine runs: until then
+            # the BBC's channels carry the starter, so cranking is heard
+            hires_sound.update(mc, bbc_sound, WINDOW["hires"] and on_track
+                               and bool(mc.mem[S.engineStatus] & 0x80))
 
             def overlay(screen, rect):
                 if WINDOW["map"]:

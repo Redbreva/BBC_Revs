@@ -169,6 +169,56 @@ fn key_to_ascii(k: Key, shift: bool) -> Option<u8> {
     }
 }
 
+/// Measures the starter: in practice at Silverstone, holds T until the
+/// engine catches, notes how many frames that took, switches the engine
+/// off (engineStatus) and does it again, `n` times; prints the spread.
+fn start_test(n: usize) {
+    std::panic::set_hook(Box::new(|_| {}));
+    let data = GameData::load(Track::Silverstone).expect("game data");
+    let frames: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
+    let out = frames.clone();
+    let mut since = 0u64;
+    let cb: FrameCallback = Box::new(move |g, h, snap| {
+        let f = snap.frame_num;
+        let press = |h: &mut machine::BbcHost, k: u8, on: bool| {
+            if on {
+                h.keys_down.insert(k);
+            } else {
+                h.keys_down.remove(&k);
+            }
+        };
+        match f {
+            10 | 20 | 70 => press(h, if f == 10 { 49 } else { 99 }, true),
+            15 | 25 | 75 => press(h, if f == 15 { 49 } else { 99 }, false),
+            40 | 55 => h.key_buffer.push_back(b'\r'),
+            _ => {}
+        }
+        if f >= 100 {
+            h.keys_down.insert(36);
+            since += 1;
+            if g.m[symbols::engineStatus] & 0x80 != 0 {
+                out.borrow_mut().push(since);
+                g.m[symbols::engineStatus] = 0;
+                since = 0;
+            }
+        }
+        out.borrow().len() < n
+    });
+    run_revs(Track::Silverstone, &data, Some(cb));
+    report_starts(&frames.borrow());
+}
+
+fn report_starts(v: &[u64]) {
+    let mut s = v.to_vec();
+    s.sort_unstable();
+    let mean = s.iter().sum::<u64>() as f64 / s.len().max(1) as f64;
+    let pct = |p: f64| s[((s.len() - 1) as f64 * p) as usize];
+    println!(
+        "{} starts: frames to catch mean {:.1}, median {}, 90% {}, max {}",
+        s.len(), mean, pct(0.5), pct(0.9), s[s.len() - 1]
+    );
+}
+
 /// Shows what the game reads from the controller, through the Mac's own
 /// controller support and through gilrs, for `secs` seconds (in a small
 /// window: the Mac hands controllers to an app with a window).
@@ -320,6 +370,10 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--start-test" => {
+                start_test(args.next().and_then(|s| s.parse().ok()).unwrap_or(200));
+                return;
+            }
             "--pad-probe" => {
                 pad_probe(args.next().and_then(|s| s.parse().ok()).unwrap_or(20));
                 return;
@@ -455,8 +509,10 @@ fn main() {
         if let Some(ref au) = audio {
             let events: Vec<_> = h.sound_log.drain(..).collect();
             au.push_events(&events);
-            let hires_audio = hires_mode && on_track;
             let running = (g.m[symbols::engineStatus] & 0x80) != 0;
+            // The Hi-Res engine takes over once the engine runs: until then
+            // the BBC's channels carry the starter, so cranking is heard
+            let hires_audio = hires_mode && on_track && running;
             let rpm = if running {
                 g.m[symbols::revCount] as f64 * 1000.0 / 16.89
             } else {

@@ -200,7 +200,12 @@ class HiResRenderer:
         def xy(yaw, line):
             return ((160 + yaw / 32) * ux, (159 - line) * uy)
 
-        edges = {e.kind: self._extended(e.points) for e in s.edges if e.points}
+        # A point's line is a signed byte (MapSegmentsToLines: 80 to 127 is
+        # above the view, 128 and over below its bottom, under the car, as
+        # when the car runs wide), so 128 and over are negative lines
+        edges = {e.kind: self._extended([(p[0], p[1] - 256 if p[1] >= 128 else p[1], *p[2:])
+                                         for p in e.points])
+                 for e in s.edges if e.points}
         # Kerbs: a band just outside each edge of the road, a share of the
         # road's width at that distance (so the same size on every track,
         # however wide its verges), segment by segment in red and white, and

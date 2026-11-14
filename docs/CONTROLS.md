@@ -29,7 +29,7 @@ stands for SHIFT and that function key, so no fn key is needed. The Mac's F1 to 
 | Keyboard control | SHIFT+f1 | ⇧1 |
 | Joystick control | SHIFT+f2 | ⇧2 |
 | Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
-| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | ⇧6 / ⇧3 |
+| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | **C** (one key, on the track), or ⇧6 / ⇧3 |
 | Retire from the race | SHIFT+f7 | ⇧7 |
 | Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn) |
 
@@ -81,7 +81,7 @@ control on the track; ⇧1 (or the strip) goes back to the keyboard, and ⇧2 ba
 |---|---|
 | Left stick left / right | Steer |
 | R2 / L2 triggers | Throttle / brake |
-| R1 / L1 | Gear up / gear down |
+| R1 / L1, or Circle / Square | Gear up / gear down |
 | Cross (A) | The joystick's fire button, as on the BBC; continue in the menus |
 | Triangle (Y) | Start the engine (T) |
 | Options (Start) | SPACE |

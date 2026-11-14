@@ -205,7 +205,12 @@ class TrackMap:
             for i in range(20):
                 if i == cur_player or (mem[S.carStatus + i] & 0x80):
                     continue
-                seg = (mem[S.objectSegmentLo + i] | (mem[S.objectSegmentHi + i] << 8)) % n_pts
+                # The circuit table is keyed by the player's objectSegment,
+                # which is the front of the segment buffer, 32 segments ahead
+                # of the player's car (playerSegmentIndex is always
+                # frontSegmentIndex - 96); another car's objectSegment is its
+                # own position, so its place in the table is 32 further on
+                seg = ((mem[S.objectSegmentLo + i] | (mem[S.objectSegmentHi + i] << 8)) + 32) % n_pts
                 ax, ay = self._screen_pts[seg]
                 pygame.draw.circle(screen, self.EDGE, (ax, ay), r_ai + 1)
                 pygame.draw.circle(screen, self.AI, (ax, ay), r_ai)

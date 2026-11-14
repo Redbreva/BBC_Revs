@@ -833,9 +833,9 @@ game are still to do, and still wait until the base version (and v1.2/v1.3) are 
   downloads are the whole repository (AGENTS.md, CLAUDE.md, tools, docs, `RUST/`, `SAVES/`), so
   each release also gets `Revs-X.YY.zip`, built from the tag with `git archive --format=zip
   --prefix=Revs-X.YY/` of `PYTHON/main.py`, `PYTHON/Play Revs.command`, `PYTHON/install_data.py`,
-  `PYTHON/requirements.txt`, `PYTHON/revs`, `PYTHON/hires/engine_sound.py` and the four
-  `PYTHON/hires/assets/` files the game loads (`dash_base.png`, `dash_glass.png`, `wheel.png`,
-  `layout.json`), plus a player `README.txt` and `CONTROLS.md` at the top (no game data: the
+  `PYTHON/requirements.txt`, `PYTHON/revs`, `PYTHON/hires/engine_sound.py` and the five
+  `PYTHON/hires/assets/` files the game loads (`dash_base.png`, `dash_glass.png`, `dash_lamp.png`,
+  `wheel.png`, `layout.json`), plus a player `README.txt` and `CONTROLS.md` at the top (no game data: the
   launcher fetches it). Test it unpacked away from the repository before uploading (`gh release
   upload`), and start the notes with "To play: download Revs-X.YY.zip".
 * Report honestly. Say what was verified and how, what was not reached, and what you have not

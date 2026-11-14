@@ -60,8 +60,8 @@ BUTTONS = [
     Button("⇧2", "f2", ["Use", "Joystick"], {SHIFT, F2},
            on_mac="⇧1", on_bbc="f1", on_label=["Use", "Keyboard"], on_keys={SHIFT, F1},
            state=lambda m: m[S.configJoystick] & 0x80, needs_joystick=True),
-    Button("⇧6", "f6", ["CAS", "On"], {SHIFT, F6},
-           on_mac="⇧3", on_bbc="f3", on_label=["CAS", "Off"], on_keys={SHIFT, F3},
+    Button("C", "f6", ["CAS", "On"], {SHIFT, F6},
+           on_mac="C", on_bbc="f3", on_label=["CAS", "Off"], on_keys={SHIFT, F3},
            state=lambda m: m[S.configAssist] & 0x80),
     Button("⇧7", "f7", ["Retire"], {SHIFT, F7}),
     Button("P", "⇧COPY", ["Pause"], {SHIFT, COPY},
@@ -78,6 +78,7 @@ BUTTONS = [
            state=lambda m: WINDOW["hires"], action="hires"),
 ]
 
+CAS_BUTTON = 2                              # the C key acts as this button
 PAUSE_BUTTON = 4                            # the P key acts as this button
 
 W, H = 960, 64                              # drawn at this size, then scaled with the window
@@ -105,6 +106,7 @@ class KeyStrip:
         self._surf = pygame.Surface((W, H))
         self._scaled: tuple | None = None
         self.joystick = False               # a controller is connected (set by main.py)
+        self.loader = False                 # in the Revs+ loader: only Full Screen works
         self.held: set[int] = set()         # INKEY numbers pressed by a click
         self._held_frames = 0
 
@@ -152,6 +154,8 @@ class KeyStrip:
         return (on, mac, bbc, tuple(lines), frozenset(keys))
 
     def _enabled(self, button: Button) -> bool:
+        if self.loader:                     # no game is running yet to take the keys
+            return button.action == "fullscreen"
         return button.enabled and (self.joystick or not button.needs_joystick)
 
     def _draw(self, hover, on_states, held, enabled) -> None:

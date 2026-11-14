@@ -394,6 +394,7 @@ fn gcol14(g: &mut GameState) {
 /// Fill the track view in the screen buffer with the fence (sky pixels above
 /// the horizon, grass below), as when the car crashes into it.
 pub fn DrawFence(g: &mut GameState) {
+    crate::scene::fence(g);
     g.m[S::playerMoving] = 0;
     g.m[T] = 0;
     g.m[P] = 0;

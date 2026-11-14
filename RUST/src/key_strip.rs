@@ -1,6 +1,7 @@
 //! Function-key strip rendered in the bottom 64px of the window,
 //! using the BBC MOS 8x8 bitmap font (zero external font dependencies).
 
+use crate::autodrive::AutoLevel;
 use crate::symbols as S;
 use crate::video::{GAME_H, STRIP_H, WIN_W};
 
@@ -20,9 +21,15 @@ pub struct StripButton {
     pub inkeys: &'static [u8],
     pub action: Option<&'static str>,
     pub enabled: bool,
+    pub active_on: bool,
 }
 
-pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
+pub fn buttons(
+    mem: &[u8; 65536],
+    show_map: bool,
+    auto_level: Option<AutoLevel>,
+    hires: bool,
+) -> Vec<StripButton> {
     let cas_on = (mem[S::configAssist] & 0x80) != 0;
     let paused = (mem[S::configPause] & 0x80) != 0;
     vec![
@@ -33,6 +40,7 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             inkeys: &[1, 33],
             action: None,
             enabled: true,
+            active_on: false,
         },
         StripButton {
             key_cap: if cas_on { "S-3" } else { "S-6" },
@@ -41,6 +49,7 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             inkeys: if cas_on { &[1, 116] } else { &[1, 118] },
             action: None,
             enabled: true,
+            active_on: cas_on,
         },
         StripButton {
             key_cap: "S-7",
@@ -49,6 +58,7 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             inkeys: &[1, 23],
             action: None,
             enabled: true,
+            active_on: false,
         },
         StripButton {
             key_cap: "P",
@@ -57,6 +67,7 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             inkeys: if paused { &[90] } else { &[1, 106] },
             action: None,
             enabled: true,
+            active_on: paused,
         },
         StripButton {
             key_cap: "S-Rt",
@@ -65,22 +76,25 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             inkeys: &[1, 122],
             action: None,
             enabled: true,
+            active_on: false,
         },
         StripButton {
             key_cap: "M",
-            label1: "Map",
-            label2: "(Py)",
+            label1: if show_map { "Hide" } else { "Show" },
+            label2: "Map",
             inkeys: &[],
             action: Some("map"),
-            enabled: false,
+            enabled: true,
+            active_on: show_map,
         },
         StripButton {
             key_cap: "D",
-            label1: "Drive",
-            label2: "(Py)",
+            label1: "Self-Drive",
+            label2: auto_level.map_or("Off", |l| l.label()),
             inkeys: &[],
             action: Some("autodrive"),
-            enabled: false,
+            enabled: true,
+            active_on: auto_level.is_some(),
         },
         StripButton {
             key_cap: "Cmd-T",
@@ -88,15 +102,17 @@ pub fn buttons(mem: &[u8; 65536]) -> Vec<StripButton> {
             label2: "Track",
             inkeys: &[],
             action: Some("tracks"),
-            enabled: true,
+            enabled: false,
+            active_on: false,
         },
         StripButton {
             key_cap: "F12",
-            label1: "Hi-Res",
-            label2: "(Py)",
+            label1: if hires { "BBC" } else { "Hi-Res" },
+            label2: "View",
             inkeys: &[],
             action: Some("hires"),
-            enabled: false,
+            enabled: true,
+            active_on: hires,
         },
     ]
 }
@@ -168,11 +184,14 @@ pub fn render_strip(
     mem: &[u8; 65536],
     hover: Option<usize>,
     active: Option<usize>,
+    show_map: bool,
+    auto_level: Option<AutoLevel>,
+    hires: bool,
 ) {
     fill_rect(buf, 0, GAME_H, WIN_W, STRIP_H, BG);
     fill_rect(buf, 0, GAME_H, WIN_W, 1, BORDER);
 
-    let btns = buttons(mem);
+    let btns = buttons(mem, show_map, auto_level, hires);
     let pad = 6usize;
     let slot_w = (WIN_W - pad * 2) / btns.len().max(1);
 
@@ -182,7 +201,7 @@ pub fn render_strip(
         let by = GAME_H + 6;
         let bh = STRIP_H - 12;
 
-        let bg = if Some(i) == active {
+        let bg = if Some(i) == active || b.active_on {
             BTN_ACTIVE
         } else if Some(i) == hover && b.enabled {
             BTN_HOVER
@@ -203,3 +222,4 @@ pub fn render_strip(
         }
     }
 }
+

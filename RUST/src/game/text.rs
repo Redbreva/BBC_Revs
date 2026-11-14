@@ -112,6 +112,7 @@ pub fn PrintCharacter(g: &mut GameState) {
         return;
     }
     g.m[S::characterDef] = g.a;
+    crate::scene::character(g, g.a);
     g.a = g.nz(0);
     g.m[S::W] = 0;
     print_character_inner(g);

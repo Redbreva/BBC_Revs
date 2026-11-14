@@ -1,13 +1,17 @@
 pub mod audio;
+pub mod autodrive;
 pub mod code_vars;
 pub mod game;
 pub mod gamedata;
+pub mod hires;
 pub mod key_strip;
 pub mod loader;
 pub mod machine;
 pub mod picture;
+pub mod scene;
 pub mod state;
 pub mod symbols;
+pub mod track_map;
 pub mod track_symbols;
 pub mod video;
 
@@ -172,7 +176,7 @@ fn run_loader(
     // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
     loader::loading_screen(&mut scr, &data.pluscrn);
     render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None);
+    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false);
     for _ in 0..loader::LOADING_FRAMES {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
@@ -193,7 +197,7 @@ fn run_loader(
     let mut chosen: Option<usize> = None;
     let mut w = loader::menu(&mut scr);
     render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None);
+    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false);
 
     loop {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
@@ -221,7 +225,7 @@ fn run_loader(
                 w = loader::menu(w.into_scr());
                 loader::choose(&mut w, n);
                 render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None);
+                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false);
             } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
                     while window.is_open()
@@ -338,41 +342,92 @@ fn main() {
     let mut was_waiting = false;
     let mut suppress_enter_space = false;
     let mut suppress_enter_in_buffer = false;
+    let mut show_map = false;
+    let mut hires_mode = false;
+    let mut auto_driver: Option<autodrive::AutoDriver> = None;
+    let mut disable_joystick = false;
+    let mut track_map = track_map::TrackMap::new();
+    let hires_renderer = hires::HiResRenderer::new();
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;
 
     let on_frame: FrameCallback = Box::new(move |g, h, snap| {
+        let on_track = (snap.end_ula_ctrl & 0x02) == 0;
         if let Some(ref au) = audio {
             let events: Vec<_> = h.sound_log.drain(..).collect();
             au.push_events(&events);
+            let hires_audio = hires_mode && on_track;
+            let running = (g.m[symbols::engineStatus] & 0x80) != 0;
+            let rpm = if running {
+                g.m[symbols::revCount] as f64 * 1000.0 / 16.89
+            } else {
+                0.0
+            };
+            let throttle = if running && g.m[symbols::throttleBrakeState] == 1 {
+                g.m[symbols::throttleBrake] as f64 / 255.0
+            } else {
+                0.0
+            };
+            au.set_hires(hires_audio, rpm, throttle);
         } else {
             h.sound_log.clear();
         }
 
-        render_to_window(
-            g,
-            snap,
-            &teletext_font,
-            (&mut bmp_scratch[..]).try_into().unwrap(),
-            (&mut tt_scratch[..]).try_into().unwrap(),
-            &mut win_buf,
-        );
+        if hires_mode && on_track {
+            hires_renderer.render(g, &mos_font, &mut win_buf);
+        } else {
+            render_to_window(
+                g,
+                snap,
+                &teletext_font,
+                (&mut bmp_scratch[..]).try_into().unwrap(),
+                (&mut tt_scratch[..]).try_into().unwrap(),
+                &mut win_buf,
+            );
+        }
+        if show_map && on_track {
+            track_map.draw(&mut win_buf, &g.m);
+        }
 
-        let btns = key_strip::buttons(&g.m);
+        let auto_level = auto_driver.as_ref().map(|d| d.level);
+        let btns = key_strip::buttons(&g.m, show_map, auto_level, hires_mode);
         let hover = window
             .get_mouse_pos(MouseMode::Discard)
             .and_then(|(mx, my)| key_strip::button_at(mx, my, btns.len()));
         let mouse_down = window.get_mouse_down(MouseButton::Left);
         if mouse_down && !prev_mouse_down {
             if let Some(idx) = hover {
-                if btns[idx].enabled && !btns[idx].inkeys.is_empty() {
-                    strip_inject = Some((btns[idx].inkeys.to_vec(), 5, idx));
+                if btns[idx].enabled {
+                    match btns[idx].action {
+                        Some("map") => show_map = !show_map,
+                        Some("hires") => hires_mode = !hires_mode,
+                        Some("autodrive") => {
+                            let next = autodrive::AutoLevel::next(auto_level);
+                            if next.is_none() && auto_driver.is_some() {
+                                disable_joystick = true;
+                            }
+                            auto_driver = next.map(autodrive::AutoDriver::new);
+                        }
+                        _ if !btns[idx].inkeys.is_empty() => {
+                            strip_inject = Some((btns[idx].inkeys.to_vec(), 5, idx));
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
         prev_mouse_down = mouse_down;
         let active = strip_inject.as_ref().map(|(_, _, idx)| *idx);
-        key_strip::render_strip(&mut win_buf, &mos_font, &g.m, hover, active);
+        key_strip::render_strip(
+            &mut win_buf,
+            &mos_font,
+            &g.m,
+            hover,
+            active,
+            show_map,
+            auto_driver.as_ref().map(|d| d.level),
+            hires_mode,
+        );
 
         if window.update_with_buffer(&win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return false;
@@ -443,6 +498,36 @@ fn main() {
             }
         } else {
             h.key_buffer.clear();
+            for k in pressed_now {
+                match k {
+                    Key::M if on_track => show_map = !show_map,
+                    Key::F12 => hires_mode = !hires_mode,
+                    Key::D if on_track => {
+                        let next = autodrive::AutoLevel::next(auto_driver.as_ref().map(|d| d.level));
+                        if next.is_none() && auto_driver.is_some() {
+                            disable_joystick = true;
+                        }
+                        auto_driver = next.map(autodrive::AutoDriver::new);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if let Some(ref mut driver) = auto_driver {
+            for ik in driver.update(g, h, on_track) {
+                h.keys_down.insert(ik);
+            }
+        } else if disable_joystick {
+            h.adc[1] = 0x8000;
+            h.adc[2] = 0x8000;
+            h.fire_buttons = 0;
+            if on_track && (g.m[symbols::configJoystick] & 0x80) != 0 {
+                h.keys_down.insert(1);
+                h.keys_down.insert(114);
+            } else {
+                disable_joystick = false;
+            }
         }
 
         let now = Instant::now();

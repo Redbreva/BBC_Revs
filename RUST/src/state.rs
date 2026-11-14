@@ -62,6 +62,10 @@ pub struct GameState {
 
     /// Optional BBC Micro hardware / MOS host.
     pub host: Option<Box<crate::machine::BbcHost>>,
+
+    /// Structured scene recorded during each driving-loop pass (for F12 Hi-Res).
+    pub scene: crate::scene::Scene,
+    pub scene_shown: crate::scene::Scene,
 }
 
 impl Default for GameState {
@@ -93,6 +97,8 @@ impl GameState {
             wait_hook: None,
             osrdch_hook: None,
             host: None,
+            scene: crate::scene::Scene::default(),
+            scene_shown: crate::scene::Scene::default(),
         }
     }
 

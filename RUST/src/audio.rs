@@ -63,6 +63,8 @@ impl Default for Channel {
 pub struct BbcSoundState {
     ch: [Channel; 4],
     envelopes: HashMap<u8, [u8; 13]>,
+    pub mute_mask: u8,
+    pub engine: crate::hires::EngineSynth,
 }
 
 impl Default for BbcSoundState {
@@ -76,6 +78,8 @@ impl BbcSoundState {
         Self {
             ch: Default::default(),
             envelopes: HashMap::new(),
+            mute_mask: 0,
+            engine: crate::hires::EngineSynth::new(),
         }
     }
 
@@ -243,6 +247,9 @@ impl BbcSoundState {
         let ch1_pitch = self.ch[1].pitch;
 
         for n in 0..4 {
+            if (self.mute_mask & (1 << n)) != 0 {
+                continue;
+            }
             let c = &mut self.ch[n];
             if !c.playing || c.level <= 0 {
                 continue;
@@ -281,6 +288,7 @@ impl BbcSoundState {
             };
             mix += wave * vol;
         }
+        mix += self.engine.next_sample(sample_rate);
         mix.clamp(-1.0, 1.0)
     }
 }
@@ -291,6 +299,15 @@ pub struct BbcAudio {
 }
 
 impl BbcAudio {
+    pub fn set_hires(&self, active: bool, rpm: f64, throttle: f64) {
+        if let Ok(mut s) = self.state.lock() {
+            s.mute_mask = if active { 0b0111 } else { 0 };
+            s.engine.active = active;
+            s.engine.target_rpm = rpm;
+            s.engine.target_throttle = throttle;
+        }
+    }
+
     pub fn start() -> Self {
         let state = Arc::new(Mutex::new(BbcSoundState::new()));
         let stream = Self::try_open_stream(Arc::clone(&state));

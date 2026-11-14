@@ -390,6 +390,7 @@ pub fn AnimateTyres(g: &mut GameState) {
 /// Draw the lines `N` to `A - 1` of mirror segment `Y` as a car, and the rest as mirror;
 /// or clear the segment if `A = 0`. `Y` is preserved.
 pub fn DrawCarInMirror(g: &mut GameState) {
+    crate::scene::mirror(g, g.y, g.m[S::N], g.a);
     g.m[S::RR] = g.a;
     g.m[S::G] = g.y;
     let yi = g.y as usize;
@@ -1620,6 +1621,7 @@ pub fn DrawShallowToLeft(g: &mut GameState) {
 
 /// Draw the verge edge from `(M, N)` to `(yaw X, pitch Y)`. Does nothing if `C` is set.
 pub fn DrawSegmentEdge(g: &mut GameState) {
+    crate::scene::verge_point(g, g.x, g.y, g.a, !g.c);
     let entry_flags = g.php();
     g.m[S::pixelMaskIndex] = g.a;
     g.a = g.nz(0);
@@ -1922,6 +1924,7 @@ pub fn DrawSegmentEdge(g: &mut GameState) {
 
 /// Draw one verge edge (`Y`: `0..3`) into the screen buffer, from `A` to `vergeBufferEnd`.
 pub fn DrawVergeEdge(g: &mut GameState) {
+    crate::scene::verge_edge(g, g.y);
     g.m[S::vergeType] = g.y;
     let a = g.a;
     g.m[S::prevPitchIndex] = a;
@@ -2123,6 +2126,7 @@ pub fn DrawTrackBytes(g: &mut GameState) {
 
 /// Draw the track into the screen buffer.
 pub fn DrawTrack(g: &mut GameState) {
+    crate::scene::new_pass(g);
     g.m[P] = g.nz(0x80);
     g.c = false;
     let hli = g.nz(g.m[S::horizonListIndex]);
@@ -2187,6 +2191,7 @@ pub fn DrawTrack(g: &mut GameState) {
 
 /// Copy the track view from the dash data blocks to the screen.
 pub fn DrawTrackView(g: &mut GameState) {
+    crate::scene::show(g);
     g.a = g.nz(0);
     g.m[P] = g.a;
     g.m[R] = g.a;

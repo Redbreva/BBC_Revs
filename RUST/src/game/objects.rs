@@ -415,6 +415,7 @@ pub fn DrawObjectEdges(g: &mut GameState) {
             g.a = g.nz(g.m[S::objectColour + g.y as usize]);
             g.m[S::colourData] = g.a;
             g.m[S::thisObjectIndex] = g.y;
+            crate::scene::object_part(g);
             g.y = g.nz(1);
             g.jsr(DrawObjectEdge);
             step = Step::Drob5;
@@ -468,6 +469,7 @@ pub fn DrawObjectEdges(g: &mut GameState) {
             g.m[S::nextEdge] = g.a;
             g.a = g.nz(g.m[S::objectRight + g.y as usize]);
             g.m[S::colourData] = g.a;
+            crate::scene::object_extra_edge(g);
             g.y = g.nz(0);
             g.jsr(DrawObjectEdge);
             g.y = g.nz(g.m[S::thisObjectIndex]);
@@ -476,6 +478,7 @@ pub fn DrawObjectEdges(g: &mut GameState) {
             g.m[S::nextEdge] = g.a;
             g.a = g.nz(g.m[S::objectColour + g.y as usize]);
             g.m[S::colourData] = g.a;
+            crate::scene::object_extra_edge(g);
             g.y = g.nz(0);
             g.jsr(DrawObjectEdge);
             step = Step::Drob5;
@@ -485,6 +488,7 @@ pub fn DrawObjectEdges(g: &mut GameState) {
 
 /// Draw object type `objectType` (`X` = object/driver number) into the screen buffer.
 pub fn DrawObject(g: &mut GameState) {
+    crate::scene::drawn_object(g);
     g.m[T] = g.x;
     g.x = g.nz(3);
     loop {

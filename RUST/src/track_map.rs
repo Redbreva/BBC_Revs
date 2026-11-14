@@ -331,8 +331,14 @@ impl TrackMap {
                 if i == cur_player || (m[S::carStatus + i] & 0x80) != 0 {
                     continue;
                 }
-                let seg = ((m[S::objectSegmentLo + i] as usize)
+                // The circuit table is keyed by the player's objectSegment,
+                // which is the front of the segment buffer, 32 segments
+                // ahead of the player's car (playerSegmentIndex is always
+                // frontSegmentIndex - 96); another car's objectSegment is its
+                // own position, so its place in the table is 32 further on
+                let seg = (((m[S::objectSegmentLo + i] as usize)
                     | ((m[S::objectSegmentHi + i] as usize) << 8))
+                    + 32)
                     % n;
                 let (ax, ay) = self.screen_pts[seg];
                 draw_circle(buf, ax, ay, r_ai + 1, 0x0012_1418);

@@ -66,6 +66,11 @@ pub struct GameState {
     /// Structured scene recorded during each driving-loop pass (for F12 Hi-Res).
     pub scene: crate::scene::Scene,
     pub scene_shown: crate::scene::Scene,
+
+    /// Hardware reads to replay (the routine replay check, src/replay.rs).
+    pub replay_mos: Option<std::collections::VecDeque<(u8, Vec<u8>)>>,
+    /// Set when a replayed routine made a different MOS call from the recording.
+    pub replay_mismatch: Option<String>,
 }
 
 impl Default for GameState {
@@ -99,6 +104,8 @@ impl GameState {
             host: None,
             scene: crate::scene::Scene::default(),
             scene_shown: crate::scene::Scene::default(),
+            replay_mos: None,
+            replay_mismatch: None,
         }
     }
 
@@ -272,6 +279,21 @@ impl GameState {
         self.jsr(default_fn);
     }
 
+    /// The next recorded MOS call's results (the routine replay check).
+    fn replay_take(&mut self, kind: u8, what: &str) -> Vec<u8> {
+        let next = self.replay_mos.as_mut().and_then(|q| q.pop_front());
+        match next {
+            Some((k, v)) if k == kind => v,
+            other => {
+                self.replay_mismatch.get_or_insert(format!(
+                    "{what} where Python made {}",
+                    other.map_or("no call".to_string(), |(k, _)| format!("call kind {k}"))
+                ));
+                Vec::new()
+            }
+        }
+    }
+
     /// BBC MOS OSBYTE call (`A`, `X`, `Y`).
     pub fn osbyte(&mut self) {
         if self.record_mos {
@@ -280,6 +302,15 @@ impl GameState {
                 x: self.x,
                 y: self.y,
             });
+        }
+        if self.replay_mos.is_some() {
+            let r = self.replay_take(2, "osbyte");
+            if r.len() == 3 {
+                self.x = r[0];
+                self.y = r[1];
+                self.c = r[2] != 0;
+            }
+            return;
         }
         if let Some(mut h) = self.host.take() {
             h.osbyte(self);
@@ -303,6 +334,17 @@ impl GameState {
                 block,
             });
         }
+        if self.replay_mos.is_some() {
+            let r = self.replay_take(3, "osword");
+            if r.first() != Some(&self.a) {
+                self.replay_mismatch.get_or_insert(format!("OSWORD {} where Python made {:?}", self.a, r.first()));
+            }
+            let addr = ((self.y as usize) << 8) | (self.x as usize);
+            for (i, &b) in r.iter().skip(1).enumerate() {
+                self.m[(addr + i) & 0xFFFF] = b;
+            }
+            return;
+        }
         if let Some(mut h) = self.host.take() {
             h.osword(self);
             self.host = Some(h);
@@ -314,6 +356,13 @@ impl GameState {
     pub fn oswrch(&mut self) {
         if self.record_mos {
             self.mos_log.push(MosEvent::Oswrch { a: self.a });
+        }
+        if self.replay_mos.is_some() {
+            let r = self.replay_take(4, "oswrch");
+            if r.first() != Some(&self.a) {
+                self.replay_mismatch.get_or_insert(format!("OSWRCH {} where Python wrote {:?}", self.a, r.first()));
+            }
+            return;
         }
         if let Some(mut h) = self.host.take() {
             h.oswrch(self);
@@ -327,6 +376,9 @@ impl GameState {
         if self.record_mos {
             self.mos_log.push(MosEvent::SheilaRead { reg });
         }
+        if self.replay_mos.is_some() {
+            return self.replay_take(1, "sheila").first().copied().unwrap_or(0);
+        }
         if let Some(mut h) = self.host.take() {
             let v = h.sheila_read(self, reg);
             self.host = Some(h);
@@ -339,6 +391,13 @@ impl GameState {
     pub fn sheila_write(&mut self, reg: u8, val: u8) {
         if self.record_mos {
             self.mos_log.push(MosEvent::SheilaWrite { reg, val });
+        }
+        if self.replay_mos.is_some() {
+            let r = self.replay_take(5, "sheila write");
+            if r != [reg, val] {
+                self.replay_mismatch.get_or_insert(format!("SHEILA write {reg:02X}={val:02X} where Python wrote {r:02X?}"));
+            }
+            return;
         }
         if let Some(mut h) = self.host.take() {
             h.sheila_write(self, reg, val);

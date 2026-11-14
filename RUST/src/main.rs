@@ -6,8 +6,11 @@ pub mod gamedata;
 pub mod hires;
 pub mod key_strip;
 pub mod loader;
+pub mod pad;
 pub mod machine;
+pub mod fullscreen;
 pub mod picture;
+pub mod replay;
 pub mod scene;
 pub mod state;
 pub mod symbols;
@@ -15,9 +18,11 @@ pub mod track_map;
 pub mod track_symbols;
 pub mod video;
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, ScaleMode, Window, WindowOptions};
 
 use crate::audio::BbcAudio;
 use crate::gamedata::{track_from_name, GameData};
@@ -162,12 +167,33 @@ fn key_to_ascii(k: Key, shift: bool) -> Option<u8> {
     }
 }
 
+/// The mouse in the frame buffer's pixels: the window shows the buffer
+/// scaled to fit, keeping its proportions and centred (minifb's
+/// AspectRatioStretch), so the window's points are mapped back through that.
+fn mouse_in_buffer(window: &Window) -> Option<(f32, f32)> {
+    let (mx, my) = window.get_mouse_pos(MouseMode::Pass)?;
+    let (ww, wh) = window.get_size();
+    if ww == 0 || wh == 0 {
+        return None;
+    }
+    let (ww, wh) = (ww as f32, wh as f32);
+    let (bw, bh) = (WIN_W as f32, WIN_H as f32);
+    let k = (ww / bw).min(wh / bh);
+    let (ox, oy) = ((ww - bw * k) / 2.0, (wh - bh * k) / 2.0);
+    let (x, y) = ((mx - ox) / k, (my - oy) / k);
+    if x < 0.0 || y < 0.0 || x >= bw || y >= bh {
+        return None;
+    }
+    Some((x, y))
+}
+
 fn run_loader(
     window: &mut Window,
     data: &GameData,
     tt_scratch: &mut [u32; TT_W * TT_H],
     win_buf: &mut [u32],
     max_frames: Option<u64>,
+    loading_screen: bool,
 ) -> Option<(Track, u64)> {
     let mut scr = [0u8; 65536];
     let frame_period = Duration::from_millis(20);
@@ -176,8 +202,8 @@ fn run_loader(
     // 1. PLUSCRN title screen (up to 150 frames, or skip on key press)
     loader::loading_screen(&mut scr, &data.pluscrn);
     render_teletext_to_window(&scr, &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false);
-    for _ in 0..loader::LOADING_FRAMES {
+    key_strip::render_strip(win_buf, &data.mos_font, &scr, None, None, false, None, false, false, false);
+    for _ in 0..if loading_screen { loader::LOADING_FRAMES } else { 0 } {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return None;
         }
@@ -197,7 +223,7 @@ fn run_loader(
     let mut chosen: Option<usize> = None;
     let mut w = loader::menu(&mut scr);
     render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false);
+    key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), false);
 
     loop {
         if window.update_with_buffer(win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
@@ -225,7 +251,7 @@ fn run_loader(
                 w = loader::menu(w.into_scr());
                 loader::choose(&mut w, n);
                 render_teletext_to_window(w.scr_ref(), &data.teletext_font, tt_scratch, win_buf);
-                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false);
+                key_strip::render_strip(win_buf, &data.mos_font, w.scr_ref(), None, None, false, None, false, fullscreen::is_on(window), false);
             } else if matches!(k, Key::Space | Key::Enter | Key::NumPadEnter) {
                 if let Some(n) = chosen {
                     while window.is_open()
@@ -254,6 +280,10 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--replay" => {
+                replay::run(&args.next().expect("--replay FILE"));
+                return;
+            }
             "--track" => {
                 if let Some(name) = args.next() {
                     track_arg = Some(track_from_name(&name).unwrap_or_else(|| {
@@ -286,31 +316,52 @@ fn main() {
         std::process::exit(1);
     });
 
-    let mut window = Window::new(
-        "Acornsoft Revs (BBC Model B, 1985)",
-        WIN_W,
-        WIN_H,
-        WindowOptions {
-            resize: true,
-            ..WindowOptions::default()
-        },
-    )
-    .expect("Failed to open window");
-    window.set_target_fps(50);
+    let window = Rc::new(RefCell::new(
+        Window::new(
+            "Acornsoft REVS",
+            WIN_W,
+            WIN_H,
+            WindowOptions {
+                resize: true,
+                // keep the picture's proportions when resized or full screen
+                scale_mode: ScaleMode::AspectRatioStretch,
+                ..WindowOptions::default()
+            },
+        )
+        .expect("Failed to open window"),
+    ));
+    window.borrow_mut().set_target_fps(50);
+    fullscreen::allow(&window.borrow());
 
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if info.payload().is::<crate::state::JumpTarget>() {
+            return;
+        }
+        prev_hook(info);
+    }));
+
+    // What the window keeps from one track to the next
+    let show_map_kept = Rc::new(Cell::new(false));
+    let hires_kept = Rc::new(Cell::new(false));
+    // The game controller, kept from one track to the next
+    let pad = Rc::new(RefCell::new(pad::Pad::new()));
+    let mut first = true;
+    loop {
     let mut bmp_scratch = vec![0u32; BBC_W * BBC_H];
     let mut tt_scratch = vec![0u32; TT_W * TT_H];
     let mut win_buf = vec![0u32; WIN_W * WIN_H];
 
-    let track = if let Some(t) = track_arg {
+    let track = if let (Some(t), true) = (track_arg, first) {
         t
     } else {
         let Some((chosen_track, loader_frames)) = run_loader(
-            &mut window,
+            &mut window.borrow_mut(),
             &data,
             (&mut tt_scratch[..]).try_into().unwrap(),
             &mut win_buf,
             max_frames,
+            first,
         ) else {
             return;
         };
@@ -320,14 +371,13 @@ fn main() {
             }
             max_frames = Some(limit - loader_frames);
         }
-        if chosen_track != Track::Silverstone {
-            if let Err(e) = data.reload_track(chosen_track) {
-                eprintln!("{e}");
-                std::process::exit(1);
-            }
+        if let Err(e) = data.reload_track(chosen_track) {
+            eprintln!("{e}");
+            std::process::exit(1);
         }
         chosen_track
     };
+    first = false;
 
     let audio = if sound_enabled {
         Some(BbcAudio::start())
@@ -342,16 +392,21 @@ fn main() {
     let mut was_waiting = false;
     let mut suppress_enter_space = false;
     let mut suppress_enter_in_buffer = false;
-    let mut show_map = false;
-    let mut hires_mode = false;
+    let mut show_map = show_map_kept.get();
+    let mut hires_mode = hires_kept.get();
     let mut auto_driver: Option<autodrive::AutoDriver> = None;
-    let mut disable_joystick = false;
+    let pad_rc = pad.clone();
     let mut track_map = track_map::TrackMap::new();
     let hires_renderer = hires::HiResRenderer::new();
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;
+    let change_track = Rc::new(Cell::new(false));
+    let (win_rc, change_flag) = (window.clone(), change_track.clone());
+    let (map_out, hires_out) = (show_map_kept.clone(), hires_kept.clone());
+    let mut prev_cmd_keys: Vec<Key> = Vec::new();
 
     let on_frame: FrameCallback = Box::new(move |g, h, snap| {
+        let mut window = win_rc.borrow_mut();
         let on_track = (snap.end_ula_ctrl & 0x02) == 0;
         if let Some(ref au) = audio {
             let events: Vec<_> = h.sound_log.drain(..).collect();
@@ -390,9 +445,10 @@ fn main() {
         }
 
         let auto_level = auto_driver.as_ref().map(|d| d.level);
-        let btns = key_strip::buttons(&g.m, show_map, auto_level, hires_mode);
-        let hover = window
-            .get_mouse_pos(MouseMode::Discard)
+        let full = fullscreen::is_on(&window);
+        let joystick = pad_rc.borrow().connected;
+        let btns = key_strip::buttons(&g.m, show_map, auto_level, hires_mode, full, joystick);
+        let hover = mouse_in_buffer(&window)
             .and_then(|(mx, my)| key_strip::button_at(mx, my, btns.len()));
         let mouse_down = window.get_mouse_down(MouseButton::Left);
         if mouse_down && !prev_mouse_down {
@@ -401,11 +457,13 @@ fn main() {
                     match btns[idx].action {
                         Some("map") => show_map = !show_map,
                         Some("hires") => hires_mode = !hires_mode,
+                        Some("fullscreen") => fullscreen::toggle(&window),
+                        Some("tracks") => {
+                            change_flag.set(true);
+                            return false;
+                        }
                         Some("autodrive") => {
                             let next = autodrive::AutoLevel::next(auto_level);
-                            if next.is_none() && auto_driver.is_some() {
-                                disable_joystick = true;
-                            }
                             auto_driver = next.map(autodrive::AutoDriver::new);
                         }
                         _ if !btns[idx].inkeys.is_empty() => {
@@ -427,7 +485,11 @@ fn main() {
             show_map,
             auto_driver.as_ref().map(|d| d.level),
             hires_mode,
+            full,
+            joystick,
         );
+        map_out.set(show_map);
+        hires_out.set(hires_mode);
 
         if window.update_with_buffer(&win_buf, WIN_W, WIN_H).is_err() || !window.is_open() {
             return false;
@@ -439,10 +501,35 @@ fn main() {
             }
         }
 
-        let keys = window.get_keys();
+        let mut keys = window.get_keys();
         let shift = keys
             .iter()
             .any(|k| matches!(k, Key::LeftShift | Key::RightShift));
+        // The Mac's own shortcuts: Cmd-T (change track), Cmd-F (full
+        // screen), Cmd-Q (quit); with Cmd down no key reaches the game
+        if keys.iter().any(|k| matches!(k, Key::LeftSuper | Key::RightSuper)) {
+            let mut leave = None;
+            for &k in &keys {
+                if prev_cmd_keys.contains(&k) {
+                    continue;
+                }
+                match k {
+                    Key::T => leave = Some(true),
+                    Key::Q => leave = Some(false),
+                    Key::F => fullscreen::toggle(&window),
+                    _ => {}
+                }
+            }
+            prev_cmd_keys = keys.clone();
+            if let Some(tracks) = leave {
+                change_flag.set(tracks);
+                return false;
+            }
+            keys.clear();
+            let _ = window.get_keys_pressed(KeyRepeat::Yes);
+        } else {
+            prev_cmd_keys.clear();
+        }
         let in_mode7 = (snap.end_ula_ctrl & 0x02) != 0;
 
         let enter_held = keys
@@ -504,9 +591,6 @@ fn main() {
                     Key::F12 => hires_mode = !hires_mode,
                     Key::D if on_track => {
                         let next = autodrive::AutoLevel::next(auto_driver.as_ref().map(|d| d.level));
-                        if next.is_none() && auto_driver.is_some() {
-                            disable_joystick = true;
-                        }
                         auto_driver = next.map(autodrive::AutoDriver::new);
                     }
                     _ => {}
@@ -518,15 +602,10 @@ fn main() {
             for ik in driver.update(g, h, on_track) {
                 h.keys_down.insert(ik);
             }
-        } else if disable_joystick {
-            h.adc[1] = 0x8000;
-            h.adc[2] = 0x8000;
-            h.fire_buttons = 0;
-            if on_track && (g.m[symbols::configJoystick] & 0x80) != 0 {
-                h.keys_down.insert(1);
-                h.keys_down.insert(114);
-            } else {
-                disable_joystick = false;
+        } else {
+            // The self-driver drives as a controller would, in place of the pad
+            for ik in pad_rc.borrow_mut().update(g, h, on_track) {
+                h.keys_down.insert(ik);
             }
         }
 
@@ -541,13 +620,9 @@ fn main() {
         true
     });
 
-    let prev_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if info.payload().is::<crate::state::JumpTarget>() {
-            return;
-        }
-        prev_hook(info);
-    }));
-
     run_revs(track, &data, Some(on_frame));
+    if !change_track.get() || !window.borrow().is_open() {
+        return;
+    }
+    }
 }

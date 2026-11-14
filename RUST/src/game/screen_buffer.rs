@@ -269,12 +269,12 @@ pub fn GetColour(g: &mut GameState) {
     let t = g.nz(g.m[T]);
     a = g.rol(t);
     if a != 0 {
-        g.lsr(a);
+        a = g.lsr(a);
         if g.c {
             gcol6(g);
             return;
         }
-        g.lsr(a);
+        a = g.lsr(a);
         if g.c {
             gcol12(g);
             return;

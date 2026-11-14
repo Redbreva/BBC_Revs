@@ -29,9 +29,12 @@ pub fn buttons(
     show_map: bool,
     auto_level: Option<AutoLevel>,
     hires: bool,
+    full_screen: bool,
+    controller: bool,
 ) -> Vec<StripButton> {
     let cas_on = (mem[S::configAssist] & 0x80) != 0;
     let paused = (mem[S::configPause] & 0x80) != 0;
+    let joystick = (mem[S::configJoystick] & 0x80) != 0;
     vec![
         StripButton {
             key_cap: "S-0",
@@ -41,6 +44,16 @@ pub fn buttons(
             action: None,
             enabled: true,
             active_on: false,
+        },
+        // Keyboard or joystick: greyed out with no controller
+        StripButton {
+            key_cap: if joystick { "S-1" } else { "S-2" },
+            label1: "Use",
+            label2: if joystick { "Keyboard" } else { "Joystick" },
+            inkeys: if joystick { &[1, 114] } else { &[1, 115] },
+            action: None,
+            enabled: controller,
+            active_on: joystick,
         },
         StripButton {
             key_cap: if cas_on { "S-3" } else { "S-6" },
@@ -102,8 +115,17 @@ pub fn buttons(
             label2: "Track",
             inkeys: &[],
             action: Some("tracks"),
-            enabled: false,
+            enabled: true,
             active_on: false,
+        },
+        StripButton {
+            key_cap: "Cmd-F",
+            label1: if full_screen { "Exit Full" } else { "Full" },
+            label2: "Screen",
+            inkeys: &[],
+            action: Some("fullscreen"),
+            enabled: true,
+            active_on: full_screen,
         },
         StripButton {
             key_cap: "F12",
@@ -187,11 +209,13 @@ pub fn render_strip(
     show_map: bool,
     auto_level: Option<AutoLevel>,
     hires: bool,
+    full_screen: bool,
+    controller: bool,
 ) {
     fill_rect(buf, 0, GAME_H, WIN_W, STRIP_H, BG);
     fill_rect(buf, 0, GAME_H, WIN_W, 1, BORDER);
 
-    let btns = buttons(mem, show_map, auto_level, hires);
+    let btns = buttons(mem, show_map, auto_level, hires, full_screen, controller);
     let pad = 6usize;
     let slot_w = (WIN_W - pad * 2) / btns.len().max(1);
 

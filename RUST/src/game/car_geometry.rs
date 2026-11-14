@@ -923,6 +923,8 @@ pub fn MoveCars(g: &mut GameState) {
                 y = g.dec(y);
             }
             g.m[S::U] = y;
+            // mcar9 carries on with this A (the speed change)
+            g.a = a;
             step = "mcar9";
         }
         if step == "mcar8" {

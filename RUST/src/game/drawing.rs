@@ -942,19 +942,17 @@ pub fn DrawDashboardLine(g: &mut GameState) {
         a = g.nz(a | g.m[S::pixelByte + x as usize]);
         g.scr[addr] = a;
         x = g.nz(g.m[S::W]);
-        g.nz(g.m[S::II]);
+        a = g.nz(g.m[S::II]);
         g.c = false;
         let op = g.cv.dash_line_step;
         (x, y) = step_op(g, op, x, y);
         let uv = g.m[U];
-        let u_dec = g.dec(uv);
-        g.m[U] = u_dec;
-        a = u_dec;
+        g.m[U] = g.dec(uv);
         if g.n {
             break;
         }
     }
-    g.a = g.m[S::II];
+    g.a = a;
     g.x = x;
     g.y = y;
 }

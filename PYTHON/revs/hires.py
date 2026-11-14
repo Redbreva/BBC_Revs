@@ -474,6 +474,10 @@ class HiResRenderer:
         lay = self.layout
         size = surf.get_size()
         surf.blit(self._image("dash_base.png", size), (0, 0))
+        # The red lamp above the rev counter is lit while computer assisted
+        # steering is on (configAssist), as the BBC dashboard's mark under the 12
+        if m[S.configAssist] & 0x80:
+            surf.blit(self._image("dash_lamp.png", size), (0, 0))
         # The rev needle: the original's own position for revCount, worked
         # out in view units and then stretched like everything else
         # (with the engine off it reads the true revs below 30: zero when

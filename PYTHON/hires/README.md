@@ -14,6 +14,7 @@ the preview app. Use them as they are when the Hi-Res stage starts.
 | `make_dashboard.py` | Draws the dashboard artwork. Takes about a minute and a half. |
 | `assets/dash_base.png` | 1920 x 1248. Everything under the rev needle: tyres, suspension, mirrors, body, instrument panel, dial faces, switches, gear lever. Transparent where the track shows. |
 | `assets/dash_glass.png` | Same size. What sits over the needle: hub caps and the shine on the glass. |
+| `assets/dash_lamp.png` | Same size, transparent but for the red lamp above the rev counter, lit. Laid over `dash_base.png` (where the lamp is dark) while computer assisted steering is on. |
 | `assets/wheel.png` | The steering wheel alone, square, centred on its hub, pointing straight ahead. |
 | `assets/layout.json` | Where the moving parts go, in the original's coordinates. |
 | `engine_sound.py` | The engine note synthesiser (`EngineSound`), and a demo WAV writer. |
@@ -56,7 +57,7 @@ lines below the top of a standard 256-line frame). One view unit is 6 image pixe
   mirror's glass, for the live rear view;
 * the two small dials (oil, water) are decoration with fixed needles, as in the original.
 
-Drawing order in the Hi-Res mode: track view, `dash_base.png`, rev needle, `dash_glass.png`, gear
+Drawing order in the Hi-Res mode: track view, `dash_base.png`, `dash_lamp.png` (CAS on), rev needle, `dash_glass.png`, gear
 character, mirror contents, then the rotated `wheel.png`.
 
 Not yet drawn, because they depend on decisions for the Hi-Res mode itself: the front tyres turning

@@ -12,10 +12,13 @@ at 6x, giving 1920 x 1248 images in hires/assets/:
     dash_base.png    everything that sits under the needle: tyres, suspension,
                      mirrors, body, instrument panel, dial faces, gear lever
     dash_glass.png   what sits over the needle: hub cap and the glass's shine
+    dash_lamp.png    the red lamp above the rev counter, lit, alone: laid
+                     over dash_base.png while CAS is on
     wheel.png        the steering wheel on its own, to be rotated about its
                      centre and drawn last
     layout.json      where the moving parts go (needle pivot and length,
-                     wheel centre, gear number, mirror glass rectangles)
+                     wheel centre, gear number, mirror glass rectangles,
+                     the CAS lamp)
 
 The images are static bitmaps: the game never redraws them, it only draws
 the moving parts over them.
@@ -415,13 +418,42 @@ def draw_switches(dst):
             pygame.draw.circle(dst, (236, 238, 242), (px(tip[0]), px(tip[1])), px(0.95))
         img = small.render(name, True, (170, 170, 164))
         dst.blit(img, (px(x) - img.get_width() // 2, px(y + 4.6)))
-    # ignition warning light, lit
-    x, y = 160.0, 136.4
-    halo = new_layer()
-    pygame.draw.circle(halo, (255, 255, 255), (px(x), px(y)), px(2.6))
-    glow(dst, halo, (255, 60, 30, 120), blur=2.4)
-    dst.blit(radial(px(1.7), [(0, (255, 214, 190)), (0.45, (250, 70, 40)), (0.9, (150, 16, 10)), (1, (40, 40, 44))]),
-             (px(x) - px(1.7), px(y) - px(1.7)))
+    draw_lamp(dst, lit=False)
+
+
+# The red lamp above the rev counter shows computer assisted steering (CAS):
+# the game lights it while CAS is on, as the BBC dashboard's small mark under
+# the 12. dash_base.png has it dark; dash_lamp.png is the lit lamp and its
+# glow alone (transparent elsewhere), laid over the dashboard while CAS is on.
+LAMP = (160.0, 136.4)
+
+
+def draw_lamp(dst, lit: bool):
+    x, y = LAMP
+    if lit:
+        halo = new_layer()
+        pygame.draw.circle(halo, (255, 255, 255), (px(x), px(y)), px(2.6))
+        glow(dst, halo, (255, 60, 30, 120), blur=2.4)
+        dst.blit(radial(px(1.7), [(0, (255, 214, 190)), (0.45, (250, 70, 40)), (0.9, (150, 16, 10)),
+                                  (1, (40, 40, 44))]),
+                 (px(x) - px(1.7), px(y) - px(1.7)))
+    else:                       # a dark red lens with a glint of light on it
+        dst.blit(radial(px(1.7), [(0, (96, 26, 22)), (0.5, (62, 12, 10)), (0.9, (34, 6, 5)), (1, (40, 40, 44))]),
+                 (px(x) - px(1.7), px(y) - px(1.7)))
+        pygame.draw.circle(dst, (170, 120, 112), (px(x - 0.55), px(y - 0.6)), px(0.35))
+
+
+def lamp_overlay(unlit: pygame.Surface, lit: pygame.Surface) -> pygame.Surface:
+    """The lit lamp alone: the pixels where the lit dashboard differs from
+    the dark one, transparent everywhere else (at output size)."""
+    out = pygame.Surface(unlit.get_size(), pygame.SRCALPHA)
+    cx, cy, r = round(LAMP[0] * SCALE), round(LAMP[1] * SCALE), 10 * SCALE
+    for yy in range(cy - r, cy + r):
+        for xx in range(cx - r, cx + r):
+            c = lit.get_at((xx, yy))
+            if c != unlit.get_at((xx, yy)):
+                out.set_at((xx, yy), c)
+    return out
 
 
 def draw_gear_lever(dst):
@@ -568,6 +600,13 @@ def build():
         w, h = surf.get_width() // SS, surf.get_height() // SS
         pygame.image.save(pygame.transform.smoothscale(surf, (w, h)), str(OUT / name))
 
+    lit_base = base.copy()
+    draw_lamp(lit_base, lit=True)
+
+    def small(surf):
+        return pygame.transform.smoothscale(surf, (surf.get_width() // SS, surf.get_height() // SS))
+
+    pygame.image.save(lamp_overlay(small(base), small(lit_base)), str(OUT / "dash_lamp.png"))
     save(base, "dash_base.png")
     save(glass, "dash_glass.png")
     save(wheel, "wheel.png")
@@ -580,6 +619,8 @@ def build():
         "wheel": {"centre": WHEEL[:2], "image_centre_is_rotation_centre": True},
         "gear_number": {"centre": GEAR[:2], "height": GEAR[2] * 1.05},
         "mirror_glass": {"left": mirrors[0], "right": mirrors[1]},
+        "cas_lamp": {"centre": list(LAMP), "lit_image": "dash_lamp.png",
+                     "lit_when": "configAssist bit 7 (CAS on)"},
     }
     (OUT / "layout.json").write_text(json.dumps(layout, indent=1))
     print("wrote", ", ".join(p.name for p in sorted(OUT.iterdir())))

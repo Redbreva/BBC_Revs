@@ -10,6 +10,7 @@ use crate::video::{GAME_H as PIC_H, WIN_W};
 
 const DASH_BASE_PNG: &[u8] = include_bytes!("../../PYTHON/hires/assets/dash_base.png");
 const DASH_GLASS_PNG: &[u8] = include_bytes!("../../PYTHON/hires/assets/dash_glass.png");
+const DASH_LAMP_PNG: &[u8] = include_bytes!("../../PYTHON/hires/assets/dash_lamp.png");
 const WHEEL_PNG: &[u8] = include_bytes!("../../PYTHON/hires/assets/wheel.png");
 
 const VIEW_W: f64 = 320.0;
@@ -225,6 +226,7 @@ impl Rect {
 pub struct HiResRenderer {
     dash_base: RgbaImage,
     dash_glass: RgbaImage,
+    dash_lamp: RgbaImage,
     wheel_square: RgbaImage,
     ux: f64,
     uy: f64,
@@ -242,6 +244,7 @@ impl HiResRenderer {
         let uy = PIC_H as f64 / VIEW_H;
         let dash_base = RgbaImage::from_png(DASH_BASE_PNG).scaled_bilinear(WIN_W, PIC_H);
         let dash_glass = RgbaImage::from_png(DASH_GLASS_PNG).scaled_bilinear(WIN_W, PIC_H);
+        let dash_lamp = RgbaImage::from_png(DASH_LAMP_PNG).scaled_bilinear(WIN_W, PIC_H);
         let wheel_raw = RgbaImage::from_png(WHEEL_PNG);
         let k = ux / LAYOUT_SCALE;
         let ws_w = (wheel_raw.w as f64 * k).round().max(1.0) as usize;
@@ -250,6 +253,7 @@ impl HiResRenderer {
         Self {
             dash_base,
             dash_glass,
+            dash_lamp,
             wheel_square,
             ux,
             uy,
@@ -812,6 +816,11 @@ impl HiResRenderer {
         clip: (i32, i32, i32, i32),
     ) {
         self.dash_base.blit_onto(buf, 0, 0, clip);
+        // The red lamp above the rev counter is lit while computer assisted
+        // steering is on (configAssist), as the BBC dashboard's mark under the 12
+        if m[S::configAssist] & 0x80 != 0 {
+            self.dash_lamp.blit_onto(buf, 0, 0, clip);
+        }
 
         // Rev needle
         // (with the engine off it reads the true revs below 30: zero when

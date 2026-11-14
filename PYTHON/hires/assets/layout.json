@@ -40,5 +40,13 @@
    28.6,
    18.6
   ]
+ },
+ "cas_lamp": {
+  "centre": [
+   160.0,
+   136.4
+  ],
+  "lit_image": "dash_lamp.png",
+  "lit_when": "configAssist bit 7 (CAS on)"
  }
 }

@@ -643,6 +643,24 @@ pub fn host_advance(g: &mut GameState, mut cycles: u64) {
 }
 
 pub fn host_wait(g: &mut GameState, addr: usize) {
+    // Long-loop waits spend the real BBC Micro pass duration from cycle_costs.json
+    // so driving physics, engine starter turnover (sheila 0x68), and timers run at
+    // authentic speed instead of hundreds of passes per frame.
+    match addr {
+        S::main5 => {
+            host_advance(g, 172_678);
+            return;
+        }
+        S::main7 => {
+            host_advance(g, 74_039);
+            return;
+        }
+        S::fini1 => {
+            host_advance(g, 10_141);
+            return;
+        }
+        _ => {}
+    }
     let inside_handler = addr >= S::ScreenHandler && addr < S::ScreenHandler + 0x200;
     let step = if inside_handler { 16 } else { 400 };
 

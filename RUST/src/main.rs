@@ -11,7 +11,6 @@ pub mod symbols;
 pub mod track_symbols;
 pub mod video;
 
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
@@ -334,11 +333,11 @@ fn main() {
 
     let teletext_font = data.teletext_font.clone();
     let mos_font = data.mos_font.clone();
-    let mut prev_pressed: HashSet<Key> = HashSet::new();
     let mut prev_mouse_down = false;
     let mut strip_inject: Option<(Vec<u8>, u8, usize)> = None;
     let mut was_waiting = false;
     let mut suppress_enter_space = false;
+    let mut suppress_enter_in_buffer = false;
     let frame_period = Duration::from_millis(20);
     let mut next_tick = Instant::now() + frame_period;
 
@@ -391,15 +390,19 @@ fn main() {
             .any(|k| matches!(k, Key::LeftShift | Key::RightShift));
         let in_mode7 = (snap.end_ula_ctrl & 0x02) != 0;
 
+        let enter_held = keys
+            .iter()
+            .any(|k| matches!(k, Key::Enter | Key::NumPadEnter));
         if was_waiting && !h.waiting_for_key {
             suppress_enter_space = true;
         }
+        if !was_waiting && h.waiting_for_key && enter_held {
+            suppress_enter_in_buffer = true;
+        }
         was_waiting = h.waiting_for_key;
-        if !keys
-            .iter()
-            .any(|k| matches!(k, Key::Enter | Key::NumPadEnter))
-        {
+        if !enter_held {
             suppress_enter_space = false;
+            suppress_enter_in_buffer = false;
         }
 
         h.keys_down.clear();
@@ -426,20 +429,21 @@ fn main() {
             }
         }
 
+        // Always drain get_keys_pressed every frame so key events from before
+        // waiting_for_key became true cannot leak into key_buffer.
+        let pressed_now = window.get_keys_pressed(KeyRepeat::Yes);
         if h.waiting_for_key {
-            let pressed_now: HashSet<Key> =
-                window.get_keys_pressed(KeyRepeat::Yes).into_iter().collect();
-            for k in &pressed_now {
-                if !prev_pressed.contains(k) || true {
-                    if let Some(ch) = key_to_ascii(*k, shift) {
-                        h.key_buffer.push_back(ch);
-                    }
+            for k in pressed_now {
+                if suppress_enter_in_buffer && matches!(k, Key::Enter | Key::NumPadEnter) {
+                    continue;
+                }
+                if let Some(ch) = key_to_ascii(k, shift) {
+                    h.key_buffer.push_back(ch);
                 }
             }
         } else {
             h.key_buffer.clear();
         }
-        prev_pressed = keys.into_iter().collect();
 
         let now = Instant::now();
         if next_tick > now {

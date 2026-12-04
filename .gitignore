@@ -12,6 +12,12 @@ venv/
 dist/
 build/
 
+# Swift
+.build/
+.swiftpm/
+Data/
+*.app/
+
 # Rust
 target/
 **/*.rs.bk

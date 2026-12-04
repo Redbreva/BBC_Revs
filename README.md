@@ -88,6 +88,8 @@ open "Revs.app"
 
 The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `swift test -c release` replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/`. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
 
+The user guide is built from `docs/guide/Revs_UserGuide.md` by `docs/guide/build_guide.sh` (pandoc, with the styles in `docs/guide/reference.docx`). Make changes to the wording or layout in the Markdown and rebuild, not in the `.docx`, or the next build will lose them.
+
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 
 *Revs* is copyright Acornsoft (1985), written by Geoff Crammond. The annotated source this version was converted from is by Mark Moxon.

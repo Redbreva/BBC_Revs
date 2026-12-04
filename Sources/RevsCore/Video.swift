@@ -194,7 +194,7 @@ func render_teletext(_ scr: Mem, _ font: [UInt8], _ out: inout [UInt32]) {
 }
 
 /// A mode 7 screen into the top WIN_W x GAME_H of `win`, centred at 4:3.
-func render_teletext_to_window(_ scr: Mem, _ font: [UInt8], _ tt: inout [UInt32], _ win: inout [UInt32]) {
+public func render_teletext_to_window(_ scr: Mem, _ font: [UInt8], _ tt: inout [UInt32], _ win: inout [UInt32]) {
     render_teletext(scr, font, &tt)
     for i in 0 ..< WIN_W * GAME_H { win[i] = 0 }
     let dst_w = (GAME_H * 4) / 3 // 780

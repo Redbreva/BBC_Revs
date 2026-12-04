@@ -11,7 +11,7 @@ public final class Mem {
     let p: UnsafeMutablePointer<UInt8>
     let count: Int
 
-    init(_ n: Int = 65536) {
+    public init(_ n: Int = 65536) {
         count = n
         p = .allocate(capacity: n)
         p.initialize(repeating: 0, count: n)

@@ -7,8 +7,16 @@ import Foundation
 private let PLAYER = 23
 private let PIC_H = GAME_H
 
+/// The core's resource bundle: inside the app (Contents/Resources), else
+/// SwiftPM's own (the build folder, for the tests and command-line runs).
+/// Looked for in the app first, so the app never quietly reads the build folder.
+let resourceBundle: Bundle = {
+    if let r = Bundle.main.resourceURL?.appendingPathComponent("Revs_RevsCore.bundle"), let b = Bundle(url: r) { return b }
+    return Bundle.module
+}()
+
 func resourceData(_ name: String, _ ext: String) -> Data {
-    guard let url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Resources"),
+    guard let url = resourceBundle.url(forResource: name, withExtension: ext, subdirectory: "Resources"),
           let d = try? Data(contentsOf: url) else { fatalError("missing resource \(name).\(ext)") }
     return d
 }

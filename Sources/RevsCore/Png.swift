@@ -81,9 +81,7 @@ struct RgbaImage {
     }
 
     static func resource(_ name: String) -> RgbaImage {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Resources"),
-              let d = try? Data(contentsOf: url) else { fatalError("missing resource \(name).png") }
-        return fromPNG([UInt8](d))
+        return fromPNG([UInt8](resourceData(name, "png")))
     }
 
     func scaled_bilinear(_ dst_w: Int, _ dst_h: Int) -> RgbaImage {

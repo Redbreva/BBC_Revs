@@ -92,7 +92,10 @@ public enum Trace {
     }
 
     /// One scripted run's log (a practice session, or a competition when `comp`)
-    public static func trace(_ track: Track, _ comp: Bool, _ frames_per_track: UInt64, _ data: GameData) -> String {
+    /// What the window would show this frame: hires, map, the self-driver's level
+    public typealias Shot = (_ frame: UInt64, _ g: GameState, _ snap: FrameSnapshot, _ hires: Bool, _ map: Bool, _ level: AutoLevel?) -> Void
+
+    public static func trace(_ track: Track, _ comp: Bool, _ frames_per_track: UInt64, _ data: GameData, shot: Shot? = nil) -> String {
         Extras.set_all(true)
         do {
             var log = ""
@@ -145,6 +148,7 @@ public enum Trace {
                     log += " strip\(hex(fnv32(win), 16))"
                 }
                 log += "\n"
+                shot?(f, g, snap, hires, map, driver?.level)
                 if f >= limit { return false }
                 // The script
                 while true {

@@ -500,7 +500,7 @@ fn main() -> eframe::Result {
 
 ### B. BBC Mode Font Pitch (`pitch = 7` + 1-Bit Left Shift) vs. 8-Pixel Pitch
 Always check `PYTHON/<pkg>/font.py` in the game being converted!
-- When the Python `BBCBitmapFont` uses a **7-pixel horizontal advance** (`pitch = 7`) and shifts glyph bytes left by 1 bit (`row_byte << 1`), a 34-character string like `"GEOFFREY J. CRAMMOND (SILVERSTONE)"` is `34 × 7 = 238 px` wide (fitting comfortably centered inside a `240 px` title box).
+- When the Python `BBCBitmapFont` uses a **7-pixel horizontal advance** (`pitch = 7`) and shifts glyph bytes left by 1 bit (`row_byte << 1`), a 34-character string like `"GEOFFREY J. CRAMMOND (SILVERSTONE)"` is `34 × 7 = 238 px` wide (fitting comfortably centred inside a `240 px` title box).
 - If Rust advances by `cx += 8` without shifting `row_byte << 1`, that same 34-character string becomes `34 × 8 = 272 px` wide and overflows both edges of the `256 px` BBC screen!
 - Use the following `PixelBuffer::draw_text` implementation to match Python's 7 px compact BBC font layout:
   ```rust
@@ -609,7 +609,7 @@ fn draw_text_dual(
 
 ## 7. Window Layout & Function Key Strip Integration (`src/game.rs`)
 
-In `eframe::App::ui`, compute the aspect-ratio-locked `game_rect` (`1024×992`) and `strip_rect` (`1024×64`) centered inside the window:
+In `eframe::App::ui`, compute the aspect-ratio-locked `game_rect` (`1024×992`) and `strip_rect` (`1024×64`) centred inside the window:
 
 ```rust
 let win_rect = ui.max_rect();
@@ -712,7 +712,7 @@ fi
    - Adapt `controller.rs` with the target game's continuous controls (steering/roll/pitch/throttle/brakes) and button mappings.
    - Adapt `key_strip.rs` with the target game's 12 function key labels (ensuring `F12` displays `"BBC Mode"` when `hires_mode` is true and `"Hi-Res"` when `hires_mode` is false).
 4. **Port Simulation & Domain Modules**:
-   - Translate the pure math, physics, track/world generators, AI, and state structs from Python to idiomatic Rust (`serde::Serialize` / `Deserialize` for any save/profile files so JSON saves remain 100% compatible with `PYTHON/saves/`).
+   - Translate the pure maths, physics, track/world generators, AI, and state structs from Python to idiomatic Rust (`serde::Serialize` / `Deserialize` for any save/profile files so JSON saves remain 100% compatible with `PYTHON/saves/`).
 5. **Port `renderer.rs` and `game.rs`**:
    - Implement both BBC Mode (`PixelBuffer` 256×248) and Native Hi-Res Vector Mode (`1024×992` `egui::Painter`) with `F12` toggle, CRT phosphor modes (`CLASSIC`, `GREEN`, `AMBER`), and the `TAB` / `Options` Experimentation Lab.
 6. **Write Unit Tests in `src/main.rs` & Package**:

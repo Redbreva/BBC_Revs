@@ -1,6 +1,6 @@
 # Acornsoft Revs (macOS Native Edition) — v3.00
 
-A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with **AppKit**, **AVFoundation** and **GameController**: no external dependencies, a 2 MB app.
+A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, a 2 MB app. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
 This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, and a realistic engine sound, all drawn from the game's own state.
 

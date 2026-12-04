@@ -5,7 +5,7 @@
 > This guide records the hard-won technical lessons, mathematical patterns, and verification protocols established during the conversion and debugging of Geoffrey Crammond's *Acornsoft AVIATOR* (1983) from Mark Moxon's documented 6502 assembly disassembly (`aviator.bbcelite.com`).
 > 
 > It is specifically designed to prevent identical failures in the two upcoming Crammond/Moxon BBC Micro conversions:
-> 1. **`Acornsoft REVS (Model B)`** (`revs.bbcelite.com` — Formula 3 vehicle dynamics, 3D track curve generation, aerodynamic wings, and tire slip models).
+> 1. **`Acornsoft REVS (Model B)`** (`revs.bbcelite.com` — Formula 3 vehicle dynamics, 3D track curve generation, aerodynamic wings, and tyre slip models).
 > 2. **`Acornsoft SENTINEL (Model B)`** (`sentinel.bbcelite.com` — 3D fractal landscape ray-casting, energy transfer economics, and boulder/tree/hyperspace mechanics).
 
 ---
@@ -161,12 +161,12 @@ if self.y_plane <= ground_level:
 Aerodynamic stall detection ($zVelocityP \le |yVelocityP| \times 4$) and asymmetric wing-drop logic are only evaluated when the aircraft is **airborne** ($onGround = 0$).
 
 #### The Failure:
-At initialization, forward speed is 0. If $yPlane$ experienced a sub-pixel fluctuation above ground level ($10.001$), the stall check fired ($0 \le 0$), permanently locking the aircraft in a stall at rest!
+At initialisation, forward speed is 0. If $yPlane$ experienced a sub-pixel fluctuation above ground level ($10.001$), the stall check fired ($0 \le 0$), permanently locking the aircraft in a stall at rest!
 * In *Aviator*, stall recovery requires forward speed $\ge 115\text{ mph}$ ($forwardSpeed \ge 2816$). Trapped on the runway, the aircraft could never recover.
 * The stall state immediately triggered `sound.play_stall_warning()` every $0.20\text{ seconds}$ (`_synth_beep(220 Hz)`), generating the reported **"continuous ticking noise"**.
 
 #### The Golden Rule:
-All dynamic flight/racing states (stall, spin, tire skid, crash, wing drop) must have an explicit guard clause prioritizing ground status:
+All dynamic flight/racing states (stall, spin, tyre skid, crash, wing drop) must have an explicit guard clause prioritising ground status:
 ```python
 if self.on_ground or self.y_plane <= ground_level:
     self.stalling = False
@@ -243,7 +243,7 @@ A copy-paste error in `game.py` and `CONTROLS.md` assigned `S` to **both** Roll 
 #### The Golden Rule:
 * Document the complete control matrix before writing the keyboard event handler.
 * Never allow key collisions between flight surfaces and engine/system toggles.
-* Support both authentic BBC Micro keys and modern ergonomic alternatives (Arrow keys, Gamepad analog sticks/triggers).
+* Support both authentic BBC Micro keys and modern ergonomic alternatives (Arrow keys, Gamepad analogue sticks/triggers).
 
 ---
 
@@ -272,14 +272,14 @@ Modern desktop ports introduce telemetry strings, controller pairing banners, he
    ```
    and advancing the horizontal text cursor by **7 pixels** (`cx += 7 * scale`) instead of 8 pixels:
    * A 256-pixel line expands from 32 characters to **36 characters** ($256 / 7 \approx 36.57$).
-   * The 34-character string `"UP/DN + ENTER OR A/CROSS TO SELECT"` now measures exactly $34 \times 7 = \mathbf{238\text{ pixels}}$, fitting comfortably inside the 252-pixel inner frame with 9 pixels of clean centering margin on each side.
+   * The 34-character string `"UP/DN + ENTER OR A/CROSS TO SELECT"` now measures exactly $34 \times 7 = \mathbf{238\text{ pixels}}$, fitting comfortably inside the 252-pixel inner frame with 9 pixels of clean centring margin on each side.
    * Glyphs remain crisp, authentic, and completely legible without any visual overlapping.
 
 2. **In 160-Pixel Displays (Aviator Title & HUD Menus)**:
-   For ultra-dense lines in 160-pixel Mode 5, a **6-pixel pitch** (`char_spacing = 6`) expands capacity to **26 characters** ($160 / 6 \approx 26.6$). This allows full titles like `"SUPERMARINE SPITFIRE MK II"` ($26 \times 6 = 156\text{ px}$) to render centered across the screen without clipping.
+   For ultra-dense lines in 160-pixel Mode 5, a **6-pixel pitch** (`char_spacing = 6`) expands capacity to **26 characters** ($160 / 6 \approx 26.6$). This allows full titles like `"SUPERMARINE SPITFIRE MK II"` ($26 \times 6 = 156\text{ px}$) to render centred across the screen without clipping.
 
-3. **Controller Name Normalization**:
-   Do not blit raw OS controller strings directly. Normalize dynamic controller strings into short, predictable tokens:
+3. **Controller Name Normalisation**:
+   Do not blit raw OS controller strings directly. Normalise dynamic controller strings into short, predictable tokens:
    ```python
    if controller_name:
        up = controller_name.strip().upper()
@@ -305,9 +305,9 @@ Modern desktop ports introduce telemetry strings, controller pairing banners, he
 1. **Track Geometry & Segment Prototypes (`revs.bbcelite.com`)**:
    * Geoff Crammond built tracks (Silverstone, Brands Hatch, Donington, Oulton Park, Snetterton) out of 3D curve prototypes (`trackSection`, `trackSegment`).
    * Curvature is stored as 8-bit rates of change (`segmentRate`). Ensure track forward vectors are integrated with float accumulators so tracks do not drift or fail to close at the finish line.
-2. **Formula 3 Tire & Aerodynamic Physics**:
-   * Front and rear wings produce downforce proportional to forward speed squared ($v^2$). Downforce increases tire cornering grip.
-   * Do NOT use linear approximations for tire slip angles. Preserve Crammond's piecewise tire grip lookup table (`corneringGrip`).
+2. **Formula 3 Tyre & Aerodynamic Physics**:
+   * Front and rear wings produce downforce proportional to forward speed squared ($v^2$). Downforce increases tyre cornering grip.
+   * Do NOT use linear approximations for tyre slip angles. Preserve Crammond's piecewise tyre grip lookup table (`corneringGrip`).
 3. **Engine Sound Synthesis (Cosworth 2.0L 4-Cylinder)**:
    * Engine pitch scales directly with engine RPM ($0..7500\text{ RPM}$).
    * Unlike Aviator's Merline XII pulse train, Revs uses an alternating pulse-width modulation scheme. Check `MakeEngineSound` in the Revs disassembly.

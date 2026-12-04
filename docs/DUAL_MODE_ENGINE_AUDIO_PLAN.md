@@ -7,11 +7,11 @@ In the original 1980s BBC Model B games (*Revs*, *Aviator*), audio was produced 
 
 When running the apps in **Hi-Res Mode** (`F12`), modern high-resolution graphics and anti-aliased vectors are paired with this harsh 8-bit buzzer. This plan introduces a dual-mode sound system:
 1. **BBC Mode (`F12` OFF)**: Conserves the authentic 1980s SN76489 square-wave pulse synthesis.
-2. **Hi-Res Mode (`F12` ON)**: Switches seamlessly to a deep, resonant, physically modeled acoustic engine sound with warm combustion pulses, exhaust manifold harmonics, and high-frequency roll-off.
+2. **Hi-Res Mode (`F12` ON)**: Switches seamlessly to a deep, resonant, physically modelled acoustic engine sound with warm combustion pulses, exhaust manifold harmonics, and high-frequency roll-off.
 
 ---
 
-## 2. Acoustic Modeling Specifications
+## 2. Acoustic Modelling Specifications
 
 ### A. Acornsoft REVS (2.0L Formula 3 Racing Engine)
 - **Engine Type**: Inline-4 cylinder, 4-stroke, naturally aspirated racing engine.

@@ -1,36 +1,14 @@
 # macOS
 .DS_Store
-*.DS_Store
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-venv/
-*.egg-info/
-dist/
-build/
-
-# Swift
+# Swift build output, the built app and release packages
 .build/
 .swiftpm/
-Data/
 *.app/
-
-# Rust
-target/
-**/*.rs.bk
-Cargo.lock.orig
-
-# Reference material (Mark Moxon source, original binaries) - never commit
-REFERENCE/
-
-# The original game data fetched by PYTHON/install_data.py - never commit
-PYTHON/Data/
-
-# The frozen reference build made by PYTHON/tools/equiv_check.py
-.equiv-reference/
-
-# Built app and release packages
 /Revs.app/
+dist/
+
+# The original game data and the reference source (Mark Moxon's disassembly,
+# the original binaries, fonts): Acornsoft's and others' copyright, never commit
+Data/
+REFERENCE/

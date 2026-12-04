@@ -41,7 +41,7 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/Resources/` | Hi-Res artwork, racing lines, circuit outlines |
 | `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace` |
 | `Tests/RevsCoreTests/` | `TraceTests` (the proof) and `InstallTests` (the data installer, offline) |
-| `bundle_app.sh`, `package_release.sh` | Build `Revs.app`; build the release `.dmg`/`.zip` in `dist/` |
+| `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `docs/` | The README gallery (`00`-`11` PNGs), `CONTROLS.md`, and `guide/` (the user guide's source) |
 | `REFERENCE/` | Mark Moxon's disassembly, the original binaries and fonts. Git-ignored, **never commit it** |
 
@@ -61,7 +61,7 @@ map and key strip pictures.
   from the Rust app at `v2.10-rust`, and were identical. The Rust side of that harness lived only
   in a session scratch folder and is gone; the Rust code is at the tag if it is ever needed again.
 * `TraceTests` pins the SHA-256 of each session's first 1,200 frames (2,400 for the competition).
-  Run it with **`swift test -c release`** (about 35 seconds; a debug build is far too slow). It
+  Run it with **`./run_tests.sh`** (`swift test -c release`, about 35 seconds; a debug build is far too slow). It
   needs the game data and is skipped without it.
 * **If a change makes `TraceTests` fail, the change altered how the game behaves.** That is only
   acceptable for a deliberate, agreed change, and then it belongs behind a switch in
@@ -76,15 +76,18 @@ map and key strip pictures.
 ## 4. Building and releasing
 
 ```zsh
-swift test -c release
-./bundle_app.sh                 # Revs.app (ad hoc signed); REVS_BUNDLE_OUT=<dir> to build elsewhere
-open Revs.app
+./run_tests.sh                  # swift test -c release
+./bundle_app.sh                 # Revs.app, ad hoc signed
+open ~/Developer/Builds/BBC_Revs/Revs.app
 ./package_release.sh 3.01       # dist/Revs-3.01-macOS-arm64.dmg, .zip, SHA256SUMS-3.01.txt
 ```
 
-* The repo is in the iCloud-synced Documents folder and codesign refuses its extended attributes,
-  so the release scripts sign a copy outside it. Check the zip with
-  `codesign --verify --deep --strict` after unzipping.
+* **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced
+  Documents folder: codesign refuses iCloud's extended attributes, and iCloud makes conflict
+  copies ("Revs 2.app") when a build replaces files it is syncing. All three scripts use
+  `~/Developer/Builds/BBC_Revs/` (`REVS_BUILD_DIR` to change it): SwiftPM's `.build/`, `Revs.app`
+  and `dist/`. Use the scripts, or pass `--scratch-path` to any `swift build` or `swift test` you
+  run by hand. Check the zip with `codesign --verify --deep --strict` after unzipping.
 * iCloud sometimes leaves conflict copies (`Drawing 2.swift`, `03_bbc_pits 2.png`). They break
   the build when they are Swift files. Compare each with its original before deleting it.
 * Releases on GitHub (Redbreva/BBC_Revs): the `.dmg`, the `.zip` and the SHA-256 file; notes

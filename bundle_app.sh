@@ -1,13 +1,18 @@
 #!/bin/zsh
-# Builds "Revs.app" (Swift) here. It is assembled and signed in a
-# temporary folder outside iCloud Drive (which tags files with extended
-# attributes that codesign refuses), then copied here; REVS_BUNDLE_OUT=<dir>
-# also leaves a signed copy there, for packaging.
+# Builds "Revs.app" (Swift) outside iCloud Drive, in
+#   ~/Developer/Builds/BBC_Revs/Revs.app   (REVS_BUILD_DIR=<dir> to change it)
+# with SwiftPM's build folder beside it. Nothing is built in the repo: iCloud
+# tags files with extended attributes that codesign refuses, and it makes
+# conflict copies ("Revs 2.app") when a build replaces files it is syncing.
+# REVS_BUNDLE_OUT=<dir> also leaves a signed copy there, for packaging.
 set -euo pipefail
 
 cd "$(dirname "$0")"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/RevsApp"
+BUILD_DIR="${REVS_BUILD_DIR:-$HOME/Developer/Builds/BBC_Revs}"
+mkdir -p "$BUILD_DIR"
+SCRATCH=(--scratch-path "$BUILD_DIR/.build")
+swift build -c release "${SCRATCH[@]}"
+BIN="$(swift build -c release "${SCRATCH[@]}" --show-bin-path)/RevsApp"
 
 NAME="Revs.app"
 VERSION="3.00"
@@ -84,7 +89,7 @@ if [[ -n "${REVS_BUNDLE_OUT:-}" ]]; then
     rm -rf "$REVS_BUNDLE_OUT/$NAME"
     ditto --norsrc --noextattr "$APP" "$REVS_BUNDLE_OUT/$NAME"
 fi
-rm -rf "$NAME"
-ditto --norsrc --noextattr "$APP" "$NAME"
+rm -rf "$BUILD_DIR/$NAME"
+ditto --norsrc --noextattr "$APP" "$BUILD_DIR/$NAME"
 rm -rf "$WORK"
-echo "Built $PWD/$NAME"
+echo "Built $BUILD_DIR/$NAME"

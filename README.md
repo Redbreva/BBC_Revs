@@ -81,12 +81,14 @@ The original game's files are not in this repository or the app: the game is cop
 ## Building & Testing
 
 ```zsh
-swift test -c release
+./run_tests.sh
 ./bundle_app.sh
-open "Revs.app"
+open ~/Developer/Builds/BBC_Revs/Revs.app
 ```
 
-The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `swift test -c release` replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/`. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
+Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (set `REVS_BUILD_DIR` to change it), so nothing is built inside iCloud Drive.
+
+The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
 
 The user guide is built from `docs/guide/Revs_UserGuide.md` by `docs/guide/build_guide.sh` (pandoc, with the styles in `docs/guide/reference.docx`). Make changes to the wording or layout in the Markdown and rebuild, not in the `.docx`, or the next build will lose them.
 

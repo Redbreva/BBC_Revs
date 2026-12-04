@@ -1,0 +1,164 @@
+import AVFoundation
+import GameController
+import RevsCore
+
+/// The sound: the BBC's sound chip (and the Hi-Res engine) played through
+/// AVAudioEngine, one sample at a time as the Rust version's output stream did.
+/// Each track gets a fresh sound state; between tracks there is none, so
+/// nothing carries on sounding in the menus.
+final class Audio {
+    private let lock = NSLock()
+    private var state: BbcSoundState?
+    private let engine = AVAudioEngine()
+    private var started = false
+
+    init() {
+        let out = engine.outputNode.outputFormat(forBus: 0)
+        let rate = out.sampleRate > 0 ? out.sampleRate : 48000
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return }
+        let source = AVAudioSourceNode(format: format) { [weak self] _, _, frames, abl -> OSStatus in
+            let buffers = UnsafeMutableAudioBufferListPointer(abl)
+            guard let self, let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            self.lock.lock()
+            if let s = self.state {
+                for i in 0 ..< Int(frames) { data[i] = s.next_sample(rate) }
+            } else {
+                for i in 0 ..< Int(frames) { data[i] = 0 }
+            }
+            self.lock.unlock()
+            return noErr
+        }
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode, format: format)
+        do { try engine.start(); started = true } catch { started = false }
+    }
+
+    /// A fresh sound chip for a track (nil: silence)
+    func reset(_ on: Bool) {
+        lock.lock()
+        state = on ? BbcSoundState() : nil
+        lock.unlock()
+    }
+
+    func push(_ events: [SoundEvent]) {
+        if events.isEmpty { return }
+        lock.lock()
+        if let s = state { for e in events { s.handle_event(e) } }
+        lock.unlock()
+    }
+
+    /// active: the Hi-Res sound replaces the BBC's engine channels (muted);
+    /// paused: the game is paused, so the Hi-Res engine is silent too.
+    func setHiRes(_ active: Bool, paused: Bool, rpm: Double, throttle: Double, starter: Bool) {
+        lock.lock()
+        if let s = state {
+            s.mute_mask = active ? 0b0111 : 0
+            s.engine.active = active && !paused
+            s.engine.starter_on = starter
+            s.engine.target_rpm = rpm
+            s.engine.target_throttle = throttle
+        }
+        lock.unlock()
+    }
+}
+
+/// The controller's state in plain terms (RUST/src/gc_pad.rs).
+struct PadReading {
+    var steer: Float = 0, throttle: Float = 0, brake: Float = 0
+    var fire = false, starter = false, start = false, r1 = false, l1 = false
+}
+
+/// The first connected controller with a full gamepad layout, read now
+/// (called on the main thread).
+func readController() -> PadReading? {
+    for c in GCController.controllers() {
+        guard let pad = c.extendedGamepad else { continue }
+        return PadReading(
+            steer: pad.leftThumbstick.xAxis.value,
+            throttle: pad.rightTrigger.value,
+            brake: pad.leftTrigger.value,
+            fire: pad.buttonA.isPressed,
+            starter: pad.buttonY.isPressed,
+            start: pad.buttonMenu.isPressed,
+            // Circle (B) and Square (X) change gear too, as R1 and L1
+            r1: pad.rightShoulder.isPressed || pad.buttonB.isPressed,
+            l1: pad.leftShoulder.isPressed || pad.buttonX.isPressed)
+    }
+    return nil
+}
+
+/// A controller presented to the game as the BBC's analogue joystick, as
+/// RUST/src/pad.rs: left stick steers, the triggers are throttle and brake,
+/// A is fire (gear change; SPACE in the menus), R1/L1 (or B/X) change gear
+/// up/down, Y is T (the starter), Menu is SPACE.
+final class Pad {
+    private static let SHIFT: UInt8 = 1, F1: UInt8 = 114, F2: UInt8 = 115, SPACE: UInt8 = 99, KEY_T: UInt8 = 36
+    /// How long a gear-change press is held (50 Hz frames)
+    private static let GEAR_FRAMES: UInt32 = 12
+
+    private var gear: Int8 = 0
+    private var gear_frames: UInt32 = 0
+    private var prev_r1 = false, prev_l1 = false
+    /// A controller is in use
+    private(set) var connected = false
+    /// Select joystick mode on the track (just connected)
+    private var to_joystick = false
+
+    /// Keeps `connected` current without feeding the game (the track menu)
+    func poll_connected(_ r: PadReading?) -> Bool {
+        let now = r != nil
+        if now != connected { connected = now; to_joystick = now }
+        return now
+    }
+
+    /// Feeds the controller to the BBC's joystick port for this frame; returns
+    /// the BBC keys (INKEY numbers) it is holding down.
+    func update(_ reading: PadReading?, _ g: GameState, _ h: BbcHost, _ on_track: Bool) -> [UInt8] {
+        var keys: [UInt8] = []
+        let joystick_mode = g.m[Sym.configJoystick] & 0x80 != 0
+        if (reading != nil) != connected {
+            connected = reading != nil
+            to_joystick = connected
+        }
+        guard let s = reading else {
+            h.adc[1] = 0x8000
+            h.adc[2] = 0x8000
+            h.fire_buttons = 0
+            if on_track && joystick_mode { keys += [Pad.SHIFT, Pad.F1] }
+            return keys
+        }
+        // Joystick mode once, when a controller is connected; after that
+        // SHIFT+f1 / SHIFT+f2 (or the key strip) choose
+        if on_track && to_joystick {
+            if joystick_mode { to_joystick = false } else { keys += [Pad.SHIFT, Pad.F2] }
+        }
+        let steer = Swift.min(Swift.max(s.steer, -1), 1)
+        var power = Swift.max(s.throttle, 0) - Swift.max(s.brake, 0)
+        if s.r1 && !prev_r1 && gear_frames == 0 {
+            gear = 1
+            gear_frames = Pad.GEAR_FRAMES
+        } else if s.l1 && !prev_l1 && gear_frames == 0 {
+            gear = -1
+            gear_frames = Pad.GEAR_FRAMES
+        }
+        prev_r1 = s.r1
+        prev_l1 = s.l1
+        var fire = s.fire && on_track
+        if gear_frames > 0 {
+            gear_frames -= 1
+            fire = true
+            power = gear > 0 ? 1 : Swift.min(power, 0)
+        }
+        // The BBC's ADC reads high for left and for up, low for right and down
+        h.adc[1] = satU16(Float(0x8000) - steer * Float(0x7FFF))
+        h.adc[2] = satU16(Float(0x8000) + power * Float(0x7FFF))
+        h.fire_buttons = fire ? 1 : 0
+        if s.starter { keys.append(Pad.KEY_T) }
+        if s.start || (s.fire && !on_track) { keys.append(Pad.SPACE) }
+        return keys
+    }
+}
+
+@inline(__always) func satU16(_ f: Float) -> UInt16 {
+    f.isNaN ? 0 : f <= 0 ? 0 : f >= 65535 ? 65535 : UInt16(f)
+}

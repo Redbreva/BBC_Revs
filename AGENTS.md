@@ -96,15 +96,17 @@ open ~/Developer/Builds/BBC_Revs/Revs.app
 
 ## 5. The user guide
 
-`Revs_UserGuide.docx` is **built**, not edited: the source is `docs/guide/Revs_UserGuide.md`, and
-`docs/guide/build_guide.sh` rebuilds it (pandoc, styles from `docs/guide/reference.docx`, then
-`post_process.py`: gallery captions in their pictures' cells, tables kept on one page, page breaks
-before sections that open with a table, the orange grid table style, US Letter pages).
+`Revs_UserGuide.pdf` is **built**, not edited, and not kept in git (`.gitignore`): `./package_release.sh`
+rebuilds it and packs it beside the app in the .dmg and .zip. The source is `docs/guide/Revs_UserGuide.md`, and
+`python3 docs/guide/build_guide.py` rebuilds it with WordCraft (A4, a title page with the cover
+picture and the blurb, the game's own colours for headings and tables). The same builder is used
+by every game in `Games/`; only the Markdown differs. It reads the finished PDF back (PDFKit, via
+`swift`) and starts a section on a new page when a small table would split from its heading.
 
-* Mark edits the .docx in WordCraft. When he hands one back, carry his changes into the Markdown
-  (text with `pandoc -t markdown` on both, layout paragraph by paragraph; blank spacer lines are
-  `{=openxml}` raw blocks), rebuild, and compare every page rendered with
-  `wordcraft-cli render` against his file. Keep his wording; fix only clear typos and list them.
+* The paragraphs before the first `#` heading are the title page's blurb; `cover`, `palette`
+  (dark, mid, light) and the rest are in the front matter.
+* When Mark hands back edited wording, carry it into the Markdown and rebuild. Keep his wording;
+  fix only clear typos and list them.
 * Render every page and look at it before handing a guide over: nothing stranded at the foot of
   a page.
 

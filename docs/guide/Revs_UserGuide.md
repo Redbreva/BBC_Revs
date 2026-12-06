@@ -1,21 +1,16 @@
 ---
-title: Acornsoft Revs
-subtitle: "macOS Native Edition, version 3.00: User Guide"
+title: Revs
+subtitle: Acornsoft Revs for macOS, version 3.00
+cover: ../04_bbc_silverstone.png
+cover_alt: Silverstone on the original BBC screen
+palette: 7A1010 C62828 FBE3E3
 ---
 
-A native Mac version of Geoff Crammond's **Revs**, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of Revs+.
+A native macOS recreation of Geoff Crammond’s 1985 Acornsoft BBC Micro Formula 3 simulation Revs, with the five extra circuits of Revs+, built in Swift with Apple’s own AppKit, AVFoundation and GameController. No third-party code was used.
 
-It was built in Swift with Apple's own AppKit, AVFoundation and GameController. No third-party code was used.
+You drive a Formula 3 car round six British and German circuits, practising on your own or qualifying and racing against nineteen computer drivers. Play with the original BBC Model B Mode 5 graphics and sound, exactly as it was back in 1985, or switch at any time to a Hi-Res cockpit view with a realistic engine sound.
 
-NOTE: The original game's files can't be included (they are © Acornsoft), so the first time it starts the app asks before downloading them (see The Game Data).
-
-The aim of the game is to drive a Formula 3 car round six British and German circuits. You can practise on your own, or qualify and race against nineteen computer drivers in a race on any of the included circuits.
-
-If you want a healthy dose of nostalgia, you can play with the original BBC Model B Mode 5 graphics and sound, exactly as it was back in 1985. However if your taste is for something a little more contemporary, you can switch at any time to a Hi-Res cockpit view with a realistic engine sound.
-
-```{=openxml}
-<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr></w:p>
-```
+NOTE: The original game’s files can’t be included (they are © Acornsoft), so the first time it starts the app asks before downloading them (see The Game Data).
 
 # Background
 
@@ -31,32 +26,15 @@ This version is not a re-imagining. All of the original's 231 6502 routines were
 
 That conversion was released in Python (versions 1.00 to 2.10), then converted to Rust (the 2.10 Rust app). Version 3.00 is a native Mac app in Swift, checked to give identical logs of memory, picture, registers, timing, sound and every picture the window can show. Some additional features have been added that were not in the original – Hi-Res graphics and a map overview, for example.
 
+\pagebreak
+
 # Gallery
 
-| The Revs+ loading screen | Choosing a circuit |
-|:---:|:---:|
-| ![](../00_loading_screen.png){width=3.1in} | ![](../01_track_menu.png){width=3.1in} |
-
-| Practice or competition | Setting the wings in the pits |
-|:---:|:---:|
-| ![](../02_bbc_main_menu.png){width=3.1in} | ![](../03_bbc_pits.png){width=3.1in} |
-
-| Silverstone, the original BBC screen | Silverstone in Hi-Res, with the map |
-|:---:|:---:|
-| ![](../04_bbc_silverstone.png){width=3.1in} | ![](../05_hires_silverstone_map.png){width=3.1in} |
-
-| Brands Hatch in Hi-Res | Brands Hatch on the BBC screen |
-|:---:|:---:|
-| ![](../06_hires_brands_hatch_map.png){width=3.1in} | ![](../07_bbc_brands_hatch_map.png){width=3.1in} |
-
-| The Nürburgring in Hi-Res | On pole for a race |
-|:---:|:---:|
-| ![](../08_hires_nurburgring_map.png){width=3.1in} | ![](../09_bbc_race_grid.png){width=3.1in} |
-
-| Racing in Hi-Res | The map shows every driver in a race |
-|:---:|:---:|
-| ![](../10_hires_race.png){width=3.1in} | ![](../11_hires_race_map.png){width=3.1in} |
-
+| ![The Revs+ loading screen](../00_loading_screen.png) | ![Choosing a circuit](../01_track_menu.png) | ![Practice or competition](../02_bbc_main_menu.png) |
+|---|---|---|
+| ![Setting the wings in the pits](../03_bbc_pits.png) | ![Silverstone, the original BBC screen](../04_bbc_silverstone.png) | ![Silverstone in Hi-Res, with the map](../05_hires_silverstone_map.png) |
+| ![Brands Hatch in Hi-Res](../06_hires_brands_hatch_map.png) | ![Brands Hatch on the BBC screen](../07_bbc_brands_hatch_map.png) | ![The Nürburgring in Hi-Res](../08_hires_nurburgring_map.png) |
+| ![On pole for a race](../09_bbc_race_grid.png) | ![Racing in Hi-Res](../10_hires_race.png) | ![The map shows every driver in a race](../11_hires_race_map.png) |
 
 # Getting Started
 
@@ -78,6 +56,8 @@ The Revs+ loading screen comes first; press any key to skip it. On the track men
 
 The picture is the BBC's own split screen: two lines of text (lap times, or your race position and the drivers either side of you) over the view from the cockpit, with the rev counter, the gear, the tyres and the mirrors. Under it is the **key strip**, a row of buttons for the game's shifted keys and the window's own switches; each shows its key, and clicking it presses that key. The window keeps its proportions when you resize it; **⌘F** (or the green button) gives full screen.
 
+\pagebreak
+
 # Controls
 
 ## Driving
@@ -93,9 +73,7 @@ Every key of the 1985 original works, with Mac alternatives on top.
 | Gear up / down | **Q** / **Tab** |
 | Start the engine | **T** (hold until it catches) |
 
-```{=openxml}
-<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
-```
+\blank
 
 ## The Shifted Keys
 
@@ -110,14 +88,14 @@ The original reads its function keys only with SHIFT held. Here **⇧** and a di
 | Retire from the race | **⇧7** |
 | Restart the game | **⇧→** |
 
-```{=openxml}
-<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
-```
+\blank
 
 ## Menus
 
 - **1**, **2**, **3** (or the keypad) choose an option; **Space** or **Return** continues.
 - Type names and numbers (wing settings, the number of drivers); **Return** finishes, **⌫** rubs out.
+
+\pagebreak
 
 ## The Window
 
@@ -130,9 +108,7 @@ The original reads its function keys only with SHIFT held. Here **⇧** and a di
 | Full screen | **⌘F** |
 | Quit | **⌘Q** |
 
-```{=openxml}
-<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
-```
+\blank
 
 ## Xbox and PlayStation Controllers
 
@@ -148,11 +124,11 @@ A controller is presented to the game as the BBC's analogue joystick, so the ste
 | Triangle / Y | Start the engine |
 | Options / Menu | Space |
 
-```{=openxml}
-<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr></w:p>
-```
+\blank
 
 On the BBC the fire button changes up at full throttle and down otherwise; the gear buttons do that for you.
+
+\pagebreak
 
 # Playing Revs
 

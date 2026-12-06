@@ -32,7 +32,7 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 All are on the [Releases](../../releases) page. The app is ad hoc signed, not notarised: the first time, right-click **Revs.app** and choose **Open** (or allow it in **System Settings › Privacy & Security**).
 
-A full illustrated guide is in [`Revs_UserGuide.docx`](Revs_UserGuide.docx). The controls are also in [`docs/CONTROLS.md`](docs/CONTROLS.md).
+A full illustrated guide, `Revs_UserGuide.pdf`, is packed beside the app in the release downloads (from the next release on). The controls are also in [`docs/CONTROLS.md`](docs/CONTROLS.md).
 
 ### The game data
 
@@ -90,7 +90,7 @@ Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (s
 
 The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
 
-The user guide is built from `docs/guide/Revs_UserGuide.md` by `docs/guide/build_guide.sh` (pandoc, with the styles in `docs/guide/reference.docx`). Make changes to the wording or layout in the Markdown and rebuild, not in the `.docx`, or the next build will lose them.
+The guide is built from `docs/guide/Revs_UserGuide.md` by `python3 docs/guide/build_guide.py` (it needs `wordcraft-cli`, and Swift to check the page layout): the PDF is not kept in the repository, and `./package_release.sh` rebuilds it.
 
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 

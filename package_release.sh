@@ -2,6 +2,7 @@
 # Builds "Revs.app" and packages it for a GitHub release:
 #   ~/Developer/Builds/BBC_Revs/dist/Revs-<version>-macOS-arm64.dmg, .zip and
 #   SHA256SUMS-<version>.txt (outside iCloud Drive; REVS_BUILD_DIR to change it)
+# Both downloads hold the app and its PDF user guide, built here from docs/guide/.
 # Usage: ./package_release.sh 3.00
 # Packaged from a signed copy outside iCloud Drive, so no extended attributes
 # get into the archives.
@@ -16,15 +17,19 @@ OUT="$(mktemp -d)"
 
 REVS_BUNDLE_OUT="$OUT" ./bundle_app.sh
 
+# The user guide is built, not kept in git: it goes beside the app in both downloads.
+python3 docs/guide/build_guide.py
+GUIDE="Revs_UserGuide.pdf"
+
 mkdir -p "$DIST"
 rm -f "$DIST/${NAME}.zip" "$DIST/${NAME}.dmg" "$DIST/SHA256SUMS-${VERSION}.txt"
-(cd "$OUT" && ditto -c -k --norsrc --keepParent "Revs.app" "$DIST/${NAME}.zip")
-
 STAGE="$OUT/stage"
-mkdir -p "$STAGE"
-ditto --norsrc --noextattr "$OUT/Revs.app" "$STAGE/Revs.app"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Revs ${VERSION}" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$DIST/${NAME}.dmg" >/dev/null
+mkdir -p "$STAGE/$NAME"
+ditto --norsrc --noextattr "$OUT/Revs.app" "$STAGE/$NAME/Revs.app"
+cp "$GUIDE" "$STAGE/$NAME/"
+(cd "$STAGE" && ditto -c -k --norsrc --noextattr --keepParent "$NAME" "$DIST/${NAME}.zip")
+ln -s /Applications "$STAGE/$NAME/Applications"
+hdiutil create -volname "Revs ${VERSION}" -srcfolder "$STAGE/$NAME" -ov -format UDZO -fs HFS+ "$DIST/${NAME}.dmg" >/dev/null
 rm -rf "$OUT"
 
 (cd "$DIST" && shasum -a 256 "${NAME}.dmg" "${NAME}.zip" > "SHA256SUMS-${VERSION}.txt")

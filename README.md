@@ -32,8 +32,6 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 All are on the [Releases](../../releases) page. The app is ad hoc signed, not notarised: the first time, right-click **Revs.app** and choose **Open** (or allow it in **System Settings › Privacy & Security**).
 
-A full illustrated guide, `Revs_UserGuide.pdf`, is packed beside the app in the release downloads (from the next release on). The controls are also in [`docs/CONTROLS.md`](docs/CONTROLS.md).
-
 ### The game data
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
@@ -59,6 +57,8 @@ The original game's files are not in this repository or the app: the game is cop
 
 ## Controls
 
+Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
+
 - **Driving** (the BBC's keys, with Mac alternatives): `S` or `↑` throttle · `A` or `↓` brake · `L` `;` or `←` `→` steer (hold `Space` to steer faster) · `Q` gear up · `Tab` gear down · `T` start the engine
 - **Shifted keys** (`⇧` and a digit stands for SHIFT and that BBC function key): `P` pause and resume · `⇧0` pit stop · `⇧1` / `⇧2` keyboard / joystick · `C` CAS on and off · `⇧7` retire · `⇧→` restart the game
 - **Menus**: `1` to `6` to choose · `Space` or `Return` to continue · type names and numbers, `Return` to finish, `⌫` to rub out
@@ -78,6 +78,12 @@ The original game's files are not in this repository or the app: the game is cop
 - The Pro self-driver has run off twice at the Nürburgring in a window run (the headless lap test laps it cleanly), as in v2.10.
 - The self-driver does not know about the other cars: use it in practice.
 
+## User Guide
+
+The illustrated user guide, `Revs_UserGuide.pdf`, is packed beside the app in the release downloads (from the next release on).
+
+It is built from `docs/guide/Revs_UserGuide.md` by `python3 docs/guide/build_guide.py` (it needs `wordcraft-cli`, and Swift to check the page layout). Edit the Markdown, not the PDF: the PDF is not kept in the repository, and `./package_release.sh` rebuilds it.
+
 ## Building & Testing
 
 ```zsh
@@ -90,8 +96,17 @@ Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (s
 
 The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
 
-The guide is built from `docs/guide/Revs_UserGuide.md` by `python3 docs/guide/build_guide.py` (it needs `wordcraft-cli`, and Swift to check the page layout): the PDF is not kept in the repository, and `./package_release.sh` rebuilds it.
-
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 
 *Revs* is copyright Acornsoft (1985), written by Geoff Crammond. The annotated source this version was converted from is by Mark Moxon.
+
+## Project Structure
+
+| Path | What |
+|---|---|
+| `Sources/RevsCore/` | The game, its Hi-Res view, the data installer and the scripted trace (file by file in [AGENTS.md](AGENTS.md)) |
+| `Sources/RevsApp/` | The Mac app: window, keys, controllers, the icon and `--snapshot` |
+| `Tests/RevsCoreTests/` | The trace tests (the proof) and the data-installer tests |
+| `CONTROLS.md` | Every key and controller button |
+| `docs/` | The gallery pictures, and `guide/` (the user guide's source) |
+| `bundle_app.sh`, `run_tests.sh`, `package_release.sh` | Build the app, run the tests, make the release downloads |

@@ -42,7 +42,8 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace` |
 | `Tests/RevsCoreTests/` | `TraceTests` (the proof) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
-| `docs/` | The README gallery (`00`-`11` PNGs), `CONTROLS.md`, and `guide/` (the user guide's source) |
+| `CONTROLS.md` | Every key and controller button |
+| `docs/` | The README gallery (`00`-`11` PNGs) and `guide/` (the user guide's source) |
 | `REFERENCE/` | Mark Moxon's disassembly, the original binaries and fonts. Git-ignored, **never commit it** |
 
 The game data (ten files, about 39 KB) is never in the repo or the app: the app fetches it into
@@ -79,7 +80,7 @@ map and key strip pictures.
 ./run_tests.sh                  # swift test -c release
 ./bundle_app.sh                 # Revs.app, ad hoc signed
 open ~/Developer/Builds/BBC_Revs/Revs.app
-./package_release.sh 3.01       # dist/Revs-3.01-macOS-arm64.dmg, .zip, SHA256SUMS-3.01.txt
+./package_release.sh 3.01       # dist/Revs-v3.01-macOS-arm64.dmg, .zip, SHA256SUMS-v3.01.txt
 ```
 
 * **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced

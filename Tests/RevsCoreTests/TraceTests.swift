@@ -11,13 +11,13 @@ import XCTest
 /// Rust logs; the full 3,600-frame logs (7,200) were compared line by line.
 final class TraceTests: XCTestCase {
     static let expected: [String: String] = [
-        "BrandsHatch": "284f6f80a0b5bd1807c66a9dc286454906a53a4843b1a60216c09d0bdfd0baa7",
-        "DoningtonPark": "61b19eafe42b1d05fe2ed26b1c12ab1fb2d79d590fcd0760524852fb99afbe71",
-        "Nurburgring": "2ce17b428e28e44ec999acf00ba2ef3fb78f6ab024f9431d8b7a1d16d421f5ef",
-        "OultonPark": "57542eddaa171841d89a3ec990f63dada2b8610f22d2821cd3bb53f68563a7d6",
-        "Silverstone": "9e335861087759a2811172bf16baaa0d4d3cc9f92fa2b3a32d759e8d4d24beb0",
-        "Silverstone_comp": "e30d95941b421f74f08a39b0c7ab2d4f78e8228e1b4c2f2d609aad31a98488c2",
-        "Snetterton": "7a99a96ee6d140a3cd8e6f5e09268d5aa68e80fd571a49deeaeb3cb0088f720d",
+        "BrandsHatch": "728cd66c58edb1885c683c6af7621d470ee600cd849ababc6b8d8703a7bd51b8",
+        "DoningtonPark": "461f1ed641fdb30d25078695387875474983009209b10ae8ba4efa9eb3f079e2",
+        "Nurburgring": "c5f23e6ed6124fd8ea21b8252e92f996624b98390707f2a1cd98d43b62c82fb1",
+        "OultonPark": "5531062b1576c756492688f8d76de4dd16ed98bc2ba84048cc178e83c1810a5b",
+        "Silverstone": "66645977ca8166fb3bd2d29a6c4ca572aab99371f4c67d0d3e8873cbe33b1c36",
+        "Silverstone_comp": "34571e9c4c777a1da2c832b439286e941ed7b84a0101910513574291ac7e6631",
+        "Snetterton": "2d94695fa58c7b86c909616ea3a7a2133f0f8fbbb9ece1215444fcb6600dff4b",
     ]
 
     func testMatchesRust() throws {

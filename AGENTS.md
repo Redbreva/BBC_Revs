@@ -8,12 +8,13 @@ and the rules Mark works by.
 A native Mac app (Swift, AppKit, AVFoundation, GameController, no third-party code) of Geoff
 Crammond's *Revs* (Acornsoft, 1985, BBC Micro), with the five Revs+ circuits, a Hi-Res view (F12),
 a track map (M), a self-driving tutorial (D) and computer assisted steering (C). Released as
-**v3.00** (4 December 2026).
+**v3.00** (4 December 2026); **v3.01** (9 December 2026) restyled the key strip.
 
 It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.01` | The key strip restyled to match Manic Miner and Sentinel; the game unchanged (section 3) |
 | `v3.00` | This Swift app, proved identical to the Rust version (section 3) |
 | `v2.10-rust` | The Rust app, converted from the Python and proved against it routine by routine (`RUST/`) |
 | `v1.00` to `v2.10` | The Python version (`PYTHON/`): every one of the original's 231 6502 routines transliterated, same name, same 64K memory map, and proved against the original binary by running both from the same state (`PYTHON/tools/verify.py`). Its old AGENTS.md has the full method, the mistakes made, and the Hi-Res design notes |
@@ -68,6 +69,11 @@ map and key strip pictures.
   acceptable for a deliberate, agreed change, and then it belongs behind a switch in
   `Extras.swift`. Never update the pinned hashes to make a failure go away; say what changed and
   why, and ask Mark first. Never weaken a check.
+* In 3.01 (9 December 2026) the key strip was restyled (`KeyStrip.swift`: colours, rounded bevelled
+  buttons, layout margins; same button order, centres and spacing). Its picture is in every log
+  line, so all seven pinned hashes changed, and Mark agreed to re-pin them. Nothing else changed:
+  the strip code only reads the game's state. From 3.01 the logs' strip pictures no longer match
+  the Rust version's; the rest of each line still does.
 * Window furniture (the key strip, resizing, key mapping, menus) lives in `RevsApp` and needs no
   switch, but anything visual or audible still needs Mark's hands-on check.
 * `InstallTests` checks the installer against the files in `REFERENCE/` through file URLs. **Never

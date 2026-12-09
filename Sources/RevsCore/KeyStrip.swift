@@ -3,14 +3,19 @@
 
 import Foundation
 
-private let BG: UInt32 = 0x0014_1418
-private let BORDER: UInt32 = 0x0032_323C
-private let BTN_BG: UInt32 = 0x0024_242E
-private let BTN_HOVER: UInt32 = 0x0034_3444
-private let BTN_ACTIVE: UInt32 = 0x009E_1818
-private let CAP_RED: UInt32 = 0x00D8_2828
-private let TEXT_WHITE: UInt32 = 0x00EC_ECEC
-private let TEXT_DIM: UInt32 = 0x0078_7884
+// The look of Manic Miner's and Sentinel's strip: red bevelled keys on a dark bar, the key in
+// cream and its labels in white. A key that is on is blue; one that cannot be used is dimmed.
+private let BG: UInt32 = 0x001C_1A18
+private let TOP_LINE: UInt32 = 0x006E_6252
+private let OUTLINE: UInt32 = 0x000C_0A0A
+private let RED: (UInt32, UInt32, UInt32) = (0x00BA_2416, 0x00E1_4C38, 0x0070_100A)        // base, top bevel, bottom bevel
+private let RED_HOVER: (UInt32, UInt32, UInt32) = (0x00DA_3422, 0x00F8_6C56, 0x0070_100A)
+private let BLUE: (UInt32, UInt32, UInt32) = (0x002C_84C8, 0x006E_C3FF, 0x0014_4473)
+private let BLUE_HOVER: (UInt32, UInt32, UInt32) = (0x0040_9EE4, 0x006E_C3FF, 0x0014_4473)
+private let DIM: (UInt32, UInt32, UInt32) = (0x0046_2824, 0x005C_3832, 0x0028_0E0A)
+private let TEXT_CAP: UInt32 = 0x00FF_F0B9
+private let TEXT_WHITE: UInt32 = 0x00FF_FFFF
+private let TEXT_DIM: UInt32 = 0x008C_7870
 
 public struct StripButton {
     public var key_cap: String
@@ -51,12 +56,21 @@ public enum KeyStrip {
         ]
     }
 
+    /// Where button `i` of `count` sits (x, y, width, height in window pixels).
+    static func button_rect(_ i: Int, _ count: Int) -> (Int, Int, Int, Int) {
+        let margin = 8, gap = 4
+        let n = Swift.max(count, 1)
+        let bw = (WIN_W - 2 * margin - gap * (n - 1)) / n
+        return (margin + i * (bw + gap), GAME_H + 6, bw, STRIP_H - 12)
+    }
+
     public static func button_at(_ mx: Float, _ my: Float, _ count: Int) -> Int? {
         if my < Float(GAME_H) || my >= Float(GAME_H + STRIP_H) || mx < 0 || mx >= Float(WIN_W) { return nil }
-        let pad = 6
-        let slot_w = (WIN_W - pad * 2) / Swift.max(count, 1)
-        let idx = Swift.max(Int(mx) - pad, 0) / Swift.max(slot_w, 1)
-        return idx < count ? idx : nil
+        for i in 0 ..< count {
+            let (bx, by, bw, bh) = button_rect(i, count)
+            if Int(mx) >= bx && Int(mx) < bx + bw && Int(my) >= by && Int(my) < by + bh { return i }
+        }
+        return nil
     }
 
     /// The strip in the Revs+ loader: no game is running to take the keys, so
@@ -121,28 +135,37 @@ public enum KeyStrip {
         for (i, ch) in scalars.enumerated() { draw_char(&buf, mos_font, ch, x0 + i * 8, y0, color) }
     }
 
-    private static func draw_buttons(_ buf: inout [UInt32], _ mos_font: [UInt8], _ btns: [StripButton], _ hover: Int?, _ active: Int?) {
-        fill_rect(&buf, 0, GAME_H, WIN_W, STRIP_H, BG)
-        fill_rect(&buf, 0, GAME_H, WIN_W, 1, BORDER)
-        let pad = 6
-        let slot_w = (WIN_W - pad * 2) / Swift.max(btns.count, 1)
-        for (i, b) in btns.enumerated() {
-            let bx = pad + i * slot_w + 3
-            let bw = Swift.max(slot_w - 6, 0)
-            let by = GAME_H + 6
-            let bh = STRIP_H - 12
-            let bg = (i == active || b.active_on) ? BTN_ACTIVE : (i == hover && b.enabled) ? BTN_HOVER : BTN_BG
-            fill_rect(&buf, bx, by, bw, bh, bg)
-            fill_rect(&buf, bx, by, bw, 14, b.enabled ? CAP_RED : BORDER)
-            let fg = b.enabled ? TEXT_WHITE : TEXT_DIM
-            let cx = bx + bw / 2
-            draw_text_centered(&buf, mos_font, b.key_cap, cx, by + 3, TEXT_WHITE)
-            if b.label2.isEmpty {
-                draw_text_centered(&buf, mos_font, b.label1, cx, by + 26, fg)
-            } else {
-                draw_text_centered(&buf, mos_font, b.label1, cx, by + 20, fg)
-                draw_text_centered(&buf, mos_font, b.label2, cx, by + 33, fg)
+    /// A rectangle with rounded corners of radius `r`.
+    private static func fill_round_rect(_ buf: inout [UInt32], _ x0: Int, _ y0: Int, _ w: Int, _ h: Int, _ r: Int, _ color: UInt32) {
+        for dy in 0 ..< Swift.max(h, 0) {
+            let edge = Swift.min(dy, h - 1 - dy)
+            var inset = 0
+            if edge < r {
+                let d = Double(r) - Double(edge) - 0.5
+                inset = Int((Double(r) - (Double(r * r) - d * d).squareRoot()).rounded())
             }
+            fill_rect(&buf, x0 + inset, y0 + dy, w - 2 * inset, 1, color)
         }
     }
+
+    private static func draw_buttons(_ buf: inout [UInt32], _ mos_font: [UInt8], _ btns: [StripButton], _ hover: Int?, _ active: Int?) {
+        fill_rect(&buf, 0, GAME_H, WIN_W, STRIP_H, BG)
+        fill_rect(&buf, 0, GAME_H, WIN_W, 2, TOP_LINE)
+        for (i, b) in btns.enumerated() {
+            let (bx, by, bw, bh) = button_rect(i, btns.count)
+            let hovered = i == hover && b.enabled
+            let on = i == active || b.active_on
+            let (base, top, bottom) = !b.enabled ? DIM : on ? (hovered ? BLUE_HOVER : BLUE) : (hovered ? RED_HOVER : RED)
+            fill_round_rect(&buf, bx - 1, by - 1, bw + 2, bh + 2, 5, OUTLINE)
+            fill_round_rect(&buf, bx, by, bw, bh, 4, base)
+            fill_rect(&buf, bx + 2, by + 1, bw - 4, 2, top)
+            fill_rect(&buf, bx + 2, by + bh - 3, bw - 4, 2, bottom)
+            let cx = bx + bw / 2
+            draw_text_centered(&buf, mos_font, b.key_cap, cx, by + 5, b.enabled ? TEXT_CAP : TEXT_DIM)
+            let fg = b.enabled ? TEXT_WHITE : TEXT_DIM
+            draw_text_centered(&buf, mos_font, b.label1, cx, by + 20, fg)
+            if !b.label2.isEmpty { draw_text_centered(&buf, mos_font, b.label2, cx, by + 34, fg) }
+        }
+    }
+
 }

@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: Acornsoft Revs for macOS, version 3.00
+subtitle: Acornsoft Revs for macOS, version 3.01
 cover: ../04_bbc_silverstone.png
 cover_alt: Silverstone on the original BBC screen
 palette: 7A1010 C62828 FBE3E3
@@ -40,7 +40,7 @@ That conversion was released in Python (versions 1.00 to 2.10), then converted t
 
 ## Installing
 
-1. Download **Revs-3.00-macOS-arm64.dmg** (or the .zip) from the GitHub Releases page. The app needs a Mac with Apple silicon and macOS 14 or later.
+1. Download **Revs-v3.01-macOS-arm64.dmg** (or the .zip) from the GitHub Releases page. The app needs a Mac with Apple silicon and macOS 14 or later.
 2. Open the .dmg and drag **Revs** onto Applications.
 3. The app is signed but not notarised by Apple. The first time, right-click **Revs** and choose **Open**, then confirm. If macOS still refuses, open **System Settings › Privacy & Security** and click **Open Anyway**.
 
@@ -54,7 +54,7 @@ The Revs+ loading screen comes first; press any key to skip it. On the track men
 
 ## The Screen
 
-The picture is the BBC's own split screen: two lines of text (lap times, or your race position and the drivers either side of you) over the view from the cockpit, with the rev counter, the gear, the tyres and the mirrors. Under it is the **key strip**, a row of buttons for the game's shifted keys and the window's own switches; each shows its key, and clicking it presses that key. The window keeps its proportions when you resize it; **⌘F** (or the green button) gives full screen.
+The picture is the BBC's own split screen: two lines of text (lap times, or your race position and the drivers either side of you) over the view from the cockpit, with the rev counter, the gear, the tyres and the mirrors. Under it is the **key strip**, a row of buttons for the game's shifted keys and the window's own switches; each shows its key, and clicking it presses that key. A button that is switched on, such as CAS or the map, is blue, and one that can't be used just then is dimmed. The window keeps its proportions when you resize it; **⌘F** (or the green button) gives full screen.
 
 \pagebreak
 
@@ -169,7 +169,11 @@ Not sure where a bend goes, or how fast it can be taken? On the track, press **D
 
 On the BBC screen you hear the BBC's own sound chip, playing the game's own sound and envelope commands. In Hi-Res a realistic engine and starter motor replace the BBC's engine note, following the revs and the throttle; the tyre squeal stays the BBC's. The Mac's own volume keys set the volume.
 
-# What's New in v3.00
+# What's New in v3.01
+
+- **Restyled key strip**, matching the other games in the series: red bevelled keys, blue when switched on, dimmed when they can't be used. The game itself is unchanged.
+
+# What Was New in v3.00
 
 - **Native Swift app**: one small app with no Python or Rust runtime; it starts at once and keeps its proportions as the window is resized.
 - **Checked against v2.10**: seven scripted sessions (practice on all six circuits, and a Silverstone competition into the race, with the self-driver, Hi-Res, the map, the key strip and the sound all in use) give identical logs from the Swift and Rust versions for all 32,400 frames.

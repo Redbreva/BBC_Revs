@@ -3,13 +3,13 @@
 #   ~/Developer/Builds/BBC_Revs/dist/Revs-v<version>-macOS-arm64.dmg, .zip and
 #   SHA256SUMS-v<version>.txt (outside iCloud Drive; REVS_BUILD_DIR to change it)
 # Both downloads hold the app and its PDF user guide, built here from docs/guide/.
-# Usage: ./package_release.sh 3.00
+# Usage: ./package_release.sh 3.01
 # Packaged from a signed copy outside iCloud Drive, so no extended attributes
 # get into the archives.
 set -euo pipefail
 
 cd "$(dirname "$0")"
-VERSION="${1:-3.00}"
+VERSION="${1:-3.01}"
 BUILD_DIR="${REVS_BUILD_DIR:-$HOME/Developer/Builds/BBC_Revs}"
 DIST="$BUILD_DIR/dist"
 NAME="Revs-v${VERSION}-macOS-arm64"

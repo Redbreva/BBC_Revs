@@ -1,4 +1,4 @@
-# Acornsoft Revs (macOS Native Edition) — v3.00
+# Acornsoft Revs (macOS Native Edition) — v3.01
 
 A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, a 2 MB app. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
@@ -26,7 +26,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.00** | Native Swift app (this code) | `Revs-3.00-macOS-arm64.dmg` / `.zip` |
+| **v3.01** | Restyled key strip (this code) | `Revs-v3.01-macOS-arm64.dmg` / `.zip` |
+| **v3.00** | First native Swift app | `Revs-v3.00-macOS-arm64.dmg` / `.zip` |
 | **v2.10** | The Python version (needs Python 3) | `Revs-2.10.zip` |
 | **v2.10-rust** | The Rust app | on its own release page |
 
@@ -36,7 +37,14 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.00
+## What's New in v3.01
+
+- **Restyled key strip**, to match the other games in the series (Manic Miner, Sentinel): red bevelled keys with rounded corners on a dark bar, the key in cream and its labels in white. A button that is on (CAS, pause, the map, the self-driver, full screen, Hi-Res) is blue, and one that can't be used is dimmed.
+- **Updated gallery**, showing the new strip.
+
+The game is unchanged: only the strip's picture differs, so the proof tests' pinned hashes were updated for it.
+
+## What Was New in v3.00
 
 - **Native Swift App**: one small app with no Python or Rust runtime; it starts at once and keeps its proportions as the window is resized (`⌘F` for full screen).
 - **Proven Against v2.10**: seven scripted sessions (practice on all six circuits, and a Silverstone competition through qualifying into the race, with the self-driver, the Hi-Res view, the map, the key strip and the sound all in use) give a byte-for-byte identical log from the Swift and Rust versions for all 32,400 frames: all of memory, the picture, the registers and flags, the cycle clock, every sound command, the audio samples, and the BBC, Hi-Res, map and key strip pictures.
@@ -94,7 +102,7 @@ open ~/Developer/Builds/BBC_Revs/Revs.app
 
 Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (set `REVS_BUILD_DIR` to change it), so nothing is built inside iCloud Drive.
 
-The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.00` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
+The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.01` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
 
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 

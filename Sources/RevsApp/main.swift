@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let size = NSSize(width: WIN_W, height: WIN_H)
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Acornsoft REVS"
+        window.title = "Revs"
         window.collectionBehavior = [.fullScreenPrimary]
         window.contentAspectRatio = size
         window.contentMinSize = NSSize(width: WIN_W / 2, height: WIN_H / 2)
@@ -172,13 +172,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         a.addButton(withTitle: "Download")
         a.addButton(withTitle: "Quit")
         guard a.runModal() == .alertFirstButtonReturn else { NSApp.terminate(nil); return }
-        window.title = "Acornsoft REVS: downloading the game data…"
+        window.title = "Revs: downloading the game data…"
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try GameData.install(to: target)
                 let d = try GameData.load_from_dir(target, first)
                 DispatchQueue.main.async {
-                    self.window.title = "Acornsoft REVS"
+                    self.window.title = "Revs"
                     self.startGame(d)
                 }
             } catch {

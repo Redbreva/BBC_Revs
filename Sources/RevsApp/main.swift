@@ -1,4 +1,5 @@
 import AppKit
+import BBCController
 import RevsCore
 
 /// The game view: draws the latest picture, kept in proportion and centred,
@@ -30,6 +31,7 @@ final class GameView: NSView {
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(image, in: r)
         ctx.restoreGState()
+        app.drawControllerPill(in: ctx, size: bounds.size)
     }
 
     override func updateTrackingAreas() {
@@ -113,6 +115,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let options: (track: Track?, frames: UInt64?, sound: Bool)
     private var displayLink: CADisplayLink?
     private var shownSerial = -1
+    private lazy var controllerSession = BBCControllerSession(
+        monitor: sharedControllerMonitor,
+        allowedModes: [.keys, .joystick],
+        defaultsKey: "revs.controlMode"
+    )
+    private var lastPadConnected = false
+    private var lastTickTime: CFTimeInterval = 0
+    private var bannerText: String?
+    private var bannerTimer: Double = 0
+    private var bannerAccent: NSColor = .systemOrange
 
     init(track: Track?, frames: UInt64?, sound: Bool) {
         options = (track, frames, sound)
@@ -230,15 +242,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func tick(_ link: CADisplayLink) {
+        let dt = lastTickTime == 0 ? 1.0 / 60 : min(max(link.timestamp - lastTickTime, 0.0), 0.1)
+        lastTickTime = link.timestamp
+
         let r = readController()
+        let hasPad = (r != nil)
+        if hasPad && !lastPadConnected && !controllerSession.isJoystickActive {
+            controllerSession.selectMode(.joystick)
+        }
+        let prevLow = controllerSession.showLowBatteryBanner
+        let tick = controllerSession.tick(dt: dt, isPlaying: true, isPaused: false, allowBatteryPopup: true)
+        var bannerChanged = false
+        if tick.shouldAutoPause {
+            bannerText = "CONTROLLER DISCONNECTED"
+            bannerTimer = 4.5
+            bannerAccent = .systemOrange
+            bannerChanged = true
+        } else if tick.didReconnect {
+            bannerText = "CONTROLLER RECONNECTED"
+            bannerTimer = 3.0
+            bannerAccent = .systemGreen
+            bannerChanged = true
+        } else if !prevLow && controllerSession.showLowBatteryBanner {
+            bannerText = "CONTROLLER BATTERY LOW (\(controllerSession.lowBatteryToastPercent)%)"
+            bannerTimer = 4.5
+            bannerAccent = .systemOrange
+            bannerChanged = true
+        }
+        if bannerTimer > 0 {
+            bannerTimer = max(0, bannerTimer - dt)
+            if bannerTimer == 0 {
+                bannerText = nil
+                bannerChanged = true
+            }
+        }
+        lastPadConnected = hasPad
+
         let serial = shared.with { () -> Int in
             shared.pad = r
             return shared.frameSerial
         }
-        if serial != shownSerial {
+        if serial != shownSerial || bannerChanged {
             shownSerial = serial
             view.needsDisplay = true
         }
+    }
+
+    func drawControllerPill(in ctx: CGContext, size: CGSize) {
+        guard let text = bannerText else { return }
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ]
+        let attr = NSAttributedString(string: text, attributes: attrs)
+        let textSize = attr.size()
+        let padX: CGFloat = 16, padY: CGFloat = 8
+        let pillW = textSize.width + padX * 2
+        let pillH = textSize.height + padY * 2
+        let rect = CGRect(x: (size.width - pillW) * 0.5, y: 18, width: pillW, height: pillH)
+        let path = CGPath(roundedRect: rect, cornerWidth: pillH * 0.5, cornerHeight: pillH * 0.5, transform: nil)
+        ctx.saveGState()
+        ctx.setFillColor(NSColor(white: 0.06, alpha: 0.88).cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.setStrokeColor(bannerAccent.withAlphaComponent(0.95).cgColor)
+        ctx.setLineWidth(2)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
+        attr.draw(at: CGPoint(x: rect.minX + padX, y: rect.minY + padY))
     }
 }
 

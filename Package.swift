@@ -4,9 +4,18 @@ import PackageDescription
 let package = Package(
     name: "Revs",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.0.1"),
+    ],
     targets: [
         .target(name: "RevsCore", resources: [.copy("Resources")]),
-        .executableTarget(name: "RevsApp", dependencies: ["RevsCore"]),
+        .executableTarget(
+            name: "RevsApp",
+            dependencies: [
+                "RevsCore",
+                .product(name: "BBCController", package: "BBCGameKit"),
+            ]
+        ),
         .testTarget(name: "RevsCoreTests", dependencies: ["RevsCore"]),
     ]
 )

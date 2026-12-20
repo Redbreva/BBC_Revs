@@ -1,4 +1,5 @@
 import AVFoundation
+import BBCController
 import GameController
 import RevsCore
 
@@ -68,23 +69,23 @@ struct PadReading {
     var fire = false, starter = false, start = false, r1 = false, l1 = false
 }
 
+let sharedControllerMonitor = BBCControllerMonitor()
+
 /// The first connected controller with a full gamepad layout, read now
 /// (called on the main thread).
 func readController() -> PadReading? {
-    for c in GCController.controllers() {
-        guard let pad = c.extendedGamepad else { continue }
-        return PadReading(
-            steer: pad.leftThumbstick.xAxis.value,
-            throttle: pad.rightTrigger.value,
-            brake: pad.leftTrigger.value,
-            fire: pad.buttonA.isPressed,
-            starter: pad.buttonY.isPressed,
-            start: pad.buttonMenu.isPressed,
-            // Circle (B) and Square (X) change gear too, as R1 and L1
-            r1: pad.rightShoulder.isPressed || pad.buttonB.isPressed,
-            l1: pad.leftShoulder.isPressed || pad.buttonX.isPressed)
-    }
-    return nil
+    sharedControllerMonitor.refreshController()
+    guard let pad = sharedControllerMonitor.extendedGamepad else { return nil }
+    return PadReading(
+        steer: pad.leftThumbstick.xAxis.value,
+        throttle: pad.rightTrigger.value,
+        brake: pad.leftTrigger.value,
+        fire: pad.buttonA.isPressed,
+        starter: pad.buttonY.isPressed,
+        start: pad.buttonMenu.isPressed,
+        // Circle (B) and Square (X) change gear too, as R1 and L1
+        r1: pad.rightShoulder.isPressed || pad.buttonB.isPressed,
+        l1: pad.leftShoulder.isPressed || pad.buttonX.isPressed)
 }
 
 /// A controller presented to the game as the BBC's analogue joystick, as

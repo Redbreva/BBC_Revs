@@ -5,7 +5,7 @@ let package = Package(
     name: "Revs",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.0.1"),
+        .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.1.1"),
     ],
     targets: [
         .target(name: "RevsCore", resources: [.copy("Resources")]),

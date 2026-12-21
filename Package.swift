@@ -14,6 +14,7 @@ let package = Package(
             dependencies: [
                 "RevsCore",
                 .product(name: "BBCController", package: "BBCGameKit"),
+                .product(name: "BBCIconMask", package: "BBCGameKit"),
             ]
         ),
         .testTarget(name: "RevsCoreTests", dependencies: ["RevsCore"]),

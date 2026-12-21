@@ -25,17 +25,26 @@ chmod +x "$APP/Contents/MacOS/RevsApp"
 # The core's resources (dashboard art, racing lines, circuits)
 cp -R "$(dirname "$BIN")/Revs_RevsCore.bundle" "$APP/Contents/Resources/"
 
-ICONSET="$WORK/AppIcon.iconset"
-mkdir -p "$ICONSET"
-"$BIN" --icon "$ICONSET/icon_512x512.png"
-for sz in 16 32 128 256; do
-    sips -z $sz $sz "$ICONSET/icon_512x512.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-    sz2=$((sz * 2))
-    sips -z $sz2 $sz2 "$ICONSET/icon_512x512.png" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-done
-cp "$ICONSET/icon_512x512.png" "$ICONSET/icon_512x512@2x.png"
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-rm -rf "$ICONSET"
+mkdir -p assets
+REFRAME="$HOME/Developer/BBCGameKit/Tools/reframe_icon.swift"
+if [[ -f "assets/AppIcon_artwork.png" && -f "$REFRAME" ]]; then
+    swift "$REFRAME" "assets/AppIcon_artwork.png" "assets/AppIcon.png"
+elif [[ ! -f "assets/AppIcon.png" || "Sources/RevsApp/Icon.swift" -nt "assets/AppIcon.png" || "$BIN" -nt "assets/AppIcon.png" ]]; then
+    "$BIN" --icon "assets/AppIcon.png"
+fi
+
+if [[ ! -f "assets/AppIcon.icns" || "assets/AppIcon.png" -nt "assets/AppIcon.icns" ]]; then
+    ICONSET="$WORK/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for sz in 16 32 128 256 512; do
+        sips -s format png -z "$sz" "$sz" "assets/AppIcon.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+        sz2=$((sz * 2))
+        sips -s format png -z "$sz2" "$sz2" "assets/AppIcon.png" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "assets/AppIcon.icns"
+    rm -rf "$ICONSET"
+fi
+cp "assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

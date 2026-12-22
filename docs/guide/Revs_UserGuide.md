@@ -55,7 +55,7 @@ Choose **2** for a Formula 3 championship. Enter the drivers’ names and pick a
 
 ## Pit Stops, Retiring, and Pause
 
-- **⇧0** calls for a pit stop; **⇧7** retires from the race; **P** pauses and resumes.
+- **⇧0** calls for a pit stop; **⇧7** retires from the race; **P** pauses and resumes. If your controller disconnects while you are driving, the game pauses itself; press **P** to carry on.
 
 ## Computer Assisted Steering (CAS)
 

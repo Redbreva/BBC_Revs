@@ -12,6 +12,11 @@ final class Shared {
     var pad: PadReading?
     var fullScreen = false
     var changeTrack = false
+    /// The controller is driving on the track, so losing it should pause the game
+    var padDriving = false
+    var paused = false
+    /// Set to pause the game (the controller has gone)
+    var autoPause = false
     var frame = [UInt32](repeating: 0, count: WIN_W * WIN_H)
     var frameSerial = 0
 
@@ -177,13 +182,16 @@ final class Game {
         var suppress_enter_space = false
         var suppress_enter_in_buffer = false
         var auto_driver: AutoDriver?
+        // Frames left to go on asking for a pause
+        var pause_frames = 0
         let track_map = TrackMap()
         let hires_renderer = HiResRenderer()
         var next_tick = CFAbsoluteTimeGetCurrent() + framePeriod
         var change_track = false
         let maxFrames = self.maxFrames
         _ = takeInput()
-        shared.with { shared.changeTrack = false }
+        shared.with { shared.changeTrack = false; shared.autoPause = false }
+        defer { shared.with { shared.padDriving = false; shared.paused = false } }
 
         let on_frame: FrameCallback = { [self] g, h, snap in
             let on_track = snap.end_ula_ctrl & 0x02 == 0
@@ -221,6 +229,15 @@ final class Game {
                 shared.changeTrack = false
                 return (shared.fullScreen, t)
             }
+            let paused_now = on_track && g.m[Sym.configPause] & 0x80 != 0
+            let joystick_mode = g.m[Sym.configJoystick] & 0x80 != 0
+            shared.with {
+                shared.paused = paused_now
+                shared.padDriving = on_track && !paused_now && joystick_mode && auto_driver == nil
+                if shared.autoPause { pause_frames = 100 }
+                shared.autoPause = false
+            }
+            if paused_now || !on_track { pause_frames = 0 }
             if wantTracks {
                 change_track = true
                 return false
@@ -275,6 +292,13 @@ final class Game {
             if let (iks, rem, idx) = strip_inject {
                 for ik in iks { h.keys_down.insert(ik) }
                 strip_inject = rem - 1 == 0 ? nil : (iks, rem - 1, idx)
+            }
+
+            // SHIFT+f3 until the game has paused: it reads one shifted key at a time, and
+            // the pad asks for the keyboard (SHIFT+f1) as soon as the controller goes
+            if pause_frames > 0 {
+                pause_frames -= 1
+                h.keys_down.formUnion([1, 106])
             }
 
             let pressed = pressedAll.map { $0.0 }

@@ -247,19 +247,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let r = readController()
         let hasPad = (r != nil)
-        if hasPad && !lastPadConnected && !controllerSession.isJoystickActive {
+        // The first connection picks the controller; after a drop-out the session goes back to it itself
+        if hasPad && !lastPadConnected && !controllerSession.preferredJoystick {
             controllerSession.selectMode(.joystick)
         }
         let prevLow = controllerSession.showLowBatteryBanner
-        let tick = controllerSession.tick(dt: dt, isPlaying: true, isPaused: false, allowBatteryPopup: true)
+        let (driving, paused) = shared.with { (shared.padDriving, shared.paused) }
+        let tick = controllerSession.tick(dt: dt, isPlaying: driving, isPaused: paused, allowBatteryPopup: true)
         var bannerChanged = false
         if tick.shouldAutoPause {
+            shared.with { shared.autoPause = true }
+            bannerText = "CONTROLLER DISCONNECTED - PRESS P TO CARRY ON"
+            bannerTimer = 8
+            bannerAccent = .systemOrange
+            bannerChanged = true
+        } else if tick.modeChanged && !tick.didReconnect {
             bannerText = "CONTROLLER DISCONNECTED"
             bannerTimer = 4.5
             bannerAccent = .systemOrange
             bannerChanged = true
         } else if tick.didReconnect {
-            bannerText = "CONTROLLER RECONNECTED"
+            bannerText = paused ? "CONTROLLER RECONNECTED - PRESS P TO CARRY ON" : "CONTROLLER RECONNECTED"
             bannerTimer = 3.0
             bannerAccent = .systemGreen
             bannerChanged = true

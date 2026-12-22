@@ -118,9 +118,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var controllerSession = BBCControllerSession(
         monitor: sharedControllerMonitor,
         allowedModes: [.keys, .joystick],
-        defaultsKey: "revs.controlMode"
+        defaultsKey: "revs.controlMode",
+        selectsControllerOnConnect: true
     )
-    private var lastPadConnected = false
     private var lastTickTime: CFTimeInterval = 0
     private var bannerText: String?
     private var bannerTimer: Double = 0
@@ -246,11 +246,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastTickTime = link.timestamp
 
         let r = readController()
-        let hasPad = (r != nil)
-        // The first connection picks the controller; after a drop-out the session goes back to it itself
-        if hasPad && !lastPadConnected && !controllerSession.preferredJoystick {
-            controllerSession.selectMode(.joystick)
-        }
         let prevLow = controllerSession.showLowBatteryBanner
         let (driving, paused) = shared.with { (shared.padDriving, shared.paused) }
         let tick = controllerSession.tick(dt: dt, isPlaying: driving, isPaused: paused, allowBatteryPopup: true)
@@ -266,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             bannerTimer = 4.5
             bannerAccent = .systemOrange
             bannerChanged = true
-        } else if tick.didReconnect {
+        } else if tick.didReconnect && tick.afterDropOut {
             bannerText = paused ? "CONTROLLER RECONNECTED - PRESS P TO CARRY ON" : "CONTROLLER RECONNECTED"
             bannerTimer = 3.0
             bannerAccent = .systemGreen
@@ -284,7 +279,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 bannerChanged = true
             }
         }
-        lastPadConnected = hasPad
 
         let serial = shared.with { () -> Int in
             shared.pad = r

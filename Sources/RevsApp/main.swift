@@ -383,6 +383,18 @@ if let path = arg("--icon") {
     Icon.write(to: path)
     exit(0)
 }
+if let i = args.firstIndex(of: "--views"), i + 4 < args.count, let t = track_from_name(args[i + 2]) {
+    Snapshot.views(args[i + 1], t, Int(args[i + 3])!, Int(args[i + 4])!)
+    exit(0)
+}
+if let i = args.firstIndex(of: "--race-sound"), i + 3 < args.count {
+    Snapshot.raceSound(args[i + 1], UInt64(args[i + 2])!, UInt64(args[i + 3])!)
+    exit(0)
+}
+if let dir = arg("--survey") {
+    TrackSurvey.run(dir)
+    exit(0)
+}
 if let dir = arg("--snapshot") {
     Snapshot.run(dir)
     Snapshot.menus(dir, checks: false)

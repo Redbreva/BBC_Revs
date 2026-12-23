@@ -136,11 +136,11 @@ A connected controller acts as the BBC’s analogue joystick using the original�
 
 ## BBC Mode and Hi-Res
 
-**F12** switches at any time, on any screen, between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. The title, the menus and the pits have Hi-Res screens of their own, worked by keyboard, mouse or controller; BBC mode keeps the originals. The first time you play, the game starts in the BBC picture; after that it starts in whichever you used last.
+**F12** switches at any time, on any screen, between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. The trees, grandstands, and pit buildings beside the track are an addition of this edition, for the view only: they have no effect on the driving. The title, the menus and the pits have Hi-Res screens of their own, worked by keyboard, mouse or controller; BBC mode keeps the originals. The first time you play, the game starts in the BBC picture; after that it starts in whichever you used last.
 
 ## Sound
 
-In BBC mode you hear the original BBC sound chip tones and envelopes. In Hi-Res, a realistic four-cylinder engine and starter motor follow the revs and throttle while retaining the classic tyre squeal. Volume follows your Mac’s system volume.
+In BBC mode you hear the original BBC sound chip tones and envelopes. In Hi-Res, a realistic four-cylinder engine and starter motor follow the revs and throttle while retaining the classic tyre squeal. In a race you also hear the nearest cars, up to three at a time: louder as they come closer, and to the left or right of you. Volume follows your Mac’s system volume.
 
 ## Saved Game Data
 

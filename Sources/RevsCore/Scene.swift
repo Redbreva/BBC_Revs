@@ -57,6 +57,10 @@ struct Scene {
     var mirrors: [UInt8: (UInt8, UInt8)?] = [:]
     var text: [TextPos: UInt8] = [:]
     var dashboard = DashboardState()
+    /// Where it was all seen from (the scenery is drawn from here too)
+    var eye = Eye()
+    /// A new number each time a view is shown
+    var serial = 0
 }
 
 /// `DrawTrack`: a pass starts drawing the track view (text and mirrors carry over).
@@ -64,6 +68,7 @@ func new_pass(_ g: GameState) {
     var s = Scene()
     s.text = g.scene.text
     s.mirrors = g.scene.mirrors
+    s.eye = Eye(g.m)
     g.scene = s
 }
 
@@ -124,6 +129,8 @@ func character(_ g: GameState, _ code: UInt8) {
     g.scene.text[TextPos(x: g.m[S.xCursor], y: g.m[S.yCursor])] = code
 }
 
+private var scenes_shown = 0
+
 /// `DrawTrackView`: the pass goes on the screen.
 func show(_ g: GameState) {
     g.scene.background = g.m[S.backgroundColour ..< S.backgroundColour + 80]
@@ -133,5 +140,7 @@ func show(_ g: GameState) {
         steering: (g.m[S.steeringHi], g.m[S.steeringLo]),
         assist: g.m[S.configAssist] & 0x80 != 0, engine: g.m[S.engineStatus] & 0x80 != 0,
         lights: (g.m[S.raceStarted], g.m[S.raceStarting]))
+    scenes_shown += 1
+    g.scene.serial = scenes_shown
     g.scene_shown = g.scene
 }

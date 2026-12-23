@@ -70,6 +70,73 @@ enum Snapshot {
         write(ctx.makeImage()!, URL(fileURLWithPath: out))
     }
 
+    /// Twelve views round a circuit in Hi-Res, every `step` segments from `first`, on one sheet (`--views <png> <track> <first> <step>`)
+    static func views(_ out: String, _ track: Track, _ first: Int, _ step: Int) {
+        let c = Composer(try! GameData.load(track))
+        let tw = 640, th = 432, cols = 3, rows = 4
+        let ctx = CGContext(data: nil, width: tw * cols, height: th * rows, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.interpolationQuality = .medium
+        var n = 0, spent = 0.0, worst = 0.0
+        TrackSurvey.views(track, first, step, cols * rows) { seg, g, snap in
+            let t = CFAbsoluteTimeGetCurrent()
+            c.hr.render(g, c.data.mos_font, &c.win)
+            let took = CFAbsoluteTimeGetCurrent() - t
+            spent += took
+            worst = Swift.max(worst, took)
+            guard let img = c.compose(g, snap, hires: true, map: true, level: nil) else { return }
+            ctx.draw(img, in: CGRect(x: (n % cols) * tw, y: (rows - 1 - n / cols) * th, width: tw, height: th))
+            n += 1
+        }
+        print(String(format: "a picture takes %.1f ms, at worst %.1f ms", spent / Double(Swift.max(n, 1)) * 1000, worst * 1000))
+        write(ctx.makeImage()!, URL(fileURLWithPath: out))
+    }
+
+    /// The scripted race as it sounds in Hi-Res (`--race-sound <wav> <first frame> <frames>`), with what is heard, for checking the other cars' engines
+    static func raceSound(_ out: String, _ first: UInt64, _ count: UInt64) {
+        let (track, comp) = Trace.runs[6]
+        let data = try! GameData.load(track)
+        let own = PulseEngine(), rivals = RivalMix(), ears = RivalEars()
+        var pcm = Data(), spent = 0.0, peak: Float = 0, sums = (0.0, 0.0)
+        own.active = true
+        _ = Trace.trace(track, comp, (first + count) / 2 + 1, data) { f, g, snap, _, _, _ in
+            guard f >= first, f < first + count else { return }
+            let on_track = snap.end_ula_ctrl & 0x02 == 0, running = g.m[Sym.engineStatus] & 0x80 != 0
+            own.target_rpm = on_track && running ? Double(g.m[Sym.revCount]) * 1000 / 16.89 : 0
+            own.target_throttle = running && g.m[Sym.throttleBrakeState] == 1 ? Double(g.m[Sym.throttleBrake]) / 255 : 0
+            let t = CFAbsoluteTimeGetCurrent()
+            let cars = on_track ? ears.hear(g.m) : []
+            rivals.set(cars)
+            for _ in 0 ..< 960 {
+                let v = own.next_sample(48000), (l, r) = rivals.next(48000)
+                for s in [Audio.limited(v + l), Audio.limited(v + r)] {
+                    peak = Swift.max(peak, abs(s))
+                    withUnsafeBytes(of: Int16(s * 32767).littleEndian) { pcm.append(contentsOf: $0) }
+                }
+                sums.0 += Double(l * l); sums.1 += Double(r * r)
+            }
+            spent += CFAbsoluteTimeGetCurrent() - t
+            if (f - first) % 25 == 24 {
+                print(f, String(format: "L %.3f R %.3f |", (sums.0 / 24000).squareRoot(), (sums.1 / 24000).squareRoot()),
+                      cars.map { String(format: "car %d %.0f m side %.2f %.0f rpm%@", $0.driver, $0.distance, $0.side, $0.rpm, $0.throttle == 0 ? " lifted" : "") }.joined(separator: ", "))
+                sums = (0, 0)
+            }
+        }
+        var head = Data()
+        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(v).littleEndian) { head.append(contentsOf: $0) } }
+        func u16(_ v: Int) { withUnsafeBytes(of: UInt16(v).littleEndian) { head.append(contentsOf: $0) } }
+        head.append(contentsOf: "RIFF".utf8); u32(36 + pcm.count); head.append(contentsOf: "WAVEfmt ".utf8); u32(16); u16(1); u16(2)
+        u32(48000); u32(192000); u16(4); u16(16); head.append(contentsOf: "data".utf8); u32(pcm.count)
+        try! (head + pcm).write(to: URL(fileURLWithPath: out))
+        // For comparison, the player's own engine flat out
+        let alone = PulseEngine()
+        alone.active = true; alone.target_rpm = 6000; alone.target_throttle = 1
+        for _ in 0 ..< 48000 { _ = alone.next_sample(48000) }
+        let loud = ((0 ..< 48000).reduce(0.0) { a, _ in let v = Double(alone.next_sample(48000)); return a + v * v } / 48000).squareRoot()
+        print(String(format: "the player's engine flat out %.3f", loud))
+        print(String(format: "peak %.2f; working it out took %.1f%% of the time it lasts", peak, spent / (Double(pcm.count) / 192000) * 100))
+    }
+
     /// The gallery: (session index in Trace.runs, frame, force Hi-Res, file name)
     static let shots: [(Int, UInt64, Bool, String)] = [
         (0, 120, false, "02_bbc_main_menu"),

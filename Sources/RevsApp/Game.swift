@@ -263,6 +263,7 @@ final class Game {
         var pause_frames = 0
         let track_map = TrackMap(true_start: true)
         let hires_renderer = HiResRenderer()
+        let ears = RivalEars()
         var next_tick = CFAbsoluteTimeGetCurrent() + framePeriod
         var change_track = false
         let maxFrames = self.maxFrames
@@ -285,7 +286,8 @@ final class Game {
                 let starter = !running && h.keys_down.contains(36) && !paused
                 let rpm = running ? Double(g.m[Sym.revCount]) * 1000.0 / 16.89 : 0.0
                 let throttle = running && g.m[Sym.throttleBrakeState] == 1 ? Double(g.m[Sym.throttleBrake]) / 255.0 : 0.0
-                au.setHiRes(hiresMode && on_track, paused: paused, rpm: rpm, throttle: throttle, starter: starter)
+                au.setHiRes(hiresMode && on_track, paused: paused, rpm: rpm, throttle: throttle, starter: starter,
+                             rivals: hiresMode && on_track && !paused ? ears.hear(g.m) : [])
             } else {
                 h.sound_log.removeAll()
             }

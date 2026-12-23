@@ -1,8 +1,8 @@
 # Acornsoft Revs (macOS Native Edition) — v3.3
 
-A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 8 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
+A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
-This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a title screen, menus and pits rendered in Blender, a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, and a realistic engine sound, all drawn from the game's own state.
+This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a title screen, menus and pits rendered in Blender, a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, trees and grandstands beside the track, and realistic engine sounds, all drawn from the game's own state.
 
 ## Gallery
 
@@ -57,6 +57,8 @@ The original game's files are not in this repository or the app: the game is cop
 - **The view from the driver's seat**: the Hi-Res cockpit is now the inside of that same car, with new dials, a leather wheel that turns in true perspective, an ivory gear knob and a labelled CAS lamp.
 - **A new Hi-Res engine sound**: four cylinders firing into a ringing exhaust, made as you drive from the game's own revs and throttle, with more rasp and life than before. Classic keeps the BBC's engine note.
 - **The other drivers' cars** are the 3D car too, in the game's four colours, on the track and in your mirrors, exactly where the game puts them.
+- **Trees, grandstands and pit buildings beside the track**, on all six circuits, placed to match the models on the track menu. They are scenery only: nothing in the driving knows about them.
+- **You can hear the other cars** in a Hi-Res race: up to three at a time, louder as they come closer, to the left or right, and changing pitch as they pass.
 - **A new app icon** with the 3D car.
 - **Set the wings without the keyboard**: drag the sliders, click − and +, or use a controller. Both start at 20; typed numbers still work.
 - **Mouse and controller on every Hi-Res menu**, and the controller works the BBC's menus too.

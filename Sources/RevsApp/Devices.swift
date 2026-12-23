@@ -10,6 +10,7 @@ import RevsCore
 final class Audio {
     private let lock = NSLock()
     private var state: BbcSoundState?
+    private let rivals = RivalMix()
     private let engine = AVAudioEngine()
     private var started = false
     /// F3: the sound chip carries on, unheard
@@ -22,15 +23,21 @@ final class Audio {
     init() {
         let out = engine.outputNode.outputFormat(forBus: 0)
         let rate = out.sampleRate > 0 ? out.sampleRate : 48000
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return }
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2) else { return }
         let source = AVAudioSourceNode(format: format) { [weak self] _, _, frames, abl -> OSStatus in
             let buffers = UnsafeMutableAudioBufferListPointer(abl)
-            guard let self, let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            guard let self, buffers.count > 1, let data = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+                  let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             self.lock.lock()
             if let s = self.state {
-                for i in 0 ..< Int(frames) { let v = s.next_sample(rate); data[i] = self.silent ? 0 : v }
+                for i in 0 ..< Int(frames) {
+                    let v = s.next_sample(rate)
+                    let (l, r) = self.rivals.next(rate)
+                    data[i] = self.silent ? 0 : Audio.limited(v + l)
+                    right[i] = self.silent ? 0 : Audio.limited(v + r)
+                }
             } else {
-                for i in 0 ..< Int(frames) { data[i] = 0 }
+                for i in 0 ..< Int(frames) { data[i] = 0; right[i] = 0 }
             }
             self.lock.unlock()
             return noErr
@@ -40,10 +47,16 @@ final class Audio {
         do { try engine.start(); started = true } catch { started = false }
     }
 
+    /// As it is up to 0.8, then rounded off, so that several cars at once never clip
+    static func limited(_ v: Float) -> Float {
+        abs(v) <= 0.8 ? v : (v < 0 ? -1 : 1) * (0.8 + 0.2 * tanhf((abs(v) - 0.8) / 0.2))
+    }
+
     /// A fresh sound chip for a track (nil: silence)
     func reset(_ on: Bool) {
         lock.lock()
         state = on ? BbcSoundState(engine: PulseEngine()) : nil
+        rivals.set([])
         lock.unlock()
     }
 
@@ -56,8 +69,9 @@ final class Audio {
 
     /// active: the Hi-Res sound replaces the BBC's engine channels (muted);
     /// paused: the game is paused, so the Hi-Res engine is silent too.
-    func setHiRes(_ active: Bool, paused: Bool, rpm: Double, throttle: Double, starter: Bool) {
+    func setHiRes(_ active: Bool, paused: Bool, rpm: Double, throttle: Double, starter: Bool, rivals cars: [Rival] = []) {
         lock.lock()
+        rivals.set(active && !paused ? cars : [])
         if let s = state {
             s.mute_mask = active ? 0b0111 : 0
             s.engine.active = active && !paused

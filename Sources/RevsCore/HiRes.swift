@@ -120,10 +120,15 @@ public final class HiResRenderer {
     /// The 3D car's pictures (nil: the first drawn cockpit and cars, which the trace's hashes are of)
     let cars: CarArt?
     let cockpit: CockpitArt?
+    /// The trees and stands beside the road (nil with the first pictures: there were none)
+    let scenery: SceneryArt?
+    private var outside = [UInt32](repeating: 0, count: WIN_W * PIC_H)
+    private var outside_serial = -1
 
     public init(first_art: Bool = false) {
         cars = first_art ? nil : CarArt()
         cockpit = first_art ? nil : CockpitArt()
+        scenery = first_art ? nil : SceneryArt()
         ux = Double(WIN_W) / VIEW_W
         uy = Double(PIC_H) / VIEW_H
         dash_base = RgbaImage.resource("dash_base").scaled_bilinear(WIN_W, PIC_H)
@@ -138,8 +143,23 @@ public final class HiResRenderer {
 
     public func render(_ g: GameState, _ mos_font: [UInt8], _ buf: inout [UInt32]) {
         let s = g.scene_shown
-        let horizon_y = (159.0 - (s.horizon != 0 ? Double(s.horizon) : 60.0)) * uy
         let clip: Clip = (0, 0, WIN_W, PIC_H)
+        // The game shows a new view only every few frames: until then, what is outside the car is as it was
+        if scenery == nil || s.serial != outside_serial || s.serial == 0 {
+            draw_outside(g, s, &buf, clip)
+            if scenery != nil {
+                outside.replaceSubrange(0 ..< WIN_W * PIC_H, with: buf[0 ..< WIN_W * PIC_H])
+                outside_serial = s.serial
+            }
+        } else {
+            buf.replaceSubrange(0 ..< WIN_W * PIC_H, with: outside)
+        }
+        draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
+        HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip, edged: scenery != nil)
+    }
+
+    private func draw_outside(_ g: GameState, _ s: Scene, _ buf: inout [UInt32], _ clip: Clip) {
+        let horizon_y = (159.0 - (s.horizon != 0 ? Double(s.horizon) : 60.0)) * uy
         HiResRenderer.draw_sky(&buf, horizon_y)
         HiResRenderer.draw_ground(&buf, horizon_y)
         if s.fence {
@@ -148,10 +168,15 @@ public final class HiResRenderer {
         } else {
             let on_road = !(g.scr[S.leftSurface] == 0xFF && g.scr[S.rightSurface] == 0xFF)
             HiResRenderer.draw_track(&buf, ux, uy, s, on_road, clip)
-            HiResRenderer.draw_objects(&buf, ux, uy, s, g.m, clip, cars)
+            if let scenery, let circuit = Circuit.of(g.m) {
+                let (ux, uy, m, cars) = (ux, uy, g.m, cars)
+                scenery.draw(&buf, s, m, circuit, ux, uy, clip) { buf, part in
+                    HiResRenderer.draw_objects(&buf, ux, uy, part, m, clip, cars)
+                }
+            } else {
+                HiResRenderer.draw_objects(&buf, ux, uy, s, g.m, clip, cars)
+            }
         }
-        draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
-        HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip)
     }
 
     static func draw_sky(_ buf: inout [UInt32], _ horizon_y: Double) {
@@ -639,7 +664,7 @@ public final class HiResRenderer {
         }
     }
 
-    static func draw_text(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ mos_font: [UInt8], _ clip: Clip) {
+    static func draw_text(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ mos_font: [UInt8], _ clip: Clip, edged: Bool = false) {
         let rows = Array(Set(s.text.keys.map { $0.y })).sorted()
         let col_rgb = rgb_arr(TEXT_COL)
         for (i, row) in rows.prefix(2).enumerated() {
@@ -648,6 +673,12 @@ public final class HiResRenderer {
                 let code = s.text[TextPos(x: col, y: row)] ?? 0x20
                 if (32 ..< 127).contains(code) && code != 0x20 {
                     let px = ri((4.0 + Double(col) * 7.8) * ux)
+                    // Trees and white roofs pass behind it: a dark edge keeps it readable
+                    if edged {
+                        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (2, 2)] {
+                            draw_char_scaled(&buf, mos_font, code, px + dx, py + dy, 2, rgb(24, 30, 44), clip)
+                        }
+                    }
                     draw_char_scaled(&buf, mos_font, code, px, py, 2, col_rgb, clip)
                 }
             }

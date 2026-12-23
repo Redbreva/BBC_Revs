@@ -37,16 +37,19 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/Extras.swift` | Post-1.00 behaviour changes, each a switch, off by default, on in the app |
 | `Sources/RevsCore/Scene.swift`, `HiRes.swift`, `TrackMap.swift`, `AutoDrive.swift`, `KeyStrip.swift`, `Loader.swift` | What the game draws (for Hi-Res), the Hi-Res view and engine sound (`HiResRenderer(first_art: true)` draws the first, flat cockpit and cars, which the trace's hashes are of: keep it and its `dash_*` and `wheel` pictures), the map, the self-driver, the key strip's drawing (`KeyStrip.buttons` is the first strip, which the trace's hashes are of: keep it), the Revs+ loading screen and track menu |
 | `Sources/RevsCore/PulseEngine.swift` | The Hi-Res engine sound the player hears. `EngineSynth` in `HiRes.swift` is the first one, which the trace's hashes are of: keep it. The starter motor is shared |
+| `Sources/RevsCore/Scenery.swift` | The trees, stands and pits beside the road in the Hi-Res view (`Resources/scenery.json`: where they are, in the game's units). `Eye` is where the game saw the view from (`Scene.eye`, read from its memory); everything is projected with the game's own geometry, so it stands still beside the road. An addition: the game knows nothing of it, and `HiResRenderer(first_art: true)` draws none. What is outside the car is kept until the game shows a new view (`Scene.serial`) |
+| `Sources/RevsCore/Rivals.swift` | The other cars' engines, heard in Hi-Res races: `RivalEars` works out the three nearest from the game's memory (their speeds are the game's; the gears are this app's guess, as the game gives them none), `RivalMix` makes the stereo sound |
+| `Sources/RevsCore/TrackSurvey.swift` | Walks each circuit with the game's own `GetTrackSegment` and writes down every segment, for `tools/scenery_art/place.py` |
 | `Sources/RevsCore/CarArt.swift` | The pictures rendered from the 3D car: the cockpit, the wheel (every 6°, turned the rest of the way), the other drivers' cars |
 | `Sources/RevsCore/Menu.swift` | What the game's menus are asking (`g.menu`, noted by the routines; not part of the BBC's memory) and `MenuDriver`, which answers with the BBC's own keys and typed characters |
 | `Sources/RevsCore/GameData.swift`, `Install.swift` | Finding the game data, and fetching it (pinned commits, SHA-256 checked) |
 | `Sources/RevsCore/Trace.swift` | The scripted headless runs and their log (the proof) |
 | `Sources/RevsCore/Symbols.swift`, `TrackSymbols.swift`, `AppSymbols.swift` | Label addresses (generated from the Rust version; do not edit by hand) |
 | `Sources/RevsCore/Resources/` | Hi-Res artwork, racing lines, circuit outlines |
-| `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace`. `HiResMenu.swift` turns keys, mouse and controller into menu events; `MenuScreens.swift` draws the Hi-Res title, menus and pits. `--menus <dir>` and `--playtest` check them. `Strip.swift` is the strip the player sees: F1 to F12, laid out as in the other games |
+| `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace`. `HiResMenu.swift` turns keys, mouse and controller into menu events; `MenuScreens.swift` draws the Hi-Res title, menus and pits. `--menus <dir>` and `--playtest` check them. `--views <png> <track> <first> <step>` draws twelve views round a circuit and times them; `--race-sound <wav> <first frame> <frames>` records the scripted race and lists the cars heard; `--survey <dir>` runs `TrackSurvey`. `Strip.swift` is the strip the player sees: F1 to F12, laid out as in the other games |
 | `Blender/` | The finished models, textures packed, for opening by hand |
-| `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/` | The scripts behind them; `render.sh` in each. `cockpit_art` writes `Resources/cockpit_*`, `car_*`, `gear_*` and `assets/icon_car.png`; `Blender/Cockpit.blend` may have been edited by hand, and `cockpit3d.py` replaces every `ck …` object in it. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg` |
-| `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game) and `InstallTests` (the data installer, offline) |
+| `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/`, `tools/scenery_art/` | The scripts behind them; `render.sh` in each. `cockpit_art` writes `Resources/cockpit_*`, `car_*`, `gear_*` and `assets/icon_car.png`; `Blender/Cockpit.blend` may have been edited by hand, and `cockpit3d.py` replaces every `ck …` object in it. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg`. `scenery_art` renders `Blender/Scenery.blend` to `Resources/tree_*`, `stand_*`, `pits_*` and `roof.png`, and `place.py` writes `scenery.json`, repeating `screen_art/track3d.py`'s layout so that both agree: change them together |
+| `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game), `SceneryTests` (the scenery's geometry and the other cars' revs against the game's own figures) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `CONTROLS.md` | Every key and controller button |
 | `docs/` | The README gallery (`00`-`11` PNGs) and `guide/` (the user guide's source) |
@@ -68,7 +71,7 @@ map and key strip pictures.
   from the Rust app at `v2.10-rust`, and were identical. The Rust side of that harness lived only
   in a session scratch folder and is gone; the Rust code is at the tag if it is ever needed again.
 * `TraceTests` pins the SHA-256 of each session's first 1,200 frames (2,400 for the competition).
-  Run it with **`./run_tests.sh`** (`swift test -c release`, about 35 seconds; a debug build is far too slow). It
+  Run it with **`./run_tests.sh`** (`swift test -c release`, about 95 seconds; a debug build is far too slow). It
   needs the game data and is skipped without it.
 * **If a change makes `TraceTests` fail, the change altered how the game behaves.** That is only
   acceptable for a deliberate, agreed change, and then it belongs behind a switch in

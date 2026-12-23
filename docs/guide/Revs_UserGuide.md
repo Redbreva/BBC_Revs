@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: macOS Native Edition — Version 3.1
+subtitle: macOS Native Edition — Version 3.2
 cover: ../10_hires_race.png
 cover_alt: Racing in Hi-Res on Silverstone
 palette: 7A1010 C62828 FBE3E3
@@ -118,7 +118,7 @@ Every key of the 1985 original works alongside modern Mac arrow keys:
 
 ## Xbox and PlayStation Controllers
 
-A connected controller acts as the BBC’s analogue joystick using the original’s own steering code. When connected, the game switches to joystick control on the track (**⇧1** returns to keyboard, **⇧2** returns to joystick). If a controller disconnects mid-race, keyboard controls remain active immediately.
+A connected controller acts as the BBC’s analogue joystick using the original’s own steering code. When connected, the game switches to joystick control on the track (**⇧1** returns to keyboard, **⇧2** returns to joystick). If a controller disconnects while you are driving, the game pauses; press **P** to carry on with the keyboard, or reconnect the controller first.
 
 | Control | Does |
 |---|---|

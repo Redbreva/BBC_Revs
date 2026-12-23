@@ -15,7 +15,7 @@ swift build -c release "${SCRATCH[@]}"
 BIN="$(swift build -c release "${SCRATCH[@]}" --show-bin-path)/RevsApp"
 
 NAME="Revs.app"
-VERSION="3.1.0"
+VERSION="3.2.0"
 BUILD_NUM="310"
 WORK="$(mktemp -d)"
 APP="$WORK/$NAME"

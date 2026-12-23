@@ -13,6 +13,7 @@ let package = Package(
             name: "RevsApp",
             dependencies: [
                 "RevsCore",
+                .product(name: "BBCAppShell", package: "BBCGameKit"),
                 .product(name: "BBCController", package: "BBCGameKit"),
                 .product(name: "BBCIconMask", package: "BBCGameKit"),
             ]

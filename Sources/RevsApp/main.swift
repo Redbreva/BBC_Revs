@@ -1,4 +1,5 @@
 import AppKit
+import BBCAppShell
 import BBCController
 import RevsCore
 
@@ -11,10 +12,13 @@ final class GameView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     /// The picture's rectangle in the view
-    func pictureRect() -> CGRect {
-        let k = min(bounds.width / CGFloat(WIN_W), bounds.height / CGFloat(WIN_H))
-        let w = CGFloat(WIN_W) * k, h = CGFloat(WIN_H) * k
-        return CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+    /// The standard 1024 x 832 frame fitted to the view. The BBC picture was full width but only 208 of
+    /// the 256 lines high, so it is 1024 x 624 in the middle of the 1024 x 768 area, over the key strip.
+    func frameRects() -> (picture: CGRect, strip: CGRect) {
+        let k = min(bounds.width / 1024, bounds.height / 832)
+        let x = (bounds.width - 1024 * k) / 2, y = (bounds.height - 832 * k) / 2
+        return (CGRect(x: x, y: y + 72 * k, width: 1024 * k, height: 624 * k),
+                CGRect(x: x, y: y + 768 * k, width: 1024 * k, height: 64 * k))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -23,14 +27,17 @@ final class GameView: NSView {
         ctx.fill(bounds)
         let pixels = app.shared.with { app.shared.frame }
         guard let image = makeImage(pixels) else { return }
-        let r = pictureRect()
-        ctx.saveGState()
-        ctx.interpolationQuality = .none
-        // The view is flipped: draw the image the right way up
-        ctx.translateBy(x: 0, y: r.maxY + r.minY)
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(image, in: r)
-        ctx.restoreGState()
+        let (picture, strip) = frameRects()
+        for (y, h, r) in [(0, GAME_H, picture), (GAME_H, STRIP_H, strip)] {
+            guard let part = image.cropping(to: CGRect(x: 0, y: y, width: WIN_W, height: h)) else { continue }
+            ctx.saveGState()
+            ctx.interpolationQuality = .medium
+            // The view is flipped: draw the image the right way up
+            ctx.translateBy(x: 0, y: r.maxY + r.minY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(part, in: r)
+            ctx.restoreGState()
+        }
         app.drawControllerPill(in: ctx, size: bounds.size)
     }
 
@@ -78,11 +85,11 @@ final class GameView: NSView {
 
     private func bufferPoint(_ e: NSEvent) -> (Float, Float)? {
         let p = convert(e.locationInWindow, from: nil)
-        let r = pictureRect()
-        guard r.width > 0 else { return nil }
-        let x = (p.x - r.minX) / r.width * CGFloat(WIN_W), y = (p.y - r.minY) / r.height * CGFloat(WIN_H)
-        if x < 0 || y < 0 || x >= CGFloat(WIN_W) || y >= CGFloat(WIN_H) { return nil }
-        return (Float(x), Float(y))
+        let (picture, strip) = frameRects()
+        for (top, h, r) in [(0, GAME_H, picture), (GAME_H, STRIP_H, strip)] where r.contains(p) {
+            return (Float((p.x - r.minX) / r.width * CGFloat(WIN_W)), Float(CGFloat(top) + (p.y - r.minY) / r.height * CGFloat(h)))
+        }
+        return nil
     }
 
     override func mouseMoved(with event: NSEvent) { let p = bufferPoint(event); app?.shared.with { app?.shared.mouse = p } }
@@ -133,19 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extras.set_all(true) // the post-1.00 changes, on for play
         buildMenu()
-        let size = NSSize(width: WIN_W, height: WIN_H)
-        window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                          backing: .buffered, defer: false)
-        window.title = "Revs"
-        window.collectionBehavior = [.fullScreenPrimary]
-        window.contentAspectRatio = size
-        window.contentMinSize = NSSize(width: WIN_W / 2, height: WIN_H / 2)
-        window.backgroundColor = .black
-        window.colorSpace = .sRGB
-        window.delegate = self
-        window.acceptsMouseMovedEvents = true
-        window.center()
-        view = GameView(frame: NSRect(origin: .zero, size: size))
+        // The collection's standard frame: a 1024 x 768 picture over the 64-high key strip
+        window = BBCAppShell.makeWindow(BBCWindowConfig(title: "Revs"), delegate: self)
+        view = GameView(frame: NSRect(origin: .zero, size: window.contentLayoutRect.size))
         view.app = self
         view.autoresizingMask = [.width, .height]
         window.contentView = view

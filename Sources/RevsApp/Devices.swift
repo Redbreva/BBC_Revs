@@ -12,6 +12,12 @@ final class Audio {
     private var state: BbcSoundState?
     private let engine = AVAudioEngine()
     private var started = false
+    /// F3: the sound chip carries on, unheard
+    private var silent = false
+    var muted: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return silent }
+        set { lock.lock(); silent = newValue; lock.unlock() }
+    }
 
     init() {
         let out = engine.outputNode.outputFormat(forBus: 0)
@@ -22,7 +28,7 @@ final class Audio {
             guard let self, let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             self.lock.lock()
             if let s = self.state {
-                for i in 0 ..< Int(frames) { data[i] = s.next_sample(rate) }
+                for i in 0 ..< Int(frames) { let v = s.next_sample(rate); data[i] = self.silent ? 0 : v }
             } else {
                 for i in 0 ..< Int(frames) { data[i] = 0 }
             }
@@ -106,39 +112,22 @@ final class Pad {
     private var gear: Int8 = 0
     private var gear_frames: UInt32 = 0
     private var prev_r1 = false, prev_l1 = false
-    /// A controller is in use
-    private(set) var connected = false
-    /// Select joystick mode on the track (just connected)
-    private var to_joystick = false
-
-    /// Keeps `connected` current without feeding the game (the track menu)
-    func poll_connected(_ r: PadReading?) -> Bool {
-        let now = r != nil
-        if now != connected { connected = now; to_joystick = now }
-        return now
-    }
 
     /// Feeds the controller to the BBC's joystick port for this frame; returns
-    /// the BBC keys (INKEY numbers) it is holding down.
+    /// the BBC keys (INKEY numbers) it is holding down. `reading` is nil when there is no
+    /// controller or KEYS is chosen (F8): the game is kept in the mode that matches.
     func update(_ reading: PadReading?, _ g: GameState, _ h: BbcHost, _ on_track: Bool) -> [UInt8] {
         var keys: [UInt8] = []
         let joystick_mode = g.m[Sym.configJoystick] & 0x80 != 0
-        if (reading != nil) != connected {
-            connected = reading != nil
-            to_joystick = connected
-        }
+        let driving = on_track && g.m[Sym.configPause] & 0x80 == 0
         guard let s = reading else {
             h.adc[1] = 0x8000
             h.adc[2] = 0x8000
             h.fire_buttons = 0
-            if on_track && joystick_mode { keys += [Pad.SHIFT, Pad.F1] }
+            if driving && joystick_mode { keys += [Pad.SHIFT, Pad.F1] }
             return keys
         }
-        // Joystick mode once, when a controller is connected; after that
-        // SHIFT+f1 / SHIFT+f2 (or the key strip) choose
-        if on_track && to_joystick {
-            if joystick_mode { to_joystick = false } else { keys += [Pad.SHIFT, Pad.F2] }
-        }
+        if driving && !joystick_mode { keys += [Pad.SHIFT, Pad.F2] }
         let steer = Swift.min(Swift.max(s.steer, -1), 1)
         var power = Swift.max(s.throttle, 0) - Swift.max(s.brake, 0)
         if s.r1 && !prev_r1 && gear_frames == 0 {

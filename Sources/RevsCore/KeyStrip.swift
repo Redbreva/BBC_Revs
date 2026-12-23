@@ -25,9 +25,21 @@ public struct StripButton {
     public var action: String?
     public var enabled: Bool
     public var active_on: Bool
+
+    public init(key_cap: String, label1: String, label2: String, inkeys: [UInt8] = [], action: String? = nil, enabled: Bool, active_on: Bool) {
+        self.key_cap = key_cap
+        self.label1 = label1
+        self.label2 = label2
+        self.inkeys = inkeys
+        self.action = action
+        self.enabled = enabled
+        self.active_on = active_on
+    }
 }
 
 public enum KeyStrip {
+    /// The first strip's buttons. The app's own are in RevsApp/Strip.swift; these stay for the
+    /// trace, whose hashes include the first strip's picture.
     public static func buttons(_ mem: Mem, _ show_map: Bool, _ auto_level: AutoLevel?, _ hires: Bool,
                                _ full_screen: Bool, _ controller: Bool) -> [StripButton] {
         let cas_on = mem[S.configAssist] & 0x80 != 0
@@ -73,23 +85,16 @@ public enum KeyStrip {
         return nil
     }
 
-    /// The strip in the Revs+ loader: no game is running to take the keys, so
-    /// every button but Full Screen and F12 is greyed out.
-    public static func render_loader_strip(_ buf: inout [UInt32], _ mos_font: [UInt8], _ mem: Mem, _ hover: Int?,
-                                           _ hires: Bool, _ full_screen: Bool, _ controller: Bool) {
-        var btns = buttons(mem, false, nil, hires, full_screen, controller)
-        for i in btns.indices {
-            btns[i].enabled = btns[i].action == "fullscreen" || btns[i].action == "hires"
-            btns[i].active_on = btns[i].active_on && btns[i].enabled
-        }
-        draw_buttons(&buf, mos_font, btns, hover, nil)
-    }
-
     public static func render_strip(_ buf: inout [UInt32], _ mos_font: [UInt8], _ mem: Mem, _ hover: Int?, _ active: Int?,
                                     _ show_map: Bool, _ auto_level: AutoLevel?, _ hires: Bool, _ full_screen: Bool,
                                     _ controller: Bool) {
         let btns = buttons(mem, show_map, auto_level, hires, full_screen, controller)
         draw_buttons(&buf, mos_font, btns, hover, active)
+    }
+
+    /// Any set of buttons (the app's strip)
+    public static func render(_ buf: inout [UInt32], _ mos_font: [UInt8], _ btns: [StripButton], _ hover: Int?) {
+        draw_buttons(&buf, mos_font, btns, hover, nil)
     }
 
     private static func fill_rect(_ buf: inout [UInt32], _ x0: Int, _ y0: Int, _ w: Int, _ h: Int, _ color: UInt32) {

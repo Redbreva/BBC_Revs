@@ -25,6 +25,10 @@ enum Key: Hashable {
         56: .LeftShift, 60: .RightShift, 59: .LeftCtrl, 62: .RightCtrl, 55: .LeftSuper, 54: .RightSuper,
     ]
 
+    /// 1 to 12 for a function key
+    var function: Int? { Self.functions.firstIndex(of: self).map { $0 + 1 } }
+    private static let functions: [Key] = [.F1, .F2, .F3, .F4, .F5, .F6, .F7, .F8, .F9, .F10, .F11, .F12]
+
     static let numbers: [Key: Int] = [
         .Key1: 1, .Key2: 2, .Key3: 3, .Key4: 4, .Key5: 5, .Key6: 6,
         .NumPad1: 1, .NumPad2: 2, .NumPad3: 3, .NumPad4: 4, .NumPad5: 5, .NumPad6: 6,
@@ -46,6 +50,15 @@ func key_to_inkey(_ k: Key, _ shift: Bool) -> UInt8? {
         case .Key8: return 119
         case .Key9: return 120
         case .Right: return 122
+        // The BBC's own function keys: without SHIFT the Mac's work the strip
+        case .F10: return 33
+        case .F1: return 114
+        case .F2: return 115
+        case .F3: return 116
+        case .F4: return 21
+        case .F5: return 117
+        case .F6: return 118
+        case .F7: return 23
         default: break
         }
     }
@@ -98,14 +111,6 @@ func key_to_inkey(_ k: Key, _ shift: Bool) -> UInt8? {
     case .Comma: return 103
     case .Period, .NumPadDot: return 104
     case .Slash: return 105
-    case .F10: return 33
-    case .F1: return 114
-    case .F2: return 115
-    case .F3: return 116
-    case .F4: return 21
-    case .F5: return 117
-    case .F6: return 118
-    case .F7: return 23
     case .End: return 106
     case .PageDown: return 122
     // Modern arrow aliases

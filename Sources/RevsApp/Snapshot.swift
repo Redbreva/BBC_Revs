@@ -43,7 +43,10 @@ enum Snapshot {
                 render_to_window(g, snap, data.teletext_font, &bmp, &tt, &win)
             }
             if map && on_track { tm.draw(&win, g.m) }
-            KeyStrip.render_strip(&win, data.mos_font, g.m, nil, nil, map, level, hires, false, false)
+            var s = Strip.State(place: on_track ? .track : .menu, map: map, level: level, hires: hires)
+            s.paused = on_track && g.m[Sym.configPause] & 0x80 != 0
+            s.cas = g.m[Sym.configAssist] & 0x80 != 0
+            KeyStrip.render(&win, data.mos_font, Strip.buttons(s), nil)
             return makeImage(win)
         }
     }
@@ -91,12 +94,12 @@ enum Snapshot {
         let scr = Mem()
         Loader.loading_screen(scr, data.pluscrn)
         render_teletext_to_window(scr, data.teletext_font, &tt, &win)
-        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false, false)
+        KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: .title)), nil)
         write(framed(makeImage(win)!), dir.appendingPathComponent("00_loading_screen.png"))
         let w = Loader.menu(scr)
         Loader.choose(w, 5)
         render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
-        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false, false)
+        KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: .tracks)), nil)
         write(framed(makeImage(win)!), dir.appendingPathComponent("01_track_menu.png"))
 
         for run in Set(shots.map { $0.0 }).sorted() {
@@ -153,15 +156,15 @@ enum Snapshot {
         let dir = URL(fileURLWithPath: out)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = try! GameData.load(.Silverstone)
-        let strip = { (hires: Bool) -> CGImage in
+        let strip = { (place: Strip.Place) -> CGImage in
             var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
-            KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, hires, false, false)
+            KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: place, hires: true)), nil)
             return makeImage(win)!
         }
         let loader = HiResMenu()
-        write(framed(strip(true), menu: loader.titlePicture()), dir.appendingPathComponent("12_hires_title.png"))
+        write(framed(strip(.title), menu: loader.titlePicture()), dir.appendingPathComponent("12_hires_title.png"))
         for i in 0 ..< 6 where checks || i == 4 {
-            write(framed(strip(true), menu: loader.tracksPicture(i)), dir.appendingPathComponent(i == 4 ? "13_hires_track_menu.png" : "x_track_\(i + 1).png"))
+            write(framed(strip(.tracks), menu: loader.tracksPicture(i)), dir.appendingPathComponent(i == 4 ? "13_hires_track_menu.png" : "x_track_\(i + 1).png"))
         }
 
         var a = PadReading(), down = PadReading(), right = PadReading(), b = PadReading()
@@ -267,7 +270,8 @@ enum Snapshot {
     static func playtest() -> Bool {
         let shared = Shared()
         Extras.set_all(true)
-        let game = Game(shared: shared, data: try! GameData.load(.Silverstone), sound: false, track: nil, maxFrames: nil, toggleFullScreen: {})
+        let game = Game(shared: shared, data: try! GameData.load(.Silverstone), sound: false, track: nil, maxFrames: nil, toggleFullScreen: {},
+                        chooseControl: { j in shared.with { if shared.controller { shared.joystick = j ?? !shared.joystick } } })
         game.hiresMode = false
         var ok = true
         func check(_ what: String, _ limit: Double = 4, _ f: () -> Bool) {
@@ -296,14 +300,31 @@ enum Snapshot {
             shared.with { shared.pad = PadReading() }
             Thread.sleep(forTimeInterval: 0.1)
         }
+        /// The strip's button for F\(n), clicked
+        func strip(_ n: Int) {
+            shared.with { shared.clicks.append((8 + Float(n - 1) * 79 + 30, Float(GAME_H) + 30)) }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
         let hires = { shared.menu != nil }
         var wings: MenuPrompt? { game.menu.driver.prompt }
         game.start()
         check("the title in Classic") { shared.frameSerial > 5 && !hires() }
         press(.F12)
         check("F12 on the title") { hires() }
+        press(.F8)
+        check("F8 does nothing with no controller") { !shared.joystick }
+        shared.with { shared.controller = true }
+        strip(8)
+        check("CONTROL clicked on the title: JOYSTICK") { shared.joystick && hires() }
+        press(.F8)
+        check("F8 on the title: KEYS") { !shared.joystick }
+        press(.F3)
+        check("F3 on the title: the sound off") { !game.soundOn }
+        press(.F3)
         Thread.sleep(forTimeInterval: 3.5)
-        press(.Space)
+        press(.F1)
+        strip(8)
+        check("CONTROL clicked on the track menu: JOYSTICK") { shared.joystick }
         press(.F12)
         check("F12 on the track menu, to Classic") { !hires() }
         pad { $0.down = true } // Classic: the first track
@@ -329,12 +350,53 @@ enum Snapshot {
         click(800, 741)
         check("on the track") { !hires() && game.menu.driver.wings == (game.menu.driver.rear, 17) }
         Thread.sleep(forTimeInterval: 0.5)
+        let mem = { (a: Int) in game.memory?[a] ?? 0 }
+        let bbcJoystick = { mem(Sym.configJoystick) & 0x80 != 0 }, paused = { mem(Sym.configPause) & 0x80 != 0 }
+        // The pads above come and go; from here one stays
+        shared.with { shared.pad = shared.joystick ? PadReading() : nil }
+        check("JOYSTICK reaches the game") { bbcJoystick() }
+        press(.F8); shared.with { shared.pad = nil }
+        check("F8 on the track: KEYS reaches the game") { !shared.joystick && !bbcJoystick() }
+        press(.F2)
+        check("F2 pauses") { paused() }
+        strip(8); shared.with { shared.pad = PadReading() }
+        check("CONTROL clicked while paused") { shared.joystick && paused() }
+        press(.F1)
+        check("F1 resumes, with the joystick") { !paused() && bbcJoystick() }
+        press(.F2)
+        check("F2 pauses again") { paused() }
+        press(.F2)
+        check("F2 resumes") { !paused() }
+        press(.F5)
+        check("F5: CAS on") { mem(Sym.configAssist) & 0x80 != 0 }
+        press(.F5)
+        check("F5: CAS off") { mem(Sym.configAssist) & 0x80 == 0 }
+        press(.F6)
+        check("F6: the map") { game.showMap }
         let serial = shared.with { shared.frameSerial }
         check("the track is moving at 50 Hz") { shared.frameSerial > serial + 40 }
+        // In practice the original's Retire goes back to the start, with the engine off
+        shared.with { game.memory?[Sym.engineStatus] = 0xFF }
+        press(.F9)
+        check("F9 retires: back to the start") { !hires() && mem(Sym.engineStatus) == 0 }
+        Thread.sleep(forTimeInterval: 0.3)
+        press(.F4)
+        check("F4: the pits") { if case .wings = game.menu.driver.prompt { return hires() } else { return false } }
+        press(.F11)
+        Thread.sleep(forTimeInterval: 0.3)
+        press(.F1)
+        check("F11 and F1: back to the last track's first menu") { hires() && game.menu.driver.prompt == .options(.main) }
+        press(.F1)
+        check("F1 to the pits again") { if case .wings = game.menu.driver.prompt { return true } else { return false } }
+        Thread.sleep(forTimeInterval: 0.3)
+        press(.F9)
+        check("F9 in the pits: Restart Game") { hires() && game.menu.driver.prompt == .options(.main) }
+        press(.F1)
+        Thread.sleep(forTimeInterval: 0.6)
+        press(.F1)
+        check("on the second track, still with the joystick") { !hires() && bbcJoystick() }
         shared.with { shared.changeTrack = true }
         check("Change Track: the track menu") { hires() }
-        press(.Enter)
-        check("back to the last track's first menu") { hires() && game.menu.driver.prompt == .options(.main) }
         return ok
     }
 }

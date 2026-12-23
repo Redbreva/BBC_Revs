@@ -59,6 +59,10 @@ The original game's files are not in this repository or the app: the game is cop
 - **A new app icon** with the 3D car.
 - **Set the wings without the keyboard**: drag the sliders, click − and +, or use a controller. Both start at 20; typed numbers still work.
 - **Mouse and controller on every Hi-Res menu**, and the controller works the BBC's menus too.
+- **The function keys match the other games in the series**: `F1` Play, `F2` Pause, `F3` Sound, `F8` Control, `F10` Full screen, `F11` Tracks, `F12` Hi-Res, and the strip under the picture shows all twelve. The BBC's own function keys still need `Shift`, as they always did.
+- **Choose KEYS or JOYSTICK on any screen** with `F8`, from the title onwards; the choice is remembered. It could not be changed until a track had been chosen.
+- **The controller still drives after changing track.**
+- **Sound on and off** with `F3`.
 - **`F12` works on every screen**, including the title and the track menu.
 - **Track map fix**: the yellow start line is now drawn where the start line is, and always across the track.
 
@@ -103,7 +107,7 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 - **Track Map (`M`)**: the circuit traced segment by segment, with you and, in qualifying and races, all the other drivers.
 - **Self-Driving Tutorial (`D`)**: the game drives a lap at Novice, Competent or Pro level along an offline racing line, through the game's own joystick controls, to show you the braking points and the speed each bend takes.
 - **Computer Assisted Steering (`C`)** and the Revs+ drift change, from the later releases.
-- **Key Strip**: the shifted BBC keys (pit stop, keyboard or joystick, CAS, retire, pause, restart), the map, the self-driver, Change Track, full screen and the Hi-Res switch, as clickable buttons under the picture.
+- **Function Keys**: `F1` to `F12`, laid out as in the other games of the series, and as clickable buttons under the picture.
 - **Controllers**: PlayStation (DualSense, DualShock 4) and Xbox controllers, presented to the game as the BBC's analogue joystick.
 
 ## Controls
@@ -111,10 +115,10 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
 
 - **Driving** (the BBC's keys, with Mac alternatives): `S` or `↑` throttle · `A` or `↓` brake · `L` `;` or `←` `→` steer (hold `Space` to steer faster) · `Q` gear up · `Tab` gear down · `T` start the engine
-- **Shifted keys** (`⇧` and a digit stands for SHIFT and that BBC function key): `P` pause and resume · `⇧0` pit stop · `⇧1` / `⇧2` keyboard / joystick · `C` CAS on and off · `⇧7` retire · `⇧→` restart the game
+- **Function keys** (or click the strip): `F1` play / resume · `F2` or `P` pause · `F3` sound · `F4` pit stop · `F5` or `C` CAS · `F6` or `M` map · `F7` or `D` self-driver (Novice, Competent, Pro, off) · `F8` KEYS or JOYSTICK · `F9` retire · `F10` or `⌘F` full screen · `F11` or `⌘T` track menu · `F12` BBC / Hi-Res
+- **The BBC's own shifted keys** work too: `⇧` and a digit stands for SHIFT and that function key · `⇧→` restarts the game
 - **Menus**: `1` to `6` to choose · `Space` or `Return` to continue · type names and numbers, `Return` to finish, `⌫` to rub out
 - **Hi-Res menus**: also `↑` `↓` and the mouse to choose · in the pits `↑` `↓` pick a wing, `←` `→`, the sliders or digits set it
-- **The window**: `F12` BBC / Hi-Res · `M` map · `D` self-driver (off, Novice, Competent, Pro) · `⌘T` back to the track menu · `⌘F` full screen · `⌘Q` quit
 - **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · D-pad or left stick to choose in the menus and set the wings · `Triangle` / `Y` starter · `Options` / `Menu` Space
 
 ## Getting Started

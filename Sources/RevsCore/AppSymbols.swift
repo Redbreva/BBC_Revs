@@ -3,6 +3,7 @@
 
 public enum Sym {
     public static let configJoystick = S.configJoystick
+    public static let configAssist = S.configAssist
     public static let configPause = S.configPause
     public static let engineStatus = S.engineStatus
     public static let revCount = S.revCount

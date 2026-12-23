@@ -3,6 +3,26 @@
 The game reads the BBC Micro's keys exactly as the 1985 original did. Every original key works
 in the window; the Mac alternatives below are added on top.
 
+## Function keys
+
+Laid out as in the other games of the series. Press the key, or click its button on the strip under
+the picture. A button that is on is blue, and one that cannot be used now is dimmed.
+
+| Key | Button | What it does |
+|---|---|---|
+| F1 | PLAY | Continues, on the title and in the menus; RESUME when paused; a blue PLAYING on the track |
+| F2 | PAUSE | Pauses or carries on (also **P**) |
+| F3 | SOUND | Sound on / off |
+| F4 | PIT STOP | Back to the pits, once the car has stopped |
+| F5 | CAS | Computer assisted steering on / off (also **C**) |
+| F6 | MAP | Track map on / off (also **M**) |
+| F7 | SELFDRIVE | Self-driving tutorial: Novice, Competent, Pro, off (also **D**) |
+| F8 | CONTROL | KEYS or JOYSTICK, on any screen while a controller is connected; remembered |
+| F9 | RETIRE | Retires from the race (in practice, back to the start); in the menus, RESTART |
+| F10 | FULLSCRN | Full screen on / off (also **⌘F**) |
+| F11 | TRACKS | Back to the track menu (also **⌘T**) |
+| F12 | HI-RES | Hi-Res on / off, on any screen |
+
 ## Driving
 
 | Action | BBC key | Mac alternative |
@@ -19,19 +39,19 @@ in the window; the Mac alternatives below are added on top.
 ## Pit stop, pause and the other SHIFT keys
 
 The original reads its function keys only with SHIFT held. In the window, SHIFT and a digit
-stands for SHIFT and that function key, so no fn key is needed. The Mac's F1 to F10 keys
-(F10 for f0) work too.
+stands for SHIFT and that function key. SHIFT with the Mac's own F1 to F7, and F10 for f0, works
+too; without SHIFT they are the function keys above.
 
 | Action | BBC keys | Mac keys |
 |---|---|---|
-| Pause / resume | SHIFT+COPY / DELETE | **P** (one key, on the track), or ⇧End / ⌫ |
-| Pit stop | SHIFT+f0 | ⇧0 |
-| Keyboard control | SHIFT+f1 | ⇧1 |
-| Joystick control | SHIFT+f2 | ⇧2 |
+| Pause / resume | SHIFT+COPY / DELETE | **F2** or **P** (one key, on the track), or ⇧End / ⌫ |
+| Pit stop | SHIFT+f0 | **F4**, or ⇧0 |
+| Keyboard control | SHIFT+f1 | **F8**, or ⇧1 |
+| Joystick control | SHIFT+f2 | **F8**, or ⇧2 |
 | Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
-| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | **C** (one key, on the track), or ⇧6 / ⇧3 |
-| Retire from the race | SHIFT+f7 | ⇧7 |
-| Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn) |
+| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | **F5** or **C** (one key, on the track), or ⇧6 / ⇧3 |
+| Retire from the race | SHIFT+f7 | **F9**, or ⇧7 |
+| Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn), **F9** in the menus, or **Game › Restart Game** |
 
 ## Computer assisted steering (CAS)
 
@@ -45,7 +65,7 @@ shows it is on. It starts off, as in Revs+.
 
 The game starts with the Revs+ loading screen (any key skips it) and track menu: press 1 to 6
 for Brands Hatch, Donington Park, the Nürburgring, Oulton Park, Silverstone or Snetterton, then
-SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the game.
+SPACE or RETURN. F11 (or ⌘T) comes back to it from the game.
 
 | Action | Keys |
 |---|---|
@@ -71,27 +91,17 @@ D-pad and continues with Cross (A); in the pits the D-pad sets the number and Cr
 
 ## The window
 
-| Action | Mac keys |
-|---|---|
-| Hi-Res on / off (on any screen) | F12 |
-| Show or hide the track map (on the track) | M |
-| Self-driving tutorial (on the track): off, Novice, Competent, Pro, off | D |
-| Back to the track menu | ⌘T |
-| Full screen on / off | ⌘F (or the green button) |
-| Quit | ⌘Q |
-
-The **key strip** under the picture shows the SHIFT keys (pit stop, keyboard or joystick, CAS,
-retire, pause or resume, restart), each with its Mac key and the BBC key it stands for, then
-Show/Hide Map, Self-Drive, Change Track and the full screen switch. Clicking a button presses those keys. The toggles show what a click does
-next. The last button is the Hi-Res switch (F12).
+Full screen is F10, ⌘F or the green button, and ⌘Q quits. The game remembers whether you last used
+the BBC picture or Hi-Res (F12), and KEYS or JOYSTICK (F8).
 
 The window keeps its proportions when you resize it.
 
 ## Game controller (PS5 DualSense, Xbox and other SDL controllers)
 
 A controller is presented to the game as the BBC's analogue joystick, so the steering feel is
-the original's own joystick code. When a controller is connected the game switches to joystick
-control on the track; ⇧1 (or the strip) goes back to the keyboard, and ⇧2 back to the joystick.
+the original's own joystick code. The first time you connect one the game chooses JOYSTICK; F8 (or
+CONTROL on the strip) changes between KEYS and JOYSTICK on any screen, from the title onwards, and
+the choice is remembered. With KEYS the controller does nothing.
 
 | Control | Does |
 |---|---|
@@ -108,10 +118,10 @@ R1 and L1 do that for you.
 
 ## Self-driving tutorial
 
-On the track, **D** (or the strip's **Self-Drive** button) lets the game drive, to show you the
+On the track, **F7** or **D** (or the strip's SELFDRIVE button) lets the game drive, to show you the
 lap: where to brake, how fast each bend goes, where to accelerate. Press it again to change the
 level (Novice, Competent, Pro), and once more after Pro to take the wheel back; the button shows
-the level a press changes to. A label in the sky shows the level while it drives. Use it in
+the level now. A label in the sky shows the level while it drives. Use it in
 practice: it does not know about the other cars.
 
 It drives as a player with a controller would: through the game's own joystick controls, never
@@ -123,7 +133,7 @@ slower than the game's own Professional lap times.
 
 ## Hi-Res view (F12)
 
-**F12** (or the strip's last button) switches between the original BBC picture and Hi-Res on any
+**F12** switches between the original BBC picture and Hi-Res on any
 screen. The title, the menus and the pits have their own Hi-Res screens (see Menus). On the track
 it is a graded sky, the road and kerbs, Formula 3 cars, signs, the start flag and
 corner markers drawn at the window's resolution, the view from the driver's seat of a 1980s F3 car

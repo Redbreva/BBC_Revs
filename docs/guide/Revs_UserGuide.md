@@ -38,7 +38,7 @@ Because the original game data and fonts remain copyright Acornsoft, they are no
 
 ## Choosing a Circuit
 
-The Revs+ loading screen appears first; press any key to skip it. On the track menu press **1** to **6** for **Brands Hatch**, **Donington Park**, the **Nürburgring**, **Oulton Park**, **Silverstone**, or **Snetterton**, then **Space** or **Return**. In Hi-Res (**F12**) you can also use the arrow keys, click a circuit, or choose with a controller’s D-pad; click it again (or press **Cross / A**) to race. Press **⌘T** (or **Game › Change Track**, or the key strip’s **Change Track** button) to return to the menu at any time.
+The Revs+ loading screen appears first; press any key to skip it. On the track menu press **1** to **6** for **Brands Hatch**, **Donington Park**, the **Nürburgring**, **Oulton Park**, **Silverstone**, or **Snetterton**, then **Space** or **Return**. In Hi-Res (**F12**) you can also use the arrow keys, click a circuit, or choose with a controller’s D-pad; click it again (or press **Cross / A**) to race. Press **F11** (or **⌘T**, or **Game › Change Track**) to return to the menu at any time.
 
 ## Practice
 
@@ -53,49 +53,50 @@ Choose **2** for a Formula 3 championship. Enter the drivers’ names and pick a
 
 ## Pit Stops, Retiring, and Pause
 
-- **⇧0** calls for a pit stop; **⇧7** retires from the race; **P** pauses and resumes. If your controller disconnects while you are driving, the game pauses itself; press **P** to carry on.
+- **F4** calls for a pit stop, once the car has stopped; **F9** retires from the race (in practice, back to the start); **F2** or **P** pauses and resumes. If your controller disconnects while you are driving, the game pauses itself; press **P** to carry on.
 
 ## Computer Assisted Steering (CAS)
 
-CAS, from the later Superior Software release and Revs+, adds steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering. Press **C** to toggle CAS; a mark under the 12 on the rev counter (the red lamp marked CAS, to the right of the rev counter, in Hi-Res) shows it is active.
+CAS, from the later Superior Software release and Revs+, adds steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering. Press **F5** or **C** to toggle CAS; a mark under the 12 on the rev counter (the red lamp marked CAS, to the right of the rev counter, in Hi-Res) shows it is active.
 
 ## The Self-Driving Tutorial
 
-Not sure where a bend goes or how fast it can be taken? On the track, press **D** (or click the strip’s **Self-Drive** button) to let the game drive a racing line around the circuit:
+Not sure where a bend goes or how fast it can be taken? On the track, press **F7** or **D** to let the game drive a racing line around the circuit:
 
 - **Novice:** brakes early and drives conservatively.
 - **Competent:** carries more speed into the corners.
 - **Pro:** pushes every bend to the car’s grip limit.
 
-Press **D** again after Pro to take the wheel back. The self-driver does not know about other cars (best used in practice) and may occasionally run wide at the Nürburgring in Pro mode.
+Press it again after Pro to take the wheel back. The self-driver does not know about other cars (best used in practice) and may occasionally run wide at the Nürburgring in Pro mode.
 
 ## The Track Map
 
-Press **M** to display a plan of the circuit in the top right of the sky, showing your car in red, other drivers in blue during qualifying and races, and the start line as a yellow tick.
+Press **F6** or **M** to display a plan of the circuit in the top right of the sky, showing your car in red, other drivers in blue during qualifying and races, and the start line as a yellow tick.
 
 # The Screen & Function Keys
 
-The picture is the BBC’s split screen: two lines of text (lap times, or your race position and neighbouring drivers) over the cockpit view with rev counter, gear, tyres, and mirrors. Underneath sits the **red bevelled key strip** for the game’s shifted keys and window controls. Clicking any key presses it; active toggles such as CAS or the map light up in **blue**, and unavailable keys are dimmed.
+The picture is the BBC’s split screen: two lines of text (lap times, or your race position and neighbouring drivers) over the cockpit view with rev counter, gear, tyres, and mirrors. Underneath sits the **red bevelled key strip** of function keys, laid out as in the other games of the series. Clicking any key presses it; active toggles such as CAS or the map light up in **blue**, and unavailable keys are dimmed.
 
-The black bars above and below the picture are the lines the original left unused. The window keeps its proportions when resized; press **⌘F** (or the green button) for full screen.
+The black bars above and below the picture are the lines the original left unused. The window keeps its proportions when resized; press **F10** (or **⌘F**, or the green button) for full screen.
 
-## Shifted Keys & Window Buttons
+## Function Keys
 
-The original reads its function keys only with Shift held. Here **⇧** and a digit replaces Shift + BBC function key, so no **fn** key is needed.
+| Key | Button | What it does |
+|---|---|---|
+| **F1** | PLAY | Continue in the menus; RESUME when paused |
+| **F2** | PAUSE | Pause or carry on (or **P**) |
+| **F3** | SOUND | Sound on or off |
+| **F4** | PIT STOP | Back to the pits, once stopped |
+| **F5** | CAS | Computer assisted steering (or **C**) |
+| **F6** | MAP | Track map (or **M**) |
+| **F7** | SELFDRIVE | Novice, Competent, Pro, off (or **D**) |
+| **F8** | CONTROL | KEYS or JOYSTICK, on any screen |
+| **F9** | RETIRE | Retire from the race; RESTART in the menus |
+| **F10** | FULLSCRN | Full screen (or **⌘F**) |
+| **F11** | TRACKS | Back to the track menu (or **⌘T**) |
+| **F12** | HI-RES | BBC or Hi-Res view |
 
-| Action | Keys |
-|---|---|
-| Pause / resume (on the track) | **P** (or ⇧End to pause, ⌫ to resume) |
-| Pit stop | **⇧0** |
-| Keyboard / joystick control | **⇧1** / **⇧2** |
-| Computer assisted steering on / off | **C** (or ⇧6 / ⇧3) |
-| Retire from the race | **⇧7** |
-| Restart the game | **⇧→** |
-| BBC / Hi-Res view | **F12** |
-| Track map on / off | **M** |
-| Self-driver: Novice, Competent, Pro, off | **D** |
-| Back to the track menu | **⌘T** |
-| Full screen | **⌘F** |
+The original reads its own function keys only with Shift held, and those still work: **⇧** and a digit stands for Shift and that BBC function key, such as **⇧0** for a pit stop. **⇧→** restarts the game.
 
 # Controls & Game Controllers
 
@@ -118,7 +119,7 @@ Every key of the 1985 original works alongside modern Mac arrow keys:
 
 ## Xbox and PlayStation Controllers
 
-A connected controller acts as the BBC’s analogue joystick using the original’s own steering code. When connected, the game switches to joystick control on the track (**⇧1** returns to keyboard, **⇧2** returns to joystick). If a controller disconnects while you are driving, the game pauses; press **P** to carry on with the keyboard, or reconnect the controller first.
+A connected controller acts as the BBC’s analogue joystick using the original’s own steering code. The first time you connect one, the game chooses JOYSTICK; **F8** changes between KEYS and JOYSTICK on any screen, and the choice is remembered. If a controller disconnects while you are driving, the game pauses; press **P** to carry on with the keyboard, or reconnect the controller first.
 
 | Control | Does |
 |---|---|

@@ -157,9 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var controllerSession = BBCControllerSession(
         monitor: sharedControllerMonitor,
         allowedModes: [.keys, .joystick],
-        defaultsKey: "revs.controlMode",
-        selectsControllerOnConnect: true
+        defaultsKey: "revs.controlMode"
     )
+    /// Until the player has chosen on F8, connecting a controller chooses JOYSTICK
+    private var controlChosen = UserDefaults.standard.bool(forKey: "revs.controlChosen") {
+        didSet { UserDefaults.standard.set(controlChosen, forKey: "revs.controlChosen") }
+    }
+    private var hadController = false
     private var lastTickTime: CFTimeInterval = 0
     private var bannerText: String?
     private var bannerTimer: Double = 0
@@ -226,9 +230,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func startGame(_ data: GameData) {
         let g = Game(shared: shared, data: data, sound: options.sound, track: options.track, maxFrames: options.frames,
-                     toggleFullScreen: { [weak self] in DispatchQueue.main.async { self?.window.toggleFullScreen(nil) } })
+                     toggleFullScreen: { [weak self] in DispatchQueue.main.async { self?.window.toggleFullScreen(nil) } },
+                     chooseControl: { [weak self] joystick in DispatchQueue.main.async { self?.chooseControl(joystick) } })
         game = g
         g.start()
+    }
+
+    /// F8, on any screen: KEYS or JOYSTICK, remembered; nil for the other one
+    private func chooseControl(_ joystick: Bool?) {
+        guard readController() != nil else { return }
+        controllerSession.selectMode(joystick ?? !controllerSession.isJoystickActive ? .joystick : .keys)
+        controlChosen = true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -252,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         main.addItem(gameItem)
         let gameMenu = NSMenu(title: "Game")
         gameMenu.addItem(withTitle: "Change Track", action: #selector(menuChangeTrack), keyEquivalent: "t")
+        gameMenu.addItem(withTitle: "Restart Game", action: #selector(menuRestart), keyEquivalent: "")
         gameMenu.addItem(withTitle: "Show Game Data in Finder", action: #selector(menuData), keyEquivalent: "")
         gameItem.submenu = gameMenu
 
@@ -264,6 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func menuChangeTrack() { shared.with { shared.changeTrack = true } }
+    @objc func menuRestart() { shared.with { shared.restartGame = true } }
     @objc func menuFullScreen() { window.toggleFullScreen(nil) }
     @objc func menuData() {
         let d = GameData.findDataDir() ?? GameData.userDataDir
@@ -275,6 +289,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastTickTime = link.timestamp
 
         let r = readController()
+        if r != nil, !hadController, !controlChosen, !controllerSession.isJoystickActive { controllerSession.selectMode(.joystick) }
+        hadController = r != nil
         let prevLow = controllerSession.showLowBatteryBanner
         let (driving, paused) = shared.with { (shared.padDriving, shared.paused) }
         let tick = controllerSession.tick(dt: dt, isPlaying: driving, isPaused: paused, allowBatteryPopup: true)
@@ -310,7 +326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let serial = shared.with { () -> Int in
-            shared.pad = r
+            shared.controller = r != nil
+            shared.joystick = r != nil && controllerSession.isJoystickActive
+            shared.pad = shared.joystick ? r : nil
             return shared.frameSerial
         }
         if serial != shownSerial || bannerChanged {

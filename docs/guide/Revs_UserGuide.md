@@ -140,7 +140,7 @@ A connected controller acts as the BBC’s analogue joystick using the original�
 
 ## Sound
 
-In BBC mode you hear the original BBC sound chip tones and envelopes. In Hi-Res, a realistic engine and starter motor follow the revs and throttle while retaining the classic tyre squeal. Volume follows your Mac’s system volume.
+In BBC mode you hear the original BBC sound chip tones and envelopes. In Hi-Res, a realistic four-cylinder engine and starter motor follow the revs and throttle while retaining the classic tyre squeal. Volume follows your Mac’s system volume.
 
 ## Saved Game Data
 

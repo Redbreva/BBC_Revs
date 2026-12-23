@@ -765,7 +765,8 @@ func fill_polygon(_ buf: inout [UInt32], _ pts: [(Double, Double)], _ col_fn: (I
     }
 }
 
-// MARK: The Hi-Res 4-cylinder engine (from PYTHON/hires/engine_sound.py)
+// MARK: The first Hi-Res engine (from PYTHON/hires/engine_sound.py), kept for the trace; the app
+// plays PulseEngine
 
 private let SYNTH_RATE = 22050.0
 private let MIN_RPM = 700.0

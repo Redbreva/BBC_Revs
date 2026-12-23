@@ -43,7 +43,7 @@ final class Audio {
     /// A fresh sound chip for a track (nil: silence)
     func reset(_ on: Bool) {
         lock.lock()
-        state = on ? BbcSoundState() : nil
+        state = on ? BbcSoundState(engine: PulseEngine()) : nil
         lock.unlock()
     }
 

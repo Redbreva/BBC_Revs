@@ -31,9 +31,10 @@ public final class BbcSoundState {
     var ch = [Channel](repeating: Channel(), count: 4)
     var envelopes: [UInt8: [UInt8]] = [:]
     public var mute_mask: UInt8 = 0
-    public let engine = EngineSynth()
+    /// The Hi-Res engine: the first one, which the trace's hashes are of, unless another is given
+    public let engine: EngineVoice
 
-    public init() {}
+    public init(engine: EngineVoice = EngineSynth()) { self.engine = engine }
 
     public func handle_event(_ ev: SoundEvent) {
         switch ev {

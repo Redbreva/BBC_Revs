@@ -55,6 +55,7 @@ The original game's files are not in this repository or the app: the game is cop
 
 - **Hi-Res title, track menu and pits**, and every menu in between: a full-face racing helmet, a model of each circuit, and a Formula 3 car whose wings tilt as you set them, all rendered in Blender. Classic keeps the BBC's own screens exactly.
 - **The view from the driver's seat**: the Hi-Res cockpit is now the inside of that same car, with new dials, a leather wheel that turns in true perspective, an ivory gear knob and a labelled CAS lamp.
+- **A new Hi-Res engine sound**: four cylinders firing into a ringing exhaust, made as you drive from the game's own revs and throttle, with more rasp and life than before. Classic keeps the BBC's engine note.
 - **The other drivers' cars** are the 3D car too, in the game's four colours, on the track and in your mirrors, exactly where the game puts them.
 - **A new app icon** with the 3D car.
 - **Set the wings without the keyboard**: drag the sliders, click − and +, or use a controller. Both start at 20; typed numbers still work.

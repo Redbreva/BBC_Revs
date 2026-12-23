@@ -885,16 +885,20 @@ func GetMenuOption(_ g: GameState) throws {
 
 /// Ask for the rear and front wing settings, then wait for SPACE.
 func GetWingSettings(_ g: GameState) throws {
+    g.menu = .wings(0);
     g.x = g.nz(5);
     try g.jsr(PrintHeader);
     g.x = g.nz(24);
     try g.jsr(PrintToken);
     try GetNumberInput(g);
     g.m[S.rearWingSetting] = g.a;
+    g.menu = .wings(1);
     g.x = g.nz(25);
     try g.jsr(PrintToken);
     try GetNumberInput(g);
     g.m[S.frontWingSetting] = g.a;
+    g.menu = .wings(2);
     try WaitForSpace(g);
+    g.menu = nil;
 }
 

@@ -615,6 +615,7 @@ func UpdateLapTimers(_ g: GameState) throws {
 /// Print the "DRIVER ->" prompt and the current player's name, then wait
 /// for SPACE.
 func PrintDriverPrompt(_ g: GameState) throws {
+    g.menu = .driver;
     g.x = g.nz(29);
     try g.jsr(PrintToken);
     g.x = g.nz(g.m[S.currentPlayer]);
@@ -627,6 +628,7 @@ func PrintDriverPrompt(_ g: GameState) throws {
 /// 0-3), with each driver's lap time (A = 0), race points (bit 7 of A set)
 /// or the points for the race positions, then wait for SPACE or RETURN.
 func PrintDriverTable(_ g: GameState) throws {
+    g.menu = .table(Int(g.x));
     let saved = g.a;
     g.a = g.nz(g.a & 0b0000_1111);
     g.m[S.colourScheme] = g.a;

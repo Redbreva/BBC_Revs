@@ -33,7 +33,7 @@ private func track_name_by_length(_ len: UInt16) -> String? {
     }
 }
 
-private let circuits: [String: [(Double, Double)]] = {
+let circuits: [String: [(Double, Double)]] = {
     let obj = try! JSONSerialization.jsonObject(with: resourceData("track_circuits", "json")) as! [String: [[NSNumber]]]
     var out: [String: [(Double, Double)]] = [:]
     for (k, v) in obj { out[k] = v.map { (Double($0[0].int64Value), Double($0[1].int64Value)) } }
@@ -71,7 +71,11 @@ public final class TrackMap {
     var params: (Double, Double, Double, Double, Double) = (0, 0, 0, 0, 1)
     var start_tick: ((Int, Int), (Int, Int))? = nil
 
-    public init() {}
+    /// The start line in its true place. Off, the tick is drawn where the Rust version drew it, which the
+    /// trace's pinned pictures have: at trackStartLine, but that is the distance from the start line to section 0.
+    let true_start: Bool
+
+    public init(true_start: Bool = false) { self.true_start = true_start }
 
     private func load_and_layout(_ m: Mem) {
         let len = UInt16(m[S.trackLength]) | (UInt16(m[S.trackLength + 1]) << 8)
@@ -122,10 +126,14 @@ public final class TrackMap {
 
         start_tick = nil
         if is_segment_map && !screen_pts.isEmpty {
-            let start_seg = (Int(m[S.trackStartLine]) | (Int(m[S.trackStartLine + 1]) << 8)) % screen_pts.count
+            // A car on the line has objectSegment 0, and the table is 32 further on (see show_ai below)
+            let start_seg = (true_start ? 32 : Int(m[S.trackStartLine]) | (Int(m[S.trackStartLine + 1]) << 8)) % screen_pts.count
             let p0 = screen_pts[start_seg]
-            let p1 = screen_pts[(start_seg + 1) % screen_pts.count]
-            let vx = Double(p1.0 - p0.0), vy = Double(p1.1 - p0.1)
+            // The track's direction there: neighbouring points can share a pixel, so look a little to each side
+            let n = screen_pts.count, away = Swift.max(n / 60, 1)
+            let p1 = screen_pts[(start_seg + (true_start ? away : 1)) % n]
+            let pb = true_start ? screen_pts[(start_seg + n - away) % n] : p0
+            let vx = Double(p1.0 - pb.0), vy = Double(p1.1 - pb.1)
             let vlen = (vx * vx + vy * vy).squareRoot().max(1.0)
             let nx = -vy / vlen, ny = vx / vlen
             let tick = Double(Swift.max(Swift.min(bw, bh) / 22, 4))

@@ -1,10 +1,22 @@
 # Acornsoft Revs (macOS Native Edition) — v3.3
 
-A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, a 3.2 MB app. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
+A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 8 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
-This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, and a realistic engine sound, all drawn from the game's own state.
+This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a title screen, menus and pits rendered in Blender, a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, and a realistic engine sound, all drawn from the game's own state.
 
 ## Gallery
+
+### Hi-Res
+
+| Title | Select Track | Practice or Competition |
+|---|---|---|
+| ![Hi-Res title](docs/12_hires_title.png) | ![Hi-Res track menu](docs/13_hires_track_menu.png) | ![Hi-Res main menu](docs/14_hires_main_menu.png) |
+
+| The Pits | Entering a Driver | The Grid |
+|---|---|---|
+| ![Hi-Res pits](docs/15_hires_pits.png) | ![Hi-Res driver's name](docs/16_hires_driver.png) | ![Hi-Res grid](docs/17_hires_grid.png) |
+
+### BBC, and on the track
 
 | Revs+ Loading Screen | Choose a Circuit | Practice or Competition |
 |---|---|---|
@@ -38,6 +50,16 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 ### The game data
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
+
+## Coming in the Next Release
+
+- **Hi-Res title, track menu and pits**, and every menu in between: a full-face racing helmet, a model of each circuit, and a Formula 3 car whose wings tilt as you set them, all rendered in Blender. Classic keeps the BBC's own screens exactly.
+- **Set the wings without the keyboard**: drag the sliders, click − and +, or use a controller. Both start at 20; typed numbers still work.
+- **Mouse and controller on every Hi-Res menu**, and the controller works the BBC's menus too.
+- **`F12` works on every screen**, including the title and the track menu.
+- **Track map fix**: the yellow start line is now drawn where the start line is, and always across the track.
+
+The driving is unchanged.
 
 ## What's New in v3.3
 
@@ -73,6 +95,7 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 - **The Original, Exactly**: the BBC's custom split screen (mode 4 text lines over the mode 5 track view and dashboard), its timing, its sound chip and envelopes, and Geoff Crammond's driving model and computer drivers, all as the 1985 code has them.
 - **Six Circuits**: Silverstone from the Acornsoft release, and Brands Hatch, Donington Park, the Nürburgring, Oulton Park and Snetterton from Revs+, chosen from the Revs+ loading screen and track menu.
 - **Practice and Competition**: practice sessions, and a Formula 3 championship of qualifying and races (5, 10 or 20 laps) against 19 computer drivers at Novice, Amateur or Professional class.
+- **Hi-Res Menus and Pits (`F12`)**: title, track menu, drivers, tables and pits in Hi-Res, for the keyboard, mouse or controller.
 - **Hi-Res View (`F12`)**: a 1980s Formula 3 cockpit (analogue rev counter, gear knob, turning steering wheel, mirrors with the cars behind you), a graded sky, kerbs, Formula 3 cars, signs and corner markers, and a realistic engine and starter motor in place of the BBC's engine note. With `F12` off the game is the original.
 - **Track Map (`M`)**: the circuit traced segment by segment, with you and, in qualifying and races, all the other drivers.
 - **Self-Driving Tutorial (`D`)**: the game drives a lap at Novice, Competent or Pro level along an offline racing line, through the game's own joystick controls, to show you the braking points and the speed each bend takes.
@@ -87,14 +110,15 @@ Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
 - **Driving** (the BBC's keys, with Mac alternatives): `S` or `↑` throttle · `A` or `↓` brake · `L` `;` or `←` `→` steer (hold `Space` to steer faster) · `Q` gear up · `Tab` gear down · `T` start the engine
 - **Shifted keys** (`⇧` and a digit stands for SHIFT and that BBC function key): `P` pause and resume · `⇧0` pit stop · `⇧1` / `⇧2` keyboard / joystick · `C` CAS on and off · `⇧7` retire · `⇧→` restart the game
 - **Menus**: `1` to `6` to choose · `Space` or `Return` to continue · type names and numbers, `Return` to finish, `⌫` to rub out
+- **Hi-Res menus**: also `↑` `↓` and the mouse to choose · in the pits `↑` `↓` pick a wing, `←` `→`, the sliders or digits set it
 - **The window**: `F12` BBC / Hi-Res · `M` map · `D` self-driver (off, Novice, Competent, Pro) · `⌘T` back to the track menu · `⌘F` full screen · `⌘Q` quit
-- **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · `Triangle` / `Y` starter · `Options` / `Menu` Space
+- **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · D-pad or left stick to choose in the menus and set the wings · `Triangle` / `Y` starter · `Options` / `Menu` Space
 
 ## Getting Started
 
 1. Open the app. The first time, let it fetch the game data.
-2. Press any key on the loading screen, choose a circuit with `1` to `6`, and press `Space`.
-3. Press `1` for practice, `Space`, and set the wings (`20` and `20` are a good start; type each and press `Return`).
+2. Press any key on the loading screen, choose a circuit with `1` to `6`, and press `Space`. (`F12` changes to Hi-Res, where the mouse and a controller choose too.)
+3. Press `1` for practice, `Space`, and set the wings (`20` and `20` are a good start; in Classic type each and press `Return`, in Hi-Res they start there: press `Space`).
 4. On the track, press `T` until the engine catches, change up into first with `Q`, and hold `S` to accelerate. Change up near the top of the rev counter.
 5. Not sure where a bend goes? Press `D` and watch the self-driver take a lap; press `D` until it shows Off to take the wheel back.
 
@@ -119,7 +143,7 @@ open ~/Developer/Builds/BBC_Revs/Revs.app
 
 Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (set `REVS_BUILD_DIR` to change it), so nothing is built inside iCloud Drive.
 
-The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.3` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above.
+The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (35 seconds; a debug build is far slower), and checks the data installer against local copies of its sources. `./package_release.sh 3.3` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above. `RevsApp --menus <dir>` plays the Hi-Res menus through a competition, picturing each screen beside the BBC's, and `RevsApp --playtest` checks the app's own loop, from the title to the track and back.
 
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 
@@ -131,7 +155,9 @@ The Python version, with the tools that proved every routine against the origina
 |---|---|
 | `Sources/RevsCore/` | The game, its Hi-Res view, the data installer and the scripted trace (file by file in [AGENTS.md](AGENTS.md)) |
 | `Sources/RevsApp/` | The Mac app: window, keys, controllers, the icon and `--snapshot` |
-| `Tests/RevsCoreTests/` | The trace tests (the proof) and the data-installer tests |
+| `Tests/RevsCoreTests/` | The trace tests (the proof), the menu tests and the data-installer tests |
+| `Blender/` | The models behind the Hi-Res screens, ready to open: the helmet, the car, the REVS lettering, the flag and the six circuits |
+| `tools/title_art/`, `tools/screen_art/` | The scripts that build and render them |
 | `CONTROLS.md` | Every key and controller button |
 | `docs/` | The gallery pictures, and `guide/` (the user guide's source) |
 | `bundle_app.sh`, `run_tests.sh`, `package_release.sh` | Build the app, run the tests, make the release downloads |

@@ -67,6 +67,8 @@ final class Audio {
 struct PadReading {
     var steer: Float = 0, throttle: Float = 0, brake: Float = 0
     var fire = false, starter = false, start = false, r1 = false, l1 = false
+    /// For the menus: the D-pad or the left stick, and B
+    var up = false, down = false, left = false, right = false, back = false
 }
 
 let sharedControllerMonitor = BBCControllerMonitor()
@@ -76,6 +78,7 @@ let sharedControllerMonitor = BBCControllerMonitor()
 func readController() -> PadReading? {
     sharedControllerMonitor.refreshController()
     guard let pad = sharedControllerMonitor.extendedGamepad else { return nil }
+    let stick = pad.leftThumbstick, dpad = pad.dpad
     return PadReading(
         steer: pad.leftThumbstick.xAxis.value,
         throttle: pad.rightTrigger.value,
@@ -85,7 +88,10 @@ func readController() -> PadReading? {
         start: pad.buttonMenu.isPressed,
         // Circle (B) and Square (X) change gear too, as R1 and L1
         r1: pad.rightShoulder.isPressed || pad.buttonB.isPressed,
-        l1: pad.leftShoulder.isPressed || pad.buttonX.isPressed)
+        l1: pad.leftShoulder.isPressed || pad.buttonX.isPressed,
+        up: dpad.up.isPressed || stick.yAxis.value > 0.6, down: dpad.down.isPressed || stick.yAxis.value < -0.6,
+        left: dpad.left.isPressed || stick.xAxis.value < -0.6, right: dpad.right.isPressed || stick.xAxis.value > 0.6,
+        back: pad.buttonB.isPressed)
 }
 
 /// A controller presented to the game as the BBC's analogue joystick, as

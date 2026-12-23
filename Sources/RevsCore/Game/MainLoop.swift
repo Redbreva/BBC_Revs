@@ -405,6 +405,7 @@ func main_loop_inner(_ g: GameState) throws {
     g.x = g.nz(0);
     g.m[S.configStop] = g.x;
     try g.jsr(InitialiseDrivers);
+    g.menu = .options(.main);
     g.x = g.nz(4);
     try g.jsr(PrintHeader);
     try g.jsr(PrintHeaderChecks);
@@ -422,6 +423,7 @@ func main_loop_inner(_ g: GameState) throws {
     }
     g.a = g.nz(0);
     g.m[S.competitionStarted] = g.a;
+    g.menu = .options(.raceClass);
     g.x = g.nz(21);
     try g.jsr(PrintToken);
     g.x = g.nz(3);
@@ -431,6 +433,7 @@ func main_loop_inner(_ g: GameState) throws {
     var label = "game2";
     while true {
         if label == "game2" {
+            g.menu = .options(.qualifying);
             g.x = g.nz(22);
             try g.jsr(PrintToken);
             g.x = g.nz(3);
@@ -461,6 +464,7 @@ func main_loop_inner(_ g: GameState) throws {
             try g.jsr(SortDrivers);
             label = "game9";
         } else if label == "game4" {
+            g.menu = .name;
             g.x = g.nz(23);
             try g.jsr(PrintToken);
             try g.jsr(GetDriverName);
@@ -470,6 +474,7 @@ func main_loop_inner(_ g: GameState) throws {
                 label = "game5";
                 continue;
             }
+            g.menu = .options(.anotherDriver);
             g.x = g.nz(27);
             try g.jsr(PrintToken);
             g.x = g.nz(2);
@@ -504,6 +509,7 @@ func main_loop_inner(_ g: GameState) throws {
             }
             g.x = g.nz(g.m[S.raceClass]);
             try g.jsr(GetSectionSteering);
+            g.menu = .raceStandard;
             g.x = g.nz(26);
             try g.jsr(PrintToken);
             try g.jsr(PrintRaceClass);
@@ -531,6 +537,7 @@ func main_loop_inner(_ g: GameState) throws {
             }
             g.a = g.nz(g.m[S.competitionStarted]);
             if g.z {
+                g.menu = .options(.laps);
                 g.x = g.nz(28);
                 try g.jsr(PrintToken);
                 g.a = g.nz(20);

@@ -36,12 +36,15 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/CodeVars.swift`, `Picture.swift` | Values the original keeps in its own code, and the picture's own buffer (the memory map work, old AGENTS.md section 7.5) |
 | `Sources/RevsCore/Extras.swift` | Post-1.00 behaviour changes, each a switch, off by default, on in the app |
 | `Sources/RevsCore/Scene.swift`, `HiRes.swift`, `TrackMap.swift`, `AutoDrive.swift`, `KeyStrip.swift`, `Loader.swift` | What the game draws (for Hi-Res), the Hi-Res view and engine sound, the map, the self-driver, the key strip, the Revs+ loading screen and track menu |
+| `Sources/RevsCore/Menu.swift` | What the game's menus are asking (`g.menu`, noted by the routines; not part of the BBC's memory) and `MenuDriver`, which answers with the BBC's own keys and typed characters |
 | `Sources/RevsCore/GameData.swift`, `Install.swift` | Finding the game data, and fetching it (pinned commits, SHA-256 checked) |
 | `Sources/RevsCore/Trace.swift` | The scripted headless runs and their log (the proof) |
 | `Sources/RevsCore/Symbols.swift`, `TrackSymbols.swift`, `AppSymbols.swift` | Label addresses (generated from the Rust version; do not edit by hand) |
 | `Sources/RevsCore/Resources/` | Hi-Res artwork, racing lines, circuit outlines |
-| `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace` |
-| `Tests/RevsCoreTests/` | `TraceTests` (the proof) and `InstallTests` (the data installer, offline) |
+| `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace`. `HiResMenu.swift` turns keys, mouse and controller into menu events; `MenuScreens.swift` draws the Hi-Res title, menus and pits. `--menus <dir>` and `--playtest` check them |
+| `Blender/` | The finished models, textures packed, for opening by hand |
+| `tools/title_art/`, `tools/screen_art/` | The scripts behind them; `render.sh` in each. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg` |
+| `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `CONTROLS.md` | Every key and controller button |
 | `docs/` | The README gallery (`00`-`11` PNGs) and `guide/` (the user guide's source) |
@@ -74,6 +77,8 @@ map and key strip pictures.
   line, so all seven pinned hashes changed, and Mark agreed to re-pin them. Nothing else changed:
   the strip code only reads the game's state. From 3.01 the logs' strip pictures no longer match
   the Rust version's; the rest of each line still does.
+* The map's start line was drawn in the wrong place until December 2026. `TrackMap(true_start: true)`
+  is right and is what the app uses; the trace keeps the old place, so its pinned hashes stand.
 * Window furniture (the key strip, resizing, key mapping, menus) lives in `RevsApp` and needs no
   switch, but anything visual or audible still needs Mark's hands-on check.
 * `InstallTests` checks the installer against the files in `REFERENCE/` through file URLs. **Never

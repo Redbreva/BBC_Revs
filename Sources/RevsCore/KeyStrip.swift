@@ -74,17 +74,15 @@ public enum KeyStrip {
     }
 
     /// The strip in the Revs+ loader: no game is running to take the keys, so
-    /// every button but Full Screen is greyed out. Returns Full Screen's index.
-    @discardableResult
+    /// every button but Full Screen and F12 is greyed out.
     public static func render_loader_strip(_ buf: inout [UInt32], _ mos_font: [UInt8], _ mem: Mem, _ hover: Int?,
-                                           _ full_screen: Bool, _ controller: Bool) -> Int {
-        var btns = buttons(mem, false, nil, false, full_screen, controller)
+                                           _ hires: Bool, _ full_screen: Bool, _ controller: Bool) {
+        var btns = buttons(mem, false, nil, hires, full_screen, controller)
         for i in btns.indices {
-            btns[i].enabled = btns[i].action == "fullscreen"
+            btns[i].enabled = btns[i].action == "fullscreen" || btns[i].action == "hires"
             btns[i].active_on = btns[i].active_on && btns[i].enabled
         }
         draw_buttons(&buf, mos_font, btns, hover, nil)
-        return btns.firstIndex(where: { $0.enabled }) ?? 0
     }
 
     public static func render_strip(_ buf: inout [UInt32], _ mos_font: [UInt8], _ mem: Mem, _ hover: Int?, _ active: Int?,

@@ -16,12 +16,12 @@ enum Snapshot {
     }
 
     /// A frame-buffer image in the window's standard 1024 x 832 frame
-    static func framed(_ img: CGImage) -> CGImage {
+    static func framed(_ img: CGImage, menu: CGImage? = nil) -> CGImage {
         let ctx = CGContext(data: nil, width: 1024, height: 832, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.translateBy(x: 0, y: 832)
         ctx.scaleBy(x: 1, y: -1)
-        GameView.drawFrame(img, in: ctx, size: CGSize(width: 1024, height: 832))
+        GameView.drawFrame(img, menu: menu, in: ctx, size: CGSize(width: 1024, height: 832))
         return ctx.makeImage()!
     }
 
@@ -31,7 +31,7 @@ enum Snapshot {
         var tt = [UInt32](repeating: 0, count: TT_W * TT_H)
         var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
         let hr = HiResRenderer()
-        let tm = TrackMap()
+        let tm = TrackMap(true_start: true)
         let data: GameData
         init(_ data: GameData) { self.data = data }
 
@@ -91,12 +91,12 @@ enum Snapshot {
         let scr = Mem()
         Loader.loading_screen(scr, data.pluscrn)
         render_teletext_to_window(scr, data.teletext_font, &tt, &win)
-        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false)
+        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false, false)
         write(framed(makeImage(win)!), dir.appendingPathComponent("00_loading_screen.png"))
         let w = Loader.menu(scr)
         Loader.choose(w, 5)
         render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
-        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false)
+        KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false, false)
         write(framed(makeImage(win)!), dir.appendingPathComponent("01_track_menu.png"))
 
         for run in Set(shots.map { $0.0 }).sorted() {
@@ -134,5 +134,207 @@ enum Snapshot {
             }
             write(ctx.makeImage()!, dir.appendingPathComponent("\(track)\(comp ? "_comp" : "").png"))
         }
+    }
+
+    // MARK: The Hi-Res menus
+
+    /// One thing the scripted player does at a menu
+    private enum Act {
+        case shot(String), key(Key), click(CGFloat, CGFloat), drag(CGFloat, CGFloat, CGFloat), pad(PadReading), wait(Int)
+        /// Go on when this is asked; `track`: when driving
+        case until((MenuPrompt?) -> Bool), track, untilTable
+        case bbc([UInt8])
+        case qualified
+    }
+
+    /// Plays the Hi-Res menus as a player would (keys, mouse and controller through HiResMenu),
+    /// from the title to a race and its tables, writing each screen: the README's pictures, and a check
+    static func menus(_ out: String, checks: Bool = true) {
+        let dir = URL(fileURLWithPath: out)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = try! GameData.load(.Silverstone)
+        let strip = { (hires: Bool) -> CGImage in
+            var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
+            KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, hires, false, false)
+            return makeImage(win)!
+        }
+        let loader = HiResMenu()
+        write(framed(strip(true), menu: loader.titlePicture()), dir.appendingPathComponent("12_hires_title.png"))
+        for i in 0 ..< 6 where checks || i == 4 {
+            write(framed(strip(true), menu: loader.tracksPicture(i)), dir.appendingPathComponent(i == 4 ? "13_hires_track_menu.png" : "x_track_\(i + 1).png"))
+        }
+
+        var a = PadReading(), down = PadReading(), right = PadReading(), b = PadReading()
+        a.fire = true; down.down = true; right.right = true; b.back = true
+        let option = { (i: Int, n: Int) in Act.click(MenuScreens.row(i, n).midX, MenuScreens.row(i, n).midY) }
+        let isWings = Act.until { if case .wings = $0 { return true } else { return false } }
+        let practice: [Act] = [
+            .until { $0 == .options(.main) }, .wait(30), .shot("14_hires_main_menu"), .key(.Enter),
+            isWings, .wait(20), .shot("x_pits_20_20"),
+            // Rear 35 by dragging, front 12 typed, then two steps with the controller
+            .drag(400, 568, 278 + 222 * 35 / 40), .key(.Down), .key(.Key1), .key(.Key2), .pad(right), .pad(right), .wait(3),
+            .shot("15_hires_pits"), .key(.Space), .track, .wait(60), .shot("x_driving"),
+        ]
+        let competition: [Act] = [
+            .until { $0 == .options(.main) }, .wait(20), .pad(down), .wait(8), .shot("x_main_2"), .pad(a),
+            .until { $0 == .options(.raceClass) }, .wait(20), .shot("x_class"), option(1, 3), .wait(8), option(1, 3),
+            .until { $0 == .options(.qualifying) }, .wait(20), .shot("x_qualifying"), .key(.Key1), .key(.Space),
+            .until { $0 == .name }, .wait(20), .shot("x_name_empty"), .key(.M), .key(.A), .key(.R), .key(.K), .key(.X), .key(.Backspace), .wait(3),
+            .shot("16_hires_driver"), .key(.Enter),
+            isWings, .wait(20), .pad(a), .track, .wait(100), .qualified,
+            .until { $0 == .options(.anotherDriver) }, .wait(20), .shot("x_another"), option(0, 2),
+            .until { $0 == .name }, .wait(20), .pad(a), isWings, .wait(20), .pad(a), .track, .wait(100), .qualified,
+            .until { $0 == .options(.anotherDriver) }, .wait(20), .key(.Down), .key(.Space),
+            .until { $0 == .raceStandard }, .wait(20), .shot("x_standard"), .pad(a),
+            .untilTable, .wait(60), .shot("17_hires_grid"), .key(.Space),
+            .until { $0 == .options(.laps) }, .wait(20), .shot("x_laps"), .key(.Enter),
+            .until { $0 == .driver }, .wait(20), .shot("x_driver"), .click(500, 300),
+            isWings, .wait(20), .key(.Space), .track, .wait(200), .shot("x_race"),
+            // Retire, and the tables after a race
+            .bbc([1, 23]), .untilTable, .wait(60), .shot("x_table_1"), .key(.Space), .wait(120), .shot("x_table_2"), .key(.Space), .wait(120), .shot("x_table_3"),
+            .pad(b), .wait(120), .shot("x_table_4"),
+        ]
+        for (label, script) in [("practice", practice), ("competition", competition)] {
+            let menu = HiResMenu(), comp = Composer(data)
+            Extras.set_all(true)
+            var acts = script, wait = 0, frames = 0
+            var hold: (MenuRaw, Int)?
+            var strike = 0
+            var bbc: ([UInt8], Int) = ([], 0)
+            run_revs(.Silverstone, data) { g, h, snap in
+                frames += 1
+                h.sound_log.removeAll()
+                let on_track = snap.end_ula_ctrl & 0x02 == 0
+                var raw = MenuRaw()
+                if let (r, n) = hold {
+                    raw = r
+                    raw.pressed = []
+                    raw.clicks = []
+                    hold = n > 1 ? (r, n - 1) : nil
+                } else if wait > 0 {
+                    wait -= 1
+                } else if let act = acts.first {
+                    var done = true
+                    switch act {
+                    case .wait(let n): wait = n
+                    case .shot(let name) where !checks && name.hasPrefix("x_"): break
+                    case .shot(let name):
+                        let img = comp.compose(g, snap, hires: true, map: false, level: nil)!
+                        write(framed(img, menu: on_track ? nil : menu.picture(g, .Silverstone)), dir.appendingPathComponent(name + ".png"))
+                        if !on_track, checks { // and the BBC's screen, to compare
+                            write(framed(img), dir.appendingPathComponent("bbc_" + name + ".png"))
+                        }
+                    case .key(let k): raw.pressed = [(k, false)]; raw.held = [k]; hold = (raw, 3); wait = 5
+                    case .click(let x, let y):
+                        raw.mouse = CGPoint(x: x, y: y); raw.clicks = [raw.mouse!]; raw.mouseDown = true; hold = (raw, 3); wait = 5
+                    case .drag(let x, let y, let to):
+                        raw.mouse = CGPoint(x: x, y: y); raw.clicks = [raw.mouse!]; raw.mouseDown = true
+                        var r = raw; r.mouse = CGPoint(x: to, y: y + 60); hold = (r, 5); wait = 5
+                    case .pad(let p): raw.pad = p; hold = (raw, 3); wait = 5
+                    case .until(let f): done = !on_track && f(g.menu)
+                    case .untilTable: done = { if case .table = g.menu { return true } else { return false } }()
+                    case .track: done = on_track
+                    case .bbc(let k): bbc = (k, 10); wait = 12
+                    case .qualified:
+                        // Run the qualifying clock out
+                        Trace.endQualifying(g, UInt8(min(strike / 100, 1)))
+                        strike += 1
+                        done = !on_track
+                        if done { strike = 0 }
+                    }
+                    if done { acts.removeFirst() }
+                }
+                h.keys_down.removeAll()
+                if on_track { menu.driving(g, raw.pad) } else {
+                    if !h.waiting_for_key { h.key_buffer.removeAll() }
+                    h.keys_down.formUnion(menu.frame(g, h, raw, hires: true, restart: false))
+                }
+                if bbc.1 > 0 { h.keys_down.formUnion(bbc.0); bbc.1 -= 1 }
+                if frames > 40000 { print("STUCK in \(label): \(acts.count) steps left, at \(String(describing: g.menu)), driver \(String(describing: menu.driver.prompt))"); return false }
+                if acts.isEmpty {
+                    print("\(label) played through in \(frames) frames: wings \(menu.driver.wings), drivers \((0 ..< 20).map { g.driverName($0) })")
+                    return false
+                }
+                return true
+            }
+        }
+    }
+
+    // MARK: The window's own loop
+
+    /// Runs Game itself, with the keys, mouse and controller put where the window puts them
+    /// (`RevsApp --playtest`): the loader, F12 on every screen, the pits, the track and Change Track
+    static func playtest() -> Bool {
+        let shared = Shared()
+        Extras.set_all(true)
+        let game = Game(shared: shared, data: try! GameData.load(.Silverstone), sound: false, track: nil, maxFrames: nil, toggleFullScreen: {})
+        game.hiresMode = false
+        var ok = true
+        func check(_ what: String, _ limit: Double = 4, _ f: () -> Bool) {
+            let end = CFAbsoluteTimeGetCurrent() + limit
+            while CFAbsoluteTimeGetCurrent() < end { if shared.with(f) { print("ok    \(what)"); return }; Thread.sleep(forTimeInterval: 0.01) }
+            print("FAIL  \(what) (at \(String(describing: game.menu.driver.prompt)))")
+            ok = false
+        }
+        func press(_ k: Key) {
+            shared.with { shared.held.insert(k); shared.pressed.append((k, false)) }
+            Thread.sleep(forTimeInterval: 0.08)
+            _ = shared.with { shared.held.remove(k) }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        func click(_ x: CGFloat, _ y: CGFloat, to: CGFloat? = nil) {
+            shared.with { shared.menuMouse = CGPoint(x: x, y: y); shared.menuClicks.append(shared.menuMouse!); shared.menuMouseDown = true }
+            Thread.sleep(forTimeInterval: 0.08)
+            if let to { shared.with { shared.menuMouse = CGPoint(x: to, y: y) }; Thread.sleep(forTimeInterval: 0.08) }
+            shared.with { shared.menuMouseDown = false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        func pad(_ f: (inout PadReading) -> Void) {
+            var p = PadReading(); f(&p)
+            shared.with { shared.pad = p }
+            Thread.sleep(forTimeInterval: 0.08)
+            shared.with { shared.pad = PadReading() }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let hires = { shared.menu != nil }
+        var wings: MenuPrompt? { game.menu.driver.prompt }
+        game.start()
+        check("the title in Classic") { shared.frameSerial > 5 && !hires() }
+        press(.F12)
+        check("F12 on the title") { hires() }
+        Thread.sleep(forTimeInterval: 3.5)
+        press(.Space)
+        press(.F12)
+        check("F12 on the track menu, to Classic") { !hires() }
+        pad { $0.down = true } // Classic: the first track
+        pad { $0.down = true } // Donington
+        press(.F12)
+        check("and back") { hires() }
+        press(.Up) // Brands Hatch
+        click(246, 128 + 3 * 95 + 40) // Oulton Park
+        pad { $0.fire = true }
+        check("the first menu") { hires() && game.menu.driver.prompt == .options(.main) }
+        Thread.sleep(forTimeInterval: 0.4)
+        press(.Space)
+        check("the pits") { wings == .wings(0) }
+        Thread.sleep(forTimeInterval: 0.3)
+        click(400, 568, to: 278 + 222 * 0.75)
+        check("the rear wing dragged to 30") { game.menu.driver.rear == 30 }
+        press(.F12)
+        check("F12 in the pits, to Classic") { !hires() }
+        press(.F12)
+        check("and back again") { hires() }
+        press(.Down); press(.Key1); press(.Key7)
+        check("the front wing typed as 17") { game.menu.driver.front == 17 }
+        click(800, 741)
+        check("on the track") { !hires() && game.menu.driver.wings == (game.menu.driver.rear, 17) }
+        Thread.sleep(forTimeInterval: 0.5)
+        let serial = shared.with { shared.frameSerial }
+        check("the track is moving at 50 Hz") { shared.frameSerial > serial + 40 }
+        shared.with { shared.changeTrack = true }
+        check("Change Track: the track menu") { hires() }
+        press(.Enter)
+        check("back to the last track's first menu") { hires() && game.menu.driver.prompt == .options(.main) }
+        return ok
     }
 }

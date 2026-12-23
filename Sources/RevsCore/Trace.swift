@@ -77,6 +77,9 @@ private func script(_ competition: Bool) -> [Act] {
 }
 
 public enum Trace {
+    /// Runs the qualifying clock out (`k` 0, then 1), as the scripts' QualDown
+    public static func endQualifying(_ g: GameState, _ k: UInt8) { g.m[S.clockMinutes] = g.m[S.qualifyingTime] &+ k }
+
     public static let runs: [(Track, Bool)] = [
         (.Silverstone, false), (.BrandsHatch, false), (.DoningtonPark, false),
         (.OultonPark, false), (.Snetterton, false), (.Nurburgring, false), (.Silverstone, true),

@@ -53,11 +53,27 @@ SPACE or RETURN. ⌘T (or the strip's Change Track) comes back to it from the ga
 | Continue | SPACE, or RETURN |
 | Type a name or number | letters and digits; RETURN ends it, DELETE (⌫) rubs out |
 
+In Hi-Res (F12) the title waits for a key, a click or the controller, and the menus take the mouse
+and the arrow keys as well:
+
+| Action | Keys | Mouse | Controller |
+|---|---|---|---|
+| Choose an option | 1 to 6, ↑ ↓ | click it | D-pad or left stick |
+| Continue | SPACE or RETURN | click it again, or the yellow line at the bottom | Cross (A) or Options |
+| Enter a driver's name | type it, then RETURN | | Cross (A) takes the name shown, such as Player 1 |
+| Pits: choose a wing | ↑ ↓, or RETURN for the next | click it | D-pad up, down |
+| Pits: set a wing | ← →, or type 0 to 40 | drag the slider, or − and + | D-pad left, right |
+| Pits: drive | SPACE (or RETURN on the front wing) | click TO DRIVE | Cross (A) |
+| See the tables again after a race | ← | click the line at the bottom left | Circle (B) |
+
+The wings start at 20 and 20, then where you last had them. In Classic a controller chooses with the
+D-pad and continues with Cross (A); in the pits the D-pad sets the number and Cross (A) enters it.
+
 ## The window
 
 | Action | Mac keys |
 |---|---|
-| Hi-Res view on / off (on the track) | F12 |
+| Hi-Res on / off (on any screen) | F12 |
 | Show or hide the track map (on the track) | M |
 | Self-driving tutorial (on the track): off, Novice, Competent, Pro, off | D |
 | Back to the track menu | ⌘T |
@@ -83,6 +99,7 @@ control on the track; ⇧1 (or the strip) goes back to the keyboard, and ⇧2 ba
 | R2 / L2 triggers | Throttle / brake |
 | R1 / L1, or Circle / Square | Gear up / gear down |
 | Cross (A) | The joystick's fire button, as on the BBC; continue in the menus |
+| D-pad, or left stick | In the menus: choose, and set the wings |
 | Triangle (Y) | Start the engine (T) |
 | Options (Start) | SPACE |
 
@@ -106,10 +123,11 @@ slower than the game's own Professional lap times.
 
 ## Hi-Res view (F12)
 
-On the track, **F12** (or the strip's last button) switches between the original BBC picture and
-the Hi-Res view: a graded sky, the road and kerbs, Formula 3 cars, signs, the start flag and
+**F12** (or the strip's last button) switches between the original BBC picture and Hi-Res on any
+screen. The title, the menus and the pits have their own Hi-Res screens (see Menus). On the track
+it is a graded sky, the road and kerbs, Formula 3 cars, signs, the start flag and
 corner markers drawn at the window's resolution, the high-resolution 1980s F3 cockpit with its
 rev counter, gear knob and turning steering wheel, the cars behind you in the mirrors, and a
 realistic engine sound in place of the BBC's. Everything is drawn from the game's own state, so
 the cars, signs and track are exactly where the original puts them; with F12 off the game is the
-original. The menus stay as the original's.
+original.

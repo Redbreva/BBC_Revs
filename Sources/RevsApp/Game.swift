@@ -19,6 +19,12 @@ final class Shared {
     var autoPause = false
     var frame = [UInt32](repeating: 0, count: WIN_W * WIN_H)
     var frameSerial = 0
+    /// A Hi-Res menu, in place of the picture in `frame` (the key strip still comes from there),
+    /// with the mouse in its 1024 x 768
+    var menu: CGImage?
+    var menuMouse: CGPoint?
+    var menuMouseDown = false
+    var menuClicks: [CGPoint] = []
 
     func with<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 }
@@ -40,6 +46,9 @@ final class Game {
         didSet { UserDefaults.standard.set(hiresMode, forKey: "hiresMode") }
     }
     let pad = Pad()
+    let menu = HiResMenu()
+    /// The track menu starts on the track last raced
+    private var lastTrack = Track.Silverstone
 
     private let framePeriod = 0.020
 
@@ -62,8 +71,11 @@ final class Game {
         t.start()
     }
 
-    private func publish(_ buf: [UInt32]) {
+    private func publish(_ buf: [UInt32], _ picture: CGImage? = nil) {
         shared.with {
+            // A menu mostly stands still: nothing to draw again
+            if let picture, picture === shared.menu, buf == shared.frame { return }
+            shared.menu = picture
             shared.frame = buf
             shared.frameSerial += 1
         }
@@ -98,26 +110,27 @@ final class Game {
 
     // MARK: The Revs+ loader
 
-    /// Keys pressed since last asked (no repeats), and the clicks
-    private func takeInput() -> ([Key], [(Float, Float)], (Float, Float)?, PadReading?, Set<Key>) {
+    /// Everything since last asked: for the menus, and the strip's clicks and mouse
+    private func takeInput() -> (MenuRaw, [(Float, Float)], (Float, Float)?) {
         shared.with {
-            let p = shared.pressed.filter { !$0.1 }.map { $0.0 }
+            let raw = MenuRaw(pressed: shared.pressed, held: shared.held, mouse: shared.menuMouse, mouseDown: shared.menuMouseDown,
+                              clicks: shared.menuClicks, pad: shared.pad)
             let c = shared.clicks
             shared.pressed.removeAll()
             shared.clicks.removeAll()
-            return (p, c, shared.mouse, shared.pad, shared.held)
+            shared.menuClicks.removeAll()
+            return (raw, c, shared.mouse)
         }
     }
 
-    /// The strip in the loader: every button greyed out but Full Screen
+    /// The strip in the loader: every button greyed out but Full Screen and F12
     private func loaderStrip(_ win: inout [UInt32], _ clicks: [(Float, Float)], _ mouse: (Float, Float)?, _ ctl: Bool) {
         let empty = Mem()
-        let count = KeyStrip.buttons(empty, false, nil, false, false, false).count
+        let actions = KeyStrip.buttons(empty, false, nil, false, false, false).map { $0.action }
+        let at = { (p: (Float, Float)) in KeyStrip.button_at(p.0, p.1, actions.count).flatMap { ["fullscreen", "hires"].contains(actions[$0]) ? $0 : nil } }
+        for i in clicks.compactMap(at) { if actions[i] == "hires" { hiresMode.toggle() } else { toggleFullScreen() } }
         let full = shared.with { shared.fullScreen }
-        let fs = KeyStrip.render_loader_strip(&win, data.mos_font, empty, nil, full, ctl)
-        for c in clicks where KeyStrip.button_at(c.0, c.1, count) == fs { toggleFullScreen() }
-        let hover = mouse.flatMap { KeyStrip.button_at($0.0, $0.1, count) }.flatMap { $0 == fs ? $0 : nil }
-        KeyStrip.render_loader_strip(&win, data.mos_font, empty, hover, full, ctl)
+        KeyStrip.render_loader_strip(&win, data.mos_font, empty, mouse.flatMap(at), hiresMode, full, ctl)
     }
 
     private func runLoader(_ tt: inout [UInt32], _ win: inout [UInt32], loadingScreen: Bool) -> (Track, UInt64)? {
@@ -129,42 +142,66 @@ final class Game {
         // 1. The PLUSCRN title screen, up to 150 frames or until a key is pressed
         Loader.loading_screen(scr, data.pluscrn)
         render_teletext_to_window(scr, data.teletext_font, &tt, &win)
-        for _ in 0 ..< (loadingScreen ? Loader.LOADING_FRAMES : 0) {
-            let (keys, clicks, mouse, reading, _) = takeInput()
-            loaderStrip(&win, clicks, mouse, pad.poll_connected(reading))
-            publish(win)
+        // In Hi-Res it waits to be started; in Classic it goes on by itself, as it always has
+        var shown = loadingScreen ? 0 : Loader.LOADING_FRAMES
+        while shown < Loader.LOADING_FRAMES {
+            let (raw, clicks, mouse) = takeInput()
+            loaderStrip(&win, clicks, mouse, pad.poll_connected(raw.pad))
+            let keys = raw.pressed.filter { !$0.1 }.map { $0.0 }
+            for k in keys where k == .F12 { hiresMode.toggle() }
+            let e = menu.events(raw, nil)
+            publish(win, hiresMode ? menu.titlePicture() : nil)
             frames += 1
             if let limit = maxFrames, frames >= limit { return (.Silverstone, frames) }
-            if !keys.isEmpty { break }
+            if keys.contains(where: { $0 != .F12 }) || e.confirm { break }
+            if hiresMode && raw.clicks.contains(where: { $0.y < MenuScreens.H }) { break }
+            if !hiresMode { shown += 1 }
             next += framePeriod
             sleepUntil(next)
         }
 
-        // 2. The mode 7 track menu
-        var chosen: Int?
+        // 2. The mode 7 track menu, and the Hi-Res one
+        var chosen: Int? // 1 to 6
         var w = Loader.menu(scr)
         render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
+        let last = (Loader.TRACKS.firstIndex(of: lastTrack) ?? 4) + 1
         while true {
-            let (keys, clicks, mouse, reading, _) = takeInput()
-            loaderStrip(&win, clicks, mouse, pad.poll_connected(reading))
-            publish(win)
+            let (raw, clicks, mouse) = takeInput()
+            loaderStrip(&win, clicks, mouse, pad.poll_connected(raw.pad))
+            for (k, again) in raw.pressed where k == .F12 && !again { hiresMode.toggle() }
+            var keyboard = raw
+            if !hiresMode { // The BBC's menu takes 1 to 6, SPACE and Return; and the controller
+                keyboard.pressed = raw.pressed.filter { Key.numbers[$0.0] != nil || [.Space, .Enter, .NumPadEnter].contains($0.0) }
+                keyboard.clicks = []
+                keyboard.mouse = nil
+            }
+            let e = menu.events(keyboard, nil, tracks: true)
+            let was = chosen
+            var go = e.confirm || e.next
+            let now = chosen ?? (hiresMode ? last : 0)
+            if e.up { chosen = max(now - 1, 1) }
+            if e.down { chosen = min(now + 1, 6) }
+            for d in e.digits where (1 ... 6).contains(d) { chosen = d }
+            if let c = e.click { if c == now { go = true }; chosen = c }
+            if hiresMode && go { chosen = chosen ?? last }
+            if let n = chosen, n != was {
+                w = Loader.menu(scr)
+                Loader.choose(w, n)
+                render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
+                loaderStrip(&win, [], mouse, pad.connected)
+            }
+            publish(win, hiresMode ? menu.tracksPicture((chosen ?? last) - 1) : nil)
             frames += 1
             if let limit = maxFrames, frames >= limit {
                 return (chosen.map { Loader.TRACKS[$0 - 1] } ?? .Silverstone, frames)
             }
-            for k in keys {
-                if let n = Key.numbers[k] {
-                    chosen = n
-                    w = Loader.menu(scr)
-                    Loader.choose(w, n)
-                    render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
-                } else if k == .Space || k == .Enter || k == .NumPadEnter, let n = chosen {
-                    // Wait for the key to be let go, so it does not reach the game
-                    while shared.with({ !shared.held.isDisjoint(with: [.Space, .Enter, .NumPadEnter]) }) {
-                        Thread.sleep(forTimeInterval: framePeriod)
-                    }
-                    return (Loader.TRACKS[n - 1], frames)
+            if go, let n = chosen {
+                // Wait for the key to be let go, so it does not reach the game
+                while shared.with({ !shared.held.isDisjoint(with: [.Space, .Enter, .NumPadEnter]) }) {
+                    Thread.sleep(forTimeInterval: framePeriod)
                 }
+                lastTrack = Loader.TRACKS[n - 1]
+                return (lastTrack, frames)
             }
             next += framePeriod
             sleepUntil(next)
@@ -187,7 +224,7 @@ final class Game {
         var auto_driver: AutoDriver?
         // Frames left to go on asking for a pause
         var pause_frames = 0
-        let track_map = TrackMap()
+        let track_map = TrackMap(true_start: true)
         let hires_renderer = HiResRenderer()
         var next_tick = CFAbsoluteTimeGetCurrent() + framePeriod
         var change_track = false
@@ -214,6 +251,7 @@ final class Game {
                 h.sound_log.removeAll()
             }
 
+            let hires_menu = hiresMode && !on_track
             if hiresMode && on_track {
                 hires_renderer.render(g, mos_font, &winBuf)
             } else {
@@ -221,12 +259,10 @@ final class Game {
             }
             if showMap && on_track { track_map.draw(&winBuf, g.m) }
 
-            var (pressedAll, clicks, mouse, reading, held) = shared.with {
-                let r = (shared.pressed, shared.clicks, shared.mouse, shared.pad, shared.held)
-                shared.pressed.removeAll()
-                shared.clicks.removeAll()
-                return r
-            }
+            let (raw, clicks, mouse) = takeInput()
+            var (pressedAll, held) = (raw.pressed, raw.held)
+            let reading = raw.pad
+            var restart = false
             let (full, wantTracks) = shared.with { () -> (Bool, Bool) in
                 let t = shared.changeTrack
                 shared.changeTrack = false
@@ -260,11 +296,15 @@ final class Game {
                     change_track = true
                     return false
                 case "autodrive": auto_driver = AutoLevel.next(auto_level).map { AutoDriver($0) }
+                case nil where hires_menu && btns[idx].inkeys == [1, 122]:
+                    // Restart Game: the pits only look for it once both wings are in
+                    restart = true
+                    strip_inject = ([1, 122], 5, idx)
                 default: if !btns[idx].inkeys.isEmpty { strip_inject = (btns[idx].inkeys, 5, idx) }
                 }
             }
             KeyStrip.render_strip(&winBuf, mos_font, g.m, hover, strip_inject?.2, showMap, auto_driver?.level, hiresMode, full, joystick)
-            publish(winBuf)
+            publish(winBuf, hires_menu ? menu.picture(g, track) : nil)
 
             if let limit = maxFrames, snap.frame_num >= limit { return false }
 
@@ -285,7 +325,8 @@ final class Game {
             }
 
             h.keys_down.removeAll()
-            for k in held {
+            // A Hi-Res menu has the keys to itself, but for SHIFT with an arrow (Restart Game)
+            for k in held where !hires_menu || shift && (k == .Right || k == .LeftShift || k == .RightShift) {
                 if let ik = key_to_inkey(k, shift) { h.keys_down.insert(ik) }
                 // Return acts as SPACE in the mode 7 menus and at "press SPACE"
                 if in_mode7 && !h.waiting_for_key && !suppress_enter_space && (k == .Enter || k == .NumPadEnter) {
@@ -305,7 +346,10 @@ final class Game {
             }
 
             let pressed = pressedAll.map { $0.0 }
-            if h.waiting_for_key {
+            for (k, again) in pressedAll where k == .F12 && !again { hiresMode.toggle() }
+            if hires_menu {
+                if !h.waiting_for_key { h.key_buffer.removeAll() }
+            } else if h.waiting_for_key {
                 for k in pressed {
                     if suppress_enter_in_buffer && (k == .Enter || k == .NumPadEnter) { continue }
                     if let ch = key_to_ascii(k, shift) { h.key_buffer.append(ch) }
@@ -320,7 +364,6 @@ final class Game {
                         let cap = k == .P ? "P" : "C"
                         let b = KeyStrip.buttons(g.m, false, nil, false, false, false)
                         if let idx = b.firstIndex(where: { $0.key_cap == cap }) { strip_inject = (b[idx].inkeys, 5, idx) }
-                    case .F12: hiresMode.toggle()
                     case .D where on_track: auto_driver = AutoLevel.next(auto_driver?.level).map { AutoDriver($0) }
                     default: break
                     }
@@ -331,7 +374,16 @@ final class Game {
                 for ik in d.update(g, h, on_track) { h.keys_down.insert(ik) }
             } else {
                 // The self-driver drives as a controller would, in place of the pad
-                for ik in pad.update(reading, g, h, on_track) { h.keys_down.insert(ik) }
+                let pad_keys = pad.update(reading, g, h, on_track)
+                if !hires_menu { h.keys_down.formUnion(pad_keys) }
+            }
+            if on_track {
+                menu.driving(g, reading)
+            } else {
+                var r = raw
+                r.pressed = pressedAll
+                r.held = held
+                h.keys_down.formUnion(menu.frame(g, h, r, hires: hires_menu, restart: restart))
             }
 
             let now = CFAbsoluteTimeGetCurrent()

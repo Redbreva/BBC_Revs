@@ -89,6 +89,10 @@ public final class GameState {
 
     var host: BbcHost?
 
+    /// The question a menu is asking (Menu.swift), and a count of the questions so far
+    public internal(set) var menu: MenuPrompt? { didSet { menuSerial += 1 } }
+    public private(set) var menuSerial = 0
+
     var scene = Scene()
     var scene_shown = Scene()
 

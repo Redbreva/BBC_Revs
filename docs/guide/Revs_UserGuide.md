@@ -28,22 +28,22 @@ Because the original game data and fonts remain copyright Acornsoft, they are no
 
 # Gallery
 
-| ![The Revs+ loading screen](../00_loading_screen.png) | ![Choosing a circuit](../01_track_menu.png) | ![Practice or competition](../02_bbc_main_menu.png) |
+| ![The Hi-Res title](../12_hires_title.png) | ![Choosing a circuit (Hi-Res)](../13_hires_track_menu.png) | ![The pits (Hi-Res)](../15_hires_pits.png) |
 |---|---|---|
-| ![Setting the wings in the pits](../03_bbc_pits.png) | ![Silverstone (BBC)](../04_bbc_silverstone.png) | ![Silverstone (Hi-Res)](../05_hires_silverstone_map.png) |
-| ![Brands Hatch (Hi-Res)](../06_hires_brands_hatch_map.png) | ![Brands Hatch (BBC)](../07_bbc_brands_hatch_map.png) | ![The Nürburgring (Hi-Res)](../08_hires_nurburgring_map.png) |
+| ![The Revs+ loading screen](../00_loading_screen.png) | ![Choosing a circuit (BBC)](../01_track_menu.png) | ![The pits (BBC)](../03_bbc_pits.png) |
+| ![Silverstone (BBC)](../04_bbc_silverstone.png) | ![Silverstone (Hi-Res)](../05_hires_silverstone_map.png) | ![Brands Hatch (Hi-Res)](../06_hires_brands_hatch_map.png) |
 | ![On pole for a race](../09_bbc_race_grid.png) | ![Racing in Hi-Res](../10_hires_race.png) | ![Racing with the map](../11_hires_race_map.png) |
 
 # Playing Revs
 
 ## Choosing a Circuit
 
-The Revs+ loading screen appears first; press any key to skip it. On the track menu press **1** to **6** for **Brands Hatch**, **Donington Park**, the **Nürburgring**, **Oulton Park**, **Silverstone**, or **Snetterton**, then **Space** or **Return**. Press **⌘T** (or **Game › Change Track**, or the key strip’s **Change Track** button) to return to the menu at any time.
+The Revs+ loading screen appears first; press any key to skip it. On the track menu press **1** to **6** for **Brands Hatch**, **Donington Park**, the **Nürburgring**, **Oulton Park**, **Silverstone**, or **Snetterton**, then **Space** or **Return**. In Hi-Res (**F12**) you can also use the arrow keys, click a circuit, or choose with a controller’s D-pad; click it again (or press **Cross / A**) to race. Press **⌘T** (or **Game › Change Track**, or the key strip’s **Change Track** button) to return to the menu at any time.
 
 ## Practice
 
 1. Choose **1** for practice and press **Space**.
-2. In the pits, set the front and rear wings (0 to 40; type each and press **Return**). **20 and 20** is a good start: more wing gives more grip in the bends and less speed on the straights.
+2. In the pits, set the rear and front wings, from 0 to 40. In Classic, type each and press **Return**, then **Space**. In Hi-Res, drag the sliders, click **−** and **+**, use the arrow keys or type the number, then press **Space** or click **TO DRIVE**; the wings on the car tilt as you set them. **20 and 20** is a good start: more wing gives more grip in the bends and less speed on the straights.
 3. On the track, hold **T** until the engine catches, change up from neutral into first with **Q**, and accelerate with **S** (or **↑**). Change up as the needle nears the red.
 4. Brake before a bend, not in it, and change down as you slow. Too fast and the tyres squeal, then the car slides off onto the grass.
 
@@ -113,6 +113,8 @@ Every key of the 1985 original works alongside modern Mac arrow keys:
 | Start the engine | **T** (hold until it catches) |
 | Choose menu option | **1**, **2**, **3** (then **Space** or **Return**) |
 | Edit text / numbers | Type, **⌫** rubs out, **Return** finishes |
+| Hi-Res menus | **↑** **↓** or the mouse to choose; click again to continue |
+| Hi-Res pits | **↑** **↓** choose a wing; **←** **→**, the slider or a number sets it |
 
 ## Xbox and PlayStation Controllers
 
@@ -127,12 +129,13 @@ A connected controller acts as the BBC’s analogue joystick using the original�
 | Cross / A | Fire button (change up at full throttle, down otherwise); continue in menus |
 | Triangle / Y | Start the engine |
 | Options / Menu | Space |
+| D-pad, or left stick | In the menus: choose, and set the wings in the pits |
 
 # Display, Audio & Saves
 
 ## BBC Mode and Hi-Res
 
-**F12** switches at any time on the track between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. Menus stay classic in both modes. The first time you play, the game starts in the BBC picture; after that it starts in whichever you used last.
+**F12** switches at any time, on any screen, between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. The title, the menus and the pits have Hi-Res screens of their own, worked by keyboard, mouse or controller; BBC mode keeps the originals. The first time you play, the game starts in the BBC picture; after that it starts in whichever you used last.
 
 ## Sound
 

@@ -20,13 +20,19 @@ final class GameView: NSView {
                 CGRect(x: x, y: y + 768 * k, width: 1024 * k, height: 64 * k))
     }
 
+    static func menuRect(_ size: CGSize) -> CGRect {
+        let s = frameRects(size).strip
+        return CGRect(x: s.minX, y: s.minY - s.width * 0.75, width: s.width, height: s.width * 0.75)
+    }
+
     /// Draws a frame-buffer image in the standard frame, in a flipped context.
-    static func drawFrame(_ image: CGImage, in ctx: CGContext, size: CGSize) {
+    /// A Hi-Res menu fills the whole 1024 x 768 over the strip.
+    static func drawFrame(_ image: CGImage, menu: CGImage? = nil, in ctx: CGContext, size: CGSize) {
         ctx.setFillColor(.black)
         ctx.fill(CGRect(origin: .zero, size: size))
         let (picture, strip) = frameRects(size)
-        for (y, h, r) in [(0, GAME_H, picture), (GAME_H, STRIP_H, strip)] {
-            guard let part = image.cropping(to: CGRect(x: 0, y: y, width: WIN_W, height: h)) else { continue }
+        for (y, h, r) in [(0, GAME_H, menu == nil ? picture : menuRect(size)), (GAME_H, STRIP_H, strip)] {
+            guard let part = y == 0 && menu != nil ? menu : image.cropping(to: CGRect(x: 0, y: y, width: WIN_W, height: h)) else { continue }
             ctx.saveGState()
             ctx.interpolationQuality = .medium
             // The view is flipped: draw the image the right way up
@@ -39,9 +45,9 @@ final class GameView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let app, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let pixels = app.shared.with { app.shared.frame }
+        let (pixels, menu) = app.shared.with { (app.shared.frame, app.shared.menu) }
         guard let image = makeImage(pixels) else { return }
-        Self.drawFrame(image, in: ctx, size: bounds.size)
+        Self.drawFrame(image, menu: menu, in: ctx, size: bounds.size)
         app.drawControllerPill(in: ctx, size: bounds.size)
     }
 
@@ -96,16 +102,38 @@ final class GameView: NSView {
         return nil
     }
 
-    override func mouseMoved(with event: NSEvent) { let p = bufferPoint(event); app?.shared.with { app?.shared.mouse = p } }
-    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { app?.shared.with { app?.shared.mouse = nil } }
-    override func mouseDown(with event: NSEvent) {
-        guard let p = bufferPoint(event) else { return }
+    /// The mouse in a Hi-Res menu's 1024 x 768 picture (beyond its edges too, for a slider being dragged)
+    private func menuPoint(_ e: NSEvent) -> CGPoint {
+        let p = convert(e.locationInWindow, from: nil), r = Self.menuRect(bounds.size)
+        return CGPoint(x: (p.x - r.minX) / r.width * 1024, y: (p.y - r.minY) / r.height * 768)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = bufferPoint(event), m = menuPoint(event)
         app?.shared.with {
+            app?.shared.mouse = p
+            app?.shared.menuMouse = m
+        }
+    }
+    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) {
+        app?.shared.with {
+            app?.shared.mouse = nil
+            if app?.shared.menuMouseDown == false { app?.shared.menuMouse = nil }
+        }
+    }
+    override func mouseDown(with event: NSEvent) {
+        let p = bufferPoint(event), m = menuPoint(event)
+        app?.shared.with {
+            app?.shared.menuMouse = m
+            app?.shared.menuMouseDown = true
+            app?.shared.menuClicks.append(m)
+            guard let p else { return }
             app?.shared.mouse = p
             app?.shared.clicks.append(p)
         }
     }
+    override func mouseUp(with event: NSEvent) { app?.shared.with { app?.shared.menuMouseDown = false } }
 }
 
 /// 0x00RRGGBB pixels as an image
@@ -339,6 +367,12 @@ if let path = arg("--icon") {
 }
 if let dir = arg("--snapshot") {
     Snapshot.run(dir)
+    Snapshot.menus(dir, checks: false)
+    exit(0)
+}
+if args.contains("--playtest") { exit(Snapshot.playtest() ? 0 : 1) }
+if let dir = arg("--menus") {
+    Snapshot.menus(dir)
     exit(0)
 }
 if let dir = arg("--contact") {

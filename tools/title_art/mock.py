@@ -32,6 +32,7 @@ b=ndimage.find_objects(lb); x0=min(s[1].start for s in b); x1=max(s[1].stop for 
 for s in b:
     a=[(s[1].start-x0)*sc+ox,s[0].start*sc+634,(s[1].stop-x0)*sc+ox,s[0].stop*sc+634]; dd.rounded_rectangle([v*K for v in a],1.7*K,fill=(70,226,250,255))
 gl=dots.filter(ImageFilter.GaussianBlur(7*K)); im.alpha_composite(gl); im.alpha_composite(dots)
+im.convert('RGB').save(H+'title.png')
 s=Image.open('/Users/mark/Developer/BBC_Revs/docs/03_bbc_pits.png').convert('RGBA').crop((0,768,1024,832)).resize((W,64*K),Image.LANCZOS)
 s0=Image.open('/Users/mark/Developer/BBC_Revs/docs/00_loading_screen.png').convert('RGBA').crop((0,768,1024,832)).resize((W,64*K),Image.LANCZOS); s0.paste(s.crop((922*K,0,W,64*K)),(922*K,0)); s=s0
 f=Image.new('RGB',(W,832*K)); f.paste(im.convert('RGB'),(0,0)); f.paste(s.convert('RGB'),(0,HH)); f.save(H+'title_mock.png'); f.crop((0,0,2048,1664)).save(H+'title_mock_small.jpg',quality=92)

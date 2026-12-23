@@ -117,8 +117,13 @@ public final class HiResRenderer {
     let wheel_square: RgbaImage
     let ux: Double
     let uy: Double
+    /// The 3D car's pictures (nil: the first drawn cockpit and cars, which the trace's hashes are of)
+    let cars: CarArt?
+    let cockpit: CockpitArt?
 
-    public init() {
+    public init(first_art: Bool = false) {
+        cars = first_art ? nil : CarArt()
+        cockpit = first_art ? nil : CockpitArt()
         ux = Double(WIN_W) / VIEW_W
         uy = Double(PIC_H) / VIEW_H
         dash_base = RgbaImage.resource("dash_base").scaled_bilinear(WIN_W, PIC_H)
@@ -143,7 +148,7 @@ public final class HiResRenderer {
         } else {
             let on_road = !(g.scr[S.leftSurface] == 0xFF && g.scr[S.rightSurface] == 0xFF)
             HiResRenderer.draw_track(&buf, ux, uy, s, on_road, clip)
-            HiResRenderer.draw_objects(&buf, ux, uy, s, g.m, clip)
+            HiResRenderer.draw_objects(&buf, ux, uy, s, g.m, clip, cars)
         }
         draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
         HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip)
@@ -300,7 +305,14 @@ public final class HiResRenderer {
         return r
     }
 
-    static func draw_objects(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ m: Mem, _ clip: Clip) {
+    static func draw_objects(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ m: Mem, _ clip: Clip, _ cars: CarArt? = nil) {
+        func car_art(_ buf: inout [UInt32], _ box: Rect, _ colour: RGB3, _ front: Bool, _ clip: Clip) {
+            if let cars {
+                cars.drawRear(&buf, box, BBC_COLOURS.firstIndex { eq($0, colour) } ?? 1, uy / ux, clip)
+            } else {
+                HiResRenderer.car_art(&buf, box, colour, front, clip)
+            }
+        }
         var near: [(Rect, UInt8)] = []
         for o in s.objects {
             let sp = spans(o, ux, uy)
@@ -479,6 +491,10 @@ public final class HiResRenderer {
     }
 
     func draw_dashboard(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ m: Mem, _ mos_font: [UInt8], _ clip: Clip) {
+        if let cockpit {
+            draw_cockpit(&buf, cockpit, s, m, clip)
+            return
+        }
         dash_base.blit_onto(&buf, 0, 0, clip)
         // The lamp above the rev counter is lit while computer assisted steering is on
         if m[S.configAssist] & 0x80 != 0 { dash_lamp.blit_onto(&buf, 0, 0, clip) }
@@ -510,6 +526,63 @@ public final class HiResRenderer {
         // The wheel, turned by wheel_angle at square scale, then stretched by uy/ux
         let turn_rad = wheel_angle(m).to_radians()
         blit_rotated_wheel(&buf, turn_rad, 160.0 * ux, 232.0 * uy, uy / ux, clip)
+    }
+
+    /// The cockpit rendered from the 3D car: dials, needle, mirrors, gear knob, then the wheel over them all
+    private func draw_cockpit(_ buf: inout [UInt32], _ art: CockpitArt, _ s: Scene, _ m: Mem, _ clip: Clip) {
+        art.base.blit_onto(&buf, 0, 0, clip)
+        if m[S.configAssist] & 0x80 != 0 { art.lamp.blit_onto(&buf, 0, 0, clip) }
+
+        // The rev needle (true revs below 30 with the engine off; the BBC's stops at 30)
+        var revs = Double(m[S.revCount])
+        if m[S.engineStatus] & 0x80 != 0 { revs = revs.max(30.0) }
+        let a = (revs * 0.75 - 76.0).rem_euclid(152.0) * 2.0 * Double.pi / 152.0
+        let sx = a.sin(), sy = -a.cos(), length = 28.38 * ux
+        let cx = 160.0 * ux, cy = 175.0 * uy
+        func needle(_ dx: Double, _ dy: Double, _ half: Double, _ r: Double, _ g: Double, _ b: Double, _ strength: Double) {
+            for y in ri(cy - length - 4) ... ri(cy + length + 4) where y >= clip.1 && y < clip.3 {
+                for x in ri(cx - length - 4) ... ri(cx + length + 4) {
+                    let ox = Double(x) + 0.5 - cx - dx, oy = (Double(y) + 0.5 - cy - dy) * ux / uy
+                    let along = ox * sx + oy * sy, off = (ox * sy - oy * sx).abs()
+                    if along < -length * 0.2 || along > length { continue }
+                    let wide = half * (1 - 0.55 * Swift.max(along / length, 0))
+                    let cover = (wide + 0.5 - off).clamp(0, 1) * strength
+                    if cover <= 0 { continue }
+                    let i = y * WIN_W + x
+                    buf[i] = blend_rgba(buf[i], UInt8(r), UInt8(g), UInt8(b), UInt8(cover * 255))
+                }
+            }
+        }
+        needle(2.5, 3.5, 2.6, 0, 0, 0, 0.45)
+        needle(0, 0, 2.2, 246, 104, 24, 1)
+        art.hub.blit_onto(&buf, 0, 0, clip)
+
+        // The mirrors: one car in each that has one, as tall as the BBC's
+        let behind = Int(m[S.driversInOrder + Int(m[S.positionBehind])] & 3)
+        for side in 0 ..< 2 {
+            var tall = 0.0, sum = 0.0, across = 0.0
+            for third in 0 ..< 3 {
+                let seg = UInt8(side * 3 + third)
+                guard let entry = s.mirrors[seg], let (first, last) = entry else { continue }
+                let start = m[S.startMirror + Int(seg)], end = m[S.endMirror + Int(seg)]
+                let lo = Double(Swift.min(start, end)), hi = Double(Swift.max(start, end))
+                if hi <= lo { continue }
+                let f = ((Double(Swift.max(first, last)) - lo) / (hi - lo)).clamp(0, 1) - ((Double(Swift.min(first, last)) - lo) / (hi - lo)).clamp(0, 1)
+                if f < 0.05 { continue }
+                tall = Swift.max(tall, f); sum += f; across += f * (Double(third) + 0.5) / 3
+            }
+            if sum == 0 { continue }
+            let gx = (side == 0 ? 6.2 : 285.2) * ux, gy = 134.2 * uy, gw = 28.6 * ux, gh = 18.6 * uy
+            cars?.drawFront(&buf, centre: gx + gw * across / sum, bottom: gy + gh * (0.62 + tall * 0.36), height: gh * tall, behind, uy / ux,
+                            (ri(gx) + 1, ri(gy) + 1, ri(gx + gw) - 1, ri(gy + gh) - 1))
+        }
+
+        // Gear number (0 R, 1 N, 2 to 6 first to fifth), on the ivory knob
+        let gear = m[S.gearNumber]
+        let name = gear == 0 ? "R" : gear == 1 ? "N" : String(Swift.min(gear.saturating_sub(1), 9))
+        art.digit(name)?.draw(&buf, 274 * ux, 187.4 * uy, 12 * ux, 12.8 * uy, clip)
+
+        art.drawWheel(&buf, wheel_angle(m), ux, uy, clip)
     }
 
     func blit_rotated_wheel(_ buf: inout [UInt32], _ angle_rad: Double, _ cx_dst: Double, _ cy_dst: Double, _ y_stretch: Double, _ clip: Clip) {

@@ -57,7 +57,7 @@ Choose **2** for a Formula 3 championship. Enter the drivers’ names and pick a
 
 ## Computer Assisted Steering (CAS)
 
-CAS, from the later Superior Software release and Revs+, adds steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering. Press **C** to toggle CAS; a mark under the 12 on the rev counter (the red lamp in Hi-Res) shows it is active.
+CAS, from the later Superior Software release and Revs+, adds steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering. Press **C** to toggle CAS; a mark under the 12 on the rev counter (the red lamp marked CAS, to the right of the rev counter, in Hi-Res) shows it is active.
 
 ## The Self-Driving Tutorial
 

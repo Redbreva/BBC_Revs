@@ -126,8 +126,9 @@ slower than the game's own Professional lap times.
 **F12** (or the strip's last button) switches between the original BBC picture and Hi-Res on any
 screen. The title, the menus and the pits have their own Hi-Res screens (see Menus). On the track
 it is a graded sky, the road and kerbs, Formula 3 cars, signs, the start flag and
-corner markers drawn at the window's resolution, the high-resolution 1980s F3 cockpit with its
-rev counter, gear knob and turning steering wheel, the cars behind you in the mirrors, and a
+corner markers drawn at the window's resolution, the view from the driver's seat of a 1980s F3 car
+with its rev counter, gear knob, turning steering wheel and a CAS lamp to the right of the rev
+counter (lit while CAS is on), the cars behind you in the mirrors, and a
 realistic engine sound in place of the BBC's. Everything is drawn from the game's own state, so
 the cars, signs and track are exactly where the original puts them; with F12 off the game is the
 original.

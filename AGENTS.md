@@ -35,7 +35,8 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/Machine.swift`, `Video.swift`, `BbcSound.swift` | The BBC Micro model (VIAs, CRTC, video ULA, MOS calls), the screen renderer, the SN76489 sound chip |
 | `Sources/RevsCore/CodeVars.swift`, `Picture.swift` | Values the original keeps in its own code, and the picture's own buffer (the memory map work, old AGENTS.md section 7.5) |
 | `Sources/RevsCore/Extras.swift` | Post-1.00 behaviour changes, each a switch, off by default, on in the app |
-| `Sources/RevsCore/Scene.swift`, `HiRes.swift`, `TrackMap.swift`, `AutoDrive.swift`, `KeyStrip.swift`, `Loader.swift` | What the game draws (for Hi-Res), the Hi-Res view and engine sound, the map, the self-driver, the key strip, the Revs+ loading screen and track menu |
+| `Sources/RevsCore/Scene.swift`, `HiRes.swift`, `TrackMap.swift`, `AutoDrive.swift`, `KeyStrip.swift`, `Loader.swift` | What the game draws (for Hi-Res), the Hi-Res view and engine sound (`HiResRenderer(first_art: true)` draws the first, flat cockpit and cars, which the trace's hashes are of: keep it and its `dash_*` and `wheel` pictures), the map, the self-driver, the key strip, the Revs+ loading screen and track menu |
+| `Sources/RevsCore/CarArt.swift` | The pictures rendered from the 3D car: the cockpit, the wheel (every 6°, turned the rest of the way), the other drivers' cars |
 | `Sources/RevsCore/Menu.swift` | What the game's menus are asking (`g.menu`, noted by the routines; not part of the BBC's memory) and `MenuDriver`, which answers with the BBC's own keys and typed characters |
 | `Sources/RevsCore/GameData.swift`, `Install.swift` | Finding the game data, and fetching it (pinned commits, SHA-256 checked) |
 | `Sources/RevsCore/Trace.swift` | The scripted headless runs and their log (the proof) |
@@ -43,7 +44,7 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/Resources/` | Hi-Res artwork, racing lines, circuit outlines |
 | `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace`. `HiResMenu.swift` turns keys, mouse and controller into menu events; `MenuScreens.swift` draws the Hi-Res title, menus and pits. `--menus <dir>` and `--playtest` check them |
 | `Blender/` | The finished models, textures packed, for opening by hand |
-| `tools/title_art/`, `tools/screen_art/` | The scripts behind them; `render.sh` in each. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg` |
+| `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/` | The scripts behind them; `render.sh` in each. `cockpit_art` writes `Resources/cockpit_*`, `car_*`, `gear_*` and `assets/icon_car.png`; `Blender/Cockpit.blend` may have been edited by hand, and `cockpit3d.py` replaces every `ck …` object in it. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg` |
 | `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `CONTROLS.md` | Every key and controller button |

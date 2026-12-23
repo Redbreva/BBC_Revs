@@ -110,7 +110,7 @@ public enum Trace {
             var driver: AutoDriver? = nil
             var (hires, map) = (false, false)
             let sound = BbcSoundState()
-            let hr = HiResRenderer()
+            let hr = HiResRenderer(first_art: true)
             let tm = TrackMap()
             let font = data.mos_font
             let tfont = data.teletext_font

@@ -54,6 +54,9 @@ The original game's files are not in this repository or the app: the game is cop
 ## Coming in the Next Release
 
 - **Hi-Res title, track menu and pits**, and every menu in between: a full-face racing helmet, a model of each circuit, and a Formula 3 car whose wings tilt as you set them, all rendered in Blender. Classic keeps the BBC's own screens exactly.
+- **The view from the driver's seat**: the Hi-Res cockpit is now the inside of that same car, with new dials, a leather wheel that turns in true perspective, an ivory gear knob and a labelled CAS lamp.
+- **The other drivers' cars** are the 3D car too, in the game's four colours, on the track and in your mirrors, exactly where the game puts them.
+- **A new app icon** with the 3D car.
 - **Set the wings without the keyboard**: drag the sliders, click − and +, or use a controller. Both start at 20; typed numbers still work.
 - **Mouse and controller on every Hi-Res menu**, and the controller works the BBC's menus too.
 - **`F12` works on every screen**, including the title and the track menu.
@@ -96,7 +99,7 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 - **Six Circuits**: Silverstone from the Acornsoft release, and Brands Hatch, Donington Park, the Nürburgring, Oulton Park and Snetterton from Revs+, chosen from the Revs+ loading screen and track menu.
 - **Practice and Competition**: practice sessions, and a Formula 3 championship of qualifying and races (5, 10 or 20 laps) against 19 computer drivers at Novice, Amateur or Professional class.
 - **Hi-Res Menus and Pits (`F12`)**: title, track menu, drivers, tables and pits in Hi-Res, for the keyboard, mouse or controller.
-- **Hi-Res View (`F12`)**: a 1980s Formula 3 cockpit (analogue rev counter, gear knob, turning steering wheel, mirrors with the cars behind you), a graded sky, kerbs, Formula 3 cars, signs and corner markers, and a realistic engine and starter motor in place of the BBC's engine note. With `F12` off the game is the original.
+- **Hi-Res View (`F12`)**: the view from the driver's seat of a 1980s Formula 3 car modelled in Blender (analogue rev counter, gear knob, turning steering wheel, mirrors with the cars behind you), a graded sky, kerbs, 3D Formula 3 cars, signs and corner markers, and a realistic engine and starter motor in place of the BBC's engine note. With `F12` off the game is the original.
 - **Track Map (`M`)**: the circuit traced segment by segment, with you and, in qualifying and races, all the other drivers.
 - **Self-Driving Tutorial (`D`)**: the game drives a lap at Novice, Competent or Pro level along an offline racing line, through the game's own joystick controls, to show you the braking points and the speed each bend takes.
 - **Computer Assisted Steering (`C`)** and the Revs+ drift change, from the later releases.
@@ -156,8 +159,8 @@ The Python version, with the tools that proved every routine against the origina
 | `Sources/RevsCore/` | The game, its Hi-Res view, the data installer and the scripted trace (file by file in [AGENTS.md](AGENTS.md)) |
 | `Sources/RevsApp/` | The Mac app: window, keys, controllers, the icon and `--snapshot` |
 | `Tests/RevsCoreTests/` | The trace tests (the proof), the menu tests and the data-installer tests |
-| `Blender/` | The models behind the Hi-Res screens, ready to open: the helmet, the car, the REVS lettering, the flag and the six circuits |
-| `tools/title_art/`, `tools/screen_art/` | The scripts that build and render them |
+| `Blender/` | The models behind the Hi-Res screens, ready to open: the helmet, the car, its cockpit, the REVS lettering, the flag and the six circuits |
+| `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/` | The scripts that build and render them |
 | `CONTROLS.md` | Every key and controller button |
 | `docs/` | The gallery pictures, and `guide/` (the user guide's source) |
 | `bundle_app.sh`, `run_tests.sh`, `package_release.sh` | Build the app, run the tests, make the release downloads |

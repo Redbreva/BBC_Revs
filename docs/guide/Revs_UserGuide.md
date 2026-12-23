@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: macOS Native Edition — Version 3.2
+subtitle: macOS Native Edition — Version 3.3
 cover: ../10_hires_race.png
 cover_alt: Racing in Hi-Res on Silverstone
 palette: 7A1010 C62828 FBE3E3
@@ -30,11 +30,9 @@ Because the original game data and fonts remain copyright Acornsoft, they are no
 
 | ![The Revs+ loading screen](../00_loading_screen.png) | ![Choosing a circuit](../01_track_menu.png) | ![Practice or competition](../02_bbc_main_menu.png) |
 |---|---|---|
-| ![Setting the wings in the pits](../03_bbc_pits.png) | ![Silverstone, the original BBC screen](../04_bbc_silverstone.png) | ![Silverstone in Hi-Res, with the map](../05_hires_silverstone_map.png) |
-| ![Brands Hatch in Hi-Res](../06_hires_brands_hatch_map.png) | ![Brands Hatch on the BBC screen](../07_bbc_brands_hatch_map.png) | ![The Nürburgring in Hi-Res](../08_hires_nurburgring_map.png) |
-| ![On pole for a race](../09_bbc_race_grid.png) | ![Racing in Hi-Res](../10_hires_race.png) | ![The map shows every driver in a race](../11_hires_race_map.png) |
-
-\pagebreak
+| ![Setting the wings in the pits](../03_bbc_pits.png) | ![Silverstone (BBC)](../04_bbc_silverstone.png) | ![Silverstone (Hi-Res)](../05_hires_silverstone_map.png) |
+| ![Brands Hatch (Hi-Res)](../06_hires_brands_hatch_map.png) | ![Brands Hatch (BBC)](../07_bbc_brands_hatch_map.png) | ![The Nürburgring (Hi-Res)](../08_hires_nurburgring_map.png) |
+| ![On pole for a race](../09_bbc_race_grid.png) | ![Racing in Hi-Res](../10_hires_race.png) | ![Racing with the map](../11_hires_race_map.png) |
 
 # Playing Revs
 
@@ -79,7 +77,7 @@ Press **M** to display a plan of the circuit in the top right of the sky, showin
 
 The picture is the BBC’s split screen: two lines of text (lap times, or your race position and neighbouring drivers) over the cockpit view with rev counter, gear, tyres, and mirrors. Underneath sits the **red bevelled key strip** for the game’s shifted keys and window controls. Clicking any key presses it; active toggles such as CAS or the map light up in **blue**, and unavailable keys are dimmed.
 
-The window keeps its proportions when resized; press **⌘F** (or the green button) for full screen.
+The black bars above and below the picture are the lines the original left unused. The window keeps its proportions when resized; press **⌘F** (or the green button) for full screen.
 
 ## Shifted Keys & Window Buttons
 
@@ -134,7 +132,7 @@ A connected controller acts as the BBC’s analogue joystick using the original�
 
 ## BBC Mode and Hi-Res
 
-**F12** switches at any time on the track between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. Menus stay classic in both modes.
+**F12** switches at any time on the track between the authentic **1985 BBC Mode 5** cockpit and the **Hi-Res** view: a graded sky, asphalt road and kerbs, Formula 3 cars, signs, start flag, corner markers, and a detailed 1980s cockpit with analogue rev counter, gear knob, turning steering wheel, and rear-view mirrors. Every car, sign, and kerb is drawn in the exact position of the original simulation. Menus stay classic in both modes. The first time you play, the game starts in the BBC picture; after that it starts in whichever you used last.
 
 ## Sound
 

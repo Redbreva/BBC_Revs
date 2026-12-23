@@ -15,7 +15,17 @@ enum Snapshot {
         print("wrote \(url.path)")
     }
 
-    /// The window as the player sees it
+    /// A frame-buffer image in the window's standard 1024 x 832 frame
+    static func framed(_ img: CGImage) -> CGImage {
+        let ctx = CGContext(data: nil, width: 1024, height: 832, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.translateBy(x: 0, y: 832)
+        ctx.scaleBy(x: 1, y: -1)
+        GameView.drawFrame(img, in: ctx, size: CGSize(width: 1024, height: 832))
+        return ctx.makeImage()!
+    }
+
+    /// The window's frame buffer as the game fills it
     final class Composer {
         var bmp = [UInt32](repeating: 0, count: BBC_W * BBC_H)
         var tt = [UInt32](repeating: 0, count: TT_W * TT_H)
@@ -82,12 +92,12 @@ enum Snapshot {
         Loader.loading_screen(scr, data.pluscrn)
         render_teletext_to_window(scr, data.teletext_font, &tt, &win)
         KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false)
-        write(makeImage(win)!, dir.appendingPathComponent("00_loading_screen.png"))
+        write(framed(makeImage(win)!), dir.appendingPathComponent("00_loading_screen.png"))
         let w = Loader.menu(scr)
         Loader.choose(w, 5)
         render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
         KeyStrip.render_loader_strip(&win, data.mos_font, Mem(), nil, false, false)
-        write(makeImage(win)!, dir.appendingPathComponent("01_track_menu.png"))
+        write(framed(makeImage(win)!), dir.appendingPathComponent("01_track_menu.png"))
 
         for run in Set(shots.map { $0.0 }).sorted() {
             let (track, comp) = Trace.runs[run]
@@ -98,7 +108,7 @@ enum Snapshot {
             _ = Trace.trace(track, comp, comp ? last / 2 + 1 : last + 1, d) { f, g, snap, hires, map, level in
                 for (_, frame, hi, name) in mine where frame == f {
                     if let img = c.compose(g, snap, hires: hi || hires, map: map, level: level) {
-                        write(img, dir.appendingPathComponent(name + ".png"))
+                        write(framed(img), dir.appendingPathComponent(name + ".png"))
                     }
                 }
             }

@@ -11,23 +11,20 @@ final class GameView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// The picture's rectangle in the view
     /// The standard 1024 x 832 frame fitted to the view. The BBC picture was full width but only 208 of
     /// the 256 lines high, so it is 1024 x 624 in the middle of the 1024 x 768 area, over the key strip.
-    func frameRects() -> (picture: CGRect, strip: CGRect) {
-        let k = min(bounds.width / 1024, bounds.height / 832)
-        let x = (bounds.width - 1024 * k) / 2, y = (bounds.height - 832 * k) / 2
+    static func frameRects(_ size: CGSize) -> (picture: CGRect, strip: CGRect) {
+        let k = min(size.width / 1024, size.height / 832)
+        let x = (size.width - 1024 * k) / 2, y = (size.height - 832 * k) / 2
         return (CGRect(x: x, y: y + 72 * k, width: 1024 * k, height: 624 * k),
                 CGRect(x: x, y: y + 768 * k, width: 1024 * k, height: 64 * k))
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let app, let ctx = NSGraphicsContext.current?.cgContext else { return }
+    /// Draws a frame-buffer image in the standard frame, in a flipped context.
+    static func drawFrame(_ image: CGImage, in ctx: CGContext, size: CGSize) {
         ctx.setFillColor(.black)
-        ctx.fill(bounds)
-        let pixels = app.shared.with { app.shared.frame }
-        guard let image = makeImage(pixels) else { return }
-        let (picture, strip) = frameRects()
+        ctx.fill(CGRect(origin: .zero, size: size))
+        let (picture, strip) = frameRects(size)
         for (y, h, r) in [(0, GAME_H, picture), (GAME_H, STRIP_H, strip)] {
             guard let part = image.cropping(to: CGRect(x: 0, y: y, width: WIN_W, height: h)) else { continue }
             ctx.saveGState()
@@ -38,6 +35,13 @@ final class GameView: NSView {
             ctx.draw(part, in: r)
             ctx.restoreGState()
         }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let app, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let pixels = app.shared.with { app.shared.frame }
+        guard let image = makeImage(pixels) else { return }
+        Self.drawFrame(image, in: ctx, size: bounds.size)
         app.drawControllerPill(in: ctx, size: bounds.size)
     }
 
@@ -85,7 +89,7 @@ final class GameView: NSView {
 
     private func bufferPoint(_ e: NSEvent) -> (Float, Float)? {
         let p = convert(e.locationInWindow, from: nil)
-        let (picture, strip) = frameRects()
+        let (picture, strip) = Self.frameRects(bounds.size)
         for (top, h, r) in [(0, GAME_H, picture), (GAME_H, STRIP_H, strip)] where r.contains(p) {
             return (Float((p.x - r.minX) / r.width * CGFloat(WIN_W)), Float(CGFloat(top) + (p.y - r.minY) / r.height * CGFloat(h)))
         }

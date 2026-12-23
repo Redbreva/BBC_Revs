@@ -35,7 +35,10 @@ final class Game {
 
     // What the window keeps from one track to the next
     var showMap = false
-    var hiresMode = false
+    /// Classic the first time the game is run, then the display last chosen
+    var hiresMode = UserDefaults.standard.bool(forKey: "hiresMode") {
+        didSet { UserDefaults.standard.set(hiresMode, forKey: "hiresMode") }
+    }
     let pad = Pad()
 
     private let framePeriod = 0.020

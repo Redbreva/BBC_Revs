@@ -15,3 +15,4 @@ REFERENCE/
 
 # The user guide is built (docs/guide/build_guide.py) and shipped in the release downloads
 *_UserGuide.pdf
+__pycache__/

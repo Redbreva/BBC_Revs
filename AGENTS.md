@@ -14,6 +14,7 @@ It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.5` | The key strip drawn with the series' shared lettering (BBCGameKit); the game unchanged |
 | `v3.4` | Hi-Res title, menus, pits, cockpit, 3D cars, scenery and engine sounds; the function keys as in the other games; the game unchanged |
 | `v3.2`, `v3.3` | Controller pause and a new icon; the standard window and a remembered display |
 | `v3.01` | The key strip restyled to match Manic Miner and Sentinel; the game unchanged (section 3) |
@@ -98,7 +99,7 @@ map and key strip pictures.
 ./run_tests.sh                  # swift test -c release
 ./bundle_app.sh                 # Revs.app, ad hoc signed
 open ~/Developer/Builds/BBC_Revs/Revs.app
-./package_release.sh 3.4        # dist/Revs-v3.4-macOS-arm64.dmg, .zip, SHA256SUMS-v3.4.txt
+./package_release.sh 3.5        # dist/Revs-v3.5-macOS-arm64.dmg, .zip, SHA256SUMS-v3.5.txt
 ```
 
 * **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced

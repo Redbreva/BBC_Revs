@@ -98,6 +98,34 @@ final class SceneryTests: XCTestCase {
         XCTAssertGreaterThan(checked, 200)
     }
 
+    /// Running into the fence: the view is still there behind it, it moves, and it is dark when the game takes over again
+    func testCrash() throws {
+        let data = try load(.Silverstone), hr = HiResRenderer()
+        var seen = 0
+        _ = Trace.trace(.Silverstone, false, 900, data) { f, g, snap, _, _, _ in
+            guard f == 900, snap.end_ula_ctrl & 2 == 0 else { return }
+            let count = g.m[S.irqCounter], size = WIN_W * GAME_H
+            func picture(_ at: UInt8, _ fence: Bool) -> [UInt32] {
+                var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
+                g.m[S.irqCounter] = at
+                g.scene_shown.fence = fence
+                hr.render(g, data.mos_font, &win)
+                return Array(win[0 ..< size])
+            }
+            let plain = picture(156, false), hit = picture(156, true), later = picture(190, true), end = picture(255, true)
+            func same(_ a: [UInt32], _ b: [UInt32]) -> Double { Double(zip(a, b).filter { $0 == $1 }.count) / Double(size) }
+            XCTAssertLessThan(same(plain, hit), 0.9)
+            XCTAssertLessThan(same(hit, later), 0.5)
+            func light(_ p: [UInt32]) -> Int { p.reduce(0) { $0 + Int($1 >> 8 & 255) } / size }
+            XCTAssertGreaterThan(light(later), 40)
+            XCTAssertLessThan(light(end), 25)
+            XCTAssertEqual(picture(156, false), plain)   // and nothing is left of it
+            g.m[S.irqCounter] = count
+            seen += 1
+        }
+        XCTAssertEqual(seen, 1)
+    }
+
     /// Nothing is heard alone in practice; in the race, three cars at the most, the nearest first and none past 180 m
     func testWhoIsHeard() throws {
         let data = try load(.Silverstone)

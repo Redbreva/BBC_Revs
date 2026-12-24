@@ -122,6 +122,8 @@ public final class HiResRenderer {
     let cockpit: CockpitArt?
     /// The trees and stands beside the road (nil with the first pictures: there were none)
     let scenery: SceneryArt?
+    /// The fence, when the car runs into it (nil with the first pictures: a plain brown)
+    let crash: CrashArt?
     private var outside = [UInt32](repeating: 0, count: WIN_W * PIC_H)
     private var outside_serial = -1
 
@@ -129,6 +131,7 @@ public final class HiResRenderer {
         cars = first_art ? nil : CarArt()
         cockpit = first_art ? nil : CockpitArt()
         scenery = first_art ? nil : SceneryArt()
+        crash = first_art ? nil : CrashArt()
         ux = Double(WIN_W) / VIEW_W
         uy = Double(PIC_H) / VIEW_H
         dash_base = RgbaImage.resource("dash_base").scaled_bilinear(WIN_W, PIC_H)
@@ -142,7 +145,12 @@ public final class HiResRenderer {
     }
 
     public func render(_ g: GameState, _ mos_font: [UInt8], _ buf: inout [UInt32]) {
-        let s = g.scene_shown
+        var s = g.scene_shown
+        if s.fence && crash != nil {   // the engine has stopped, and so has the car
+            let t = CrashArt.time(g.m)
+            s.dashboard.speed = UInt8(Double(s.dashboard.speed) * Swift.max(1 - t / 0.25, 0))
+            s.dashboard.revs = UInt8(Double(s.dashboard.revs) * Swift.max(1 - t / 0.6, 0))
+        }
         let clip: Clip = (0, 0, WIN_W, PIC_H)
         // The game shows a new view only every few frames: until then, what is outside the car is as it was
         if scenery == nil || s.serial != outside_serial || s.serial == 0 {
@@ -154,7 +162,9 @@ public final class HiResRenderer {
         } else {
             buf.replaceSubrange(0 ..< WIN_W * PIC_H, with: outside)
         }
+        if s.fence, let crash { crash.draw(&buf, g.m, s.serial, (159 - Double(s.horizon != 0 ? s.horizon : 60)) * uy, ux, uy, clip) }
         draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
+        if s.fence, let crash { crash.shake(&buf, g.m, s.serial, PIC_H) }
         HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip, edged: scenery != nil)
     }
 
@@ -162,7 +172,7 @@ public final class HiResRenderer {
         let horizon_y = (159.0 - (s.horizon != 0 ? Double(s.horizon) : 60.0)) * uy
         HiResRenderer.draw_sky(&buf, horizon_y)
         HiResRenderer.draw_ground(&buf, horizon_y)
-        if s.fence {
+        if s.fence && crash == nil {
             fill_rect(&buf, 0, ri(TEXT_LINES * uy), WIN_W, ri((horizon_y - TEXT_LINES * uy).round().max(0.0)),
                       rgb_arr(FENCE_COL), clip)
         } else {
@@ -558,8 +568,8 @@ public final class HiResRenderer {
         art.base.blit_onto(&buf, 0, 0, clip)
         if m[S.configAssist] & 0x80 != 0 { art.lamp.blit_onto(&buf, 0, 0, clip) }
 
-        // The rev needle (true revs below 30 with the engine off; the BBC's stops at 30)
-        var revs = Double(m[S.revCount])
+        // The rev needle (true revs below 30 with the engine off; the BBC's stops at 30). In a crash it falls: the game leaves it
+        var revs = Double(s.fence ? s.dashboard.revs : m[S.revCount])
         if m[S.engineStatus] & 0x80 != 0 { revs = revs.max(30.0) }
         let a = (revs * 0.75 - 76.0).rem_euclid(152.0) * 2.0 * Double.pi / 152.0
         let sx = a.sin(), sy = -a.cos(), length = 28.38 * ux

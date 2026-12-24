@@ -1,4 +1,5 @@
 import AppKit
+import BBCFrame
 import ImageIO
 import RevsCore
 import UniformTypeIdentifiers
@@ -16,12 +17,12 @@ enum Snapshot {
     }
 
     /// A frame-buffer image in the window's standard 1024 x 832 frame
-    static func framed(_ img: CGImage, menu: CGImage? = nil) -> CGImage {
+    static func framed(_ img: CGImage, menu: CGImage? = nil, _ look: StripLook) -> CGImage {
         let ctx = CGContext(data: nil, width: 1024, height: 832, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.translateBy(x: 0, y: 832)
         ctx.scaleBy(x: 1, y: -1)
-        GameView.drawFrame(img, menu: menu, in: ctx, size: CGSize(width: 1024, height: 832))
+        GameView.drawFrame(img, menu: menu, strip: StripPicture().image(look, width: 1024), in: ctx, size: CGSize(width: 1024, height: 832))
         return ctx.makeImage()!
     }
 
@@ -33,6 +34,8 @@ enum Snapshot {
         let hr = HiResRenderer()
         let tm = TrackMap(true_start: true)
         let data: GameData
+        /// The strip that goes under the last picture
+        var strip = StripLook()
         init(_ data: GameData) { self.data = data }
 
         func compose(_ g: GameState, _ snap: FrameSnapshot, hires: Bool, map: Bool, level: AutoLevel?) -> CGImage? {
@@ -46,7 +49,7 @@ enum Snapshot {
             var s = Strip.State(place: on_track ? .track : .menu, map: map, level: level, hires: hires)
             s.paused = on_track && g.m[Sym.configPause] & 0x80 != 0
             s.cas = g.m[Sym.configAssist] & 0x80 != 0
-            KeyStrip.render(&win, data.mos_font, Strip.buttons(s), nil)
+            strip = Strip.look(Strip.buttons(s))
             return makeImage(win)
         }
     }
@@ -161,13 +164,11 @@ enum Snapshot {
         let scr = Mem()
         Loader.loading_screen(scr, data.pluscrn)
         render_teletext_to_window(scr, data.teletext_font, &tt, &win)
-        KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: .title)), nil)
-        write(framed(makeImage(win)!), dir.appendingPathComponent("00_loading_screen.png"))
+        write(framed(makeImage(win)!, Strip.look(Strip.buttons(Strip.State(place: .title)))), dir.appendingPathComponent("00_loading_screen.png"))
         let w = Loader.menu(scr)
         Loader.choose(w, 5)
         render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
-        KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: .tracks)), nil)
-        write(framed(makeImage(win)!), dir.appendingPathComponent("01_track_menu.png"))
+        write(framed(makeImage(win)!, Strip.look(Strip.buttons(Strip.State(place: .tracks)))), dir.appendingPathComponent("01_track_menu.png"))
 
         for run in Set(shots.map { $0.0 }).sorted() {
             let (track, comp) = Trace.runs[run]
@@ -178,7 +179,7 @@ enum Snapshot {
             _ = Trace.trace(track, comp, comp ? last / 2 + 1 : last + 1, d) { f, g, snap, hires, map, level in
                 for (_, frame, hi, name) in mine where frame == f {
                     if let img = c.compose(g, snap, hires: hi || hires, map: map, level: level) {
-                        write(framed(img), dir.appendingPathComponent(name + ".png"))
+                        write(framed(img, c.strip), dir.appendingPathComponent(name + ".png"))
                     }
                 }
             }
@@ -223,15 +224,12 @@ enum Snapshot {
         let dir = URL(fileURLWithPath: out)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = try! GameData.load(.Silverstone)
-        let strip = { (place: Strip.Place) -> CGImage in
-            var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
-            KeyStrip.render(&win, data.mos_font, Strip.buttons(Strip.State(place: place, hires: true)), nil)
-            return makeImage(win)!
-        }
+        let blank = makeImage([UInt32](repeating: 0, count: WIN_W * WIN_H))!
+        let strip = { (place: Strip.Place) in Strip.look(Strip.buttons(Strip.State(place: place, hires: true))) }
         let loader = HiResMenu()
-        write(framed(strip(.title), menu: loader.titlePicture()), dir.appendingPathComponent("12_hires_title.png"))
+        write(framed(blank, menu: loader.titlePicture(), strip(.title)), dir.appendingPathComponent("12_hires_title.png"))
         for i in 0 ..< 6 where checks || i == 4 {
-            write(framed(strip(.tracks), menu: loader.tracksPicture(i)), dir.appendingPathComponent(i == 4 ? "13_hires_track_menu.png" : "x_track_\(i + 1).png"))
+            write(framed(blank, menu: loader.tracksPicture(i), strip(.tracks)), dir.appendingPathComponent(i == 4 ? "13_hires_track_menu.png" : "x_track_\(i + 1).png"))
         }
 
         var a = PadReading(), down = PadReading(), right = PadReading(), b = PadReading()
@@ -290,9 +288,9 @@ enum Snapshot {
                     case .shot(let name) where !checks && name.hasPrefix("x_"): break
                     case .shot(let name):
                         let img = comp.compose(g, snap, hires: true, map: false, level: nil)!
-                        write(framed(img, menu: on_track ? nil : menu.picture(g, .Silverstone)), dir.appendingPathComponent(name + ".png"))
+                        write(framed(img, menu: on_track ? nil : menu.picture(g, .Silverstone), comp.strip), dir.appendingPathComponent(name + ".png"))
                         if !on_track, checks { // and the BBC's screen, to compare
-                            write(framed(img), dir.appendingPathComponent("bbc_" + name + ".png"))
+                            write(framed(img, comp.strip), dir.appendingPathComponent("bbc_" + name + ".png"))
                         }
                     case .key(let k): raw.pressed = [(k, false)]; raw.held = [k]; hold = (raw, 3); wait = 5
                     case .click(let x, let y):

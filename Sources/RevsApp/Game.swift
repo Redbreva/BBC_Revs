@@ -1,4 +1,5 @@
 import AppKit
+import BBCFrame
 import RevsCore
 
 /// What the window and the game thread share: the keys, the mouse, the
@@ -24,7 +25,9 @@ final class Shared {
     var autoPause = false
     var frame = [UInt32](repeating: 0, count: WIN_W * WIN_H)
     var frameSerial = 0
-    /// A Hi-Res menu, in place of the picture in `frame` (the key strip still comes from there),
+    /// The key strip under the picture
+    var strip = StripLook()
+    /// A Hi-Res menu, in place of the picture in `frame`,
     /// with the mouse in its 1024 x 768
     var menu: CGImage?
     var menuMouse: CGPoint?
@@ -87,8 +90,9 @@ final class Game {
     private func publish(_ buf: [UInt32], _ picture: CGImage? = nil) {
         shared.with {
             // A menu mostly stands still: nothing to draw again
-            if let picture, picture === shared.menu, buf == shared.frame { return }
+            if let picture, picture === shared.menu, strip == shared.strip, buf == shared.frame { return }
             shared.menu = picture
+            shared.strip = strip
             shared.frame = buf
             shared.frameSerial += 1
         }
@@ -156,19 +160,21 @@ final class Game {
         return true
     }
 
-    private func drawStrip(_ win: inout [UInt32], _ btns: [StripButton], _ mouse: (Float, Float)?) {
-        let hover = mouse.flatMap { KeyStrip.button_at($0.0, $0.1, btns.count) }
-        KeyStrip.render(&win, data.mos_font, btns, hover)
+    /// The strip the next picture is published with
+    private var strip = StripLook()
+
+    private func showStrip(_ btns: [StripButton], _ mouse: (Float, Float)?) {
+        strip = Strip.look(btns, hover: mouse.flatMap { RevsCore.KeyStrip.button_at($0.0, $0.1, btns.count) })
     }
 
     /// The strip in the loader; true when F1 (PLAY) was pressed
-    private func loaderStrip(_ win: inout [UInt32], _ place: Strip.Place, _ raw: MenuRaw, _ clicks: [(Float, Float)],
+    private func loaderStrip(_ place: Strip.Place, _ raw: MenuRaw, _ clicks: [(Float, Float)],
                              _ mouse: (Float, Float)?) -> Bool {
         var play = false
         for n in Strip.pressed(raw.pressed, shift: raw.shift, clicks, Strip.buttons(stripState(place))) {
             if !pressAnywhere(n), n == 1 { play = true }
         }
-        drawStrip(&win, Strip.buttons(stripState(place)), mouse)
+        showStrip(Strip.buttons(stripState(place)), mouse)
         return play
     }
 
@@ -185,7 +191,7 @@ final class Game {
         var shown = loadingScreen ? 0 : Loader.LOADING_FRAMES
         while shown < Loader.LOADING_FRAMES {
             let (raw, clicks, mouse) = takeInput()
-            let play = loaderStrip(&win, .title, raw, clicks, mouse)
+            let play = loaderStrip(.title, raw, clicks, mouse)
             let keys = raw.pressed.filter { !$0.1 }.map { $0.0 }
             let e = menu.events(raw, nil)
             publish(win, hiresMode ? menu.titlePicture() : nil)
@@ -205,7 +211,7 @@ final class Game {
         let last = (Loader.TRACKS.firstIndex(of: lastTrack) ?? 4) + 1
         while true {
             let (raw, clicks, mouse) = takeInput()
-            let play = loaderStrip(&win, .tracks, raw, clicks, mouse)
+            let play = loaderStrip(.tracks, raw, clicks, mouse)
             var keyboard = raw
             if !hiresMode { // The BBC's menu takes 1 to 6, SPACE and Return; and the controller
                 keyboard.pressed = raw.pressed.filter { Key.numbers[$0.0] != nil || [.Space, .Enter, .NumPadEnter].contains($0.0) }
@@ -225,7 +231,6 @@ final class Game {
                 w = Loader.menu(scr)
                 Loader.choose(w, n)
                 render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
-                drawStrip(&win, Strip.buttons(stripState(.tracks)), mouse)
             }
             publish(win, hiresMode ? menu.tracksPicture((chosen ?? last) - 1) : nil)
             frames += 1
@@ -359,7 +364,7 @@ final class Game {
                 default: break
                 }
             }
-            drawStrip(&winBuf, strip(), mouse)
+            showStrip(strip(), mouse)
             publish(winBuf, hires_menu ? menu.picture(g, track) : nil)
 
             if let limit = maxFrames, snap.frame_num >= limit { return false }

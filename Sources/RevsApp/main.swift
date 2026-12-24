@@ -1,12 +1,14 @@
 import AppKit
 import BBCAppShell
 import BBCController
+import BBCFrame
 import RevsCore
 
 /// The game view: draws the latest picture, kept in proportion and centred,
 /// and passes keys and the mouse to the game thread.
 final class GameView: NSView {
     weak var app: AppDelegate?
+    private let stripPicture = StripPicture()
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -27,12 +29,13 @@ final class GameView: NSView {
 
     /// Draws a frame-buffer image in the standard frame, in a flipped context.
     /// A Hi-Res menu fills the whole 1024 x 768 over the strip.
-    static func drawFrame(_ image: CGImage, menu: CGImage? = nil, in ctx: CGContext, size: CGSize) {
+    static func drawFrame(_ image: CGImage, menu: CGImage? = nil, strip look: CGImage?, in ctx: CGContext, size: CGSize) {
         ctx.setFillColor(.black)
         ctx.fill(CGRect(origin: .zero, size: size))
         let (picture, strip) = frameRects(size)
-        for (y, h, r) in [(0, GAME_H, menu == nil ? picture : menuRect(size)), (GAME_H, STRIP_H, strip)] {
-            guard let part = y == 0 && menu != nil ? menu : image.cropping(to: CGRect(x: 0, y: y, width: WIN_W, height: h)) else { continue }
+        let shown = menu ?? image.cropping(to: CGRect(x: 0, y: 0, width: WIN_W, height: GAME_H))
+        for (part, r) in [(shown, menu == nil ? picture : menuRect(size)), (look, strip)] {
+            guard let part else { continue }
             ctx.saveGState()
             ctx.interpolationQuality = .medium
             // The view is flipped: draw the image the right way up
@@ -45,9 +48,11 @@ final class GameView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let app, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let (pixels, menu) = app.shared.with { (app.shared.frame, app.shared.menu) }
+        let (pixels, menu, look) = app.shared.with { (app.shared.frame, app.shared.menu, app.shared.strip) }
         guard let image = makeImage(pixels) else { return }
-        Self.drawFrame(image, menu: menu, in: ctx, size: bounds.size)
+        // As many pixels as the strip covers, so its lettering stays sharp
+        let width = Self.frameRects(bounds.size).strip.width * (window?.backingScaleFactor ?? 1)
+        Self.drawFrame(image, menu: menu, strip: stripPicture.image(look, width: Int(width.rounded())), in: ctx, size: bounds.size)
         app.drawControllerPill(in: ctx, size: bounds.size)
     }
 

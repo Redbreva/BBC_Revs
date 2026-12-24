@@ -1,3 +1,4 @@
+import BBCFrame
 import RevsCore
 
 /// The strip as the player sees it: F1 to F12, laid out as in the other games of the series.
@@ -39,11 +40,18 @@ enum Strip {
         ]
     }
 
+    /// The buttons as BBCGameKit's strip draws them
+    static func look(_ btns: [StripButton], hover: Int? = nil) -> StripLook {
+        StripLook(keys: btns.map {
+            StripKey(label: $0.key_cap, title: $0.label1, status: $0.label2, state: !$0.enabled ? .dim : $0.active_on ? .on : .normal)
+        }, hover: hover)
+    }
+
     /// The function keys pressed (not with SHIFT, which makes them the BBC's own) and the buttons
     /// clicked, as numbers 1 to 12; those that cannot be used now are left out.
     static func pressed(_ keys: [(Key, Bool)], shift: Bool, _ clicks: [(Float, Float)], _ btns: [StripButton]) -> [Int] {
         let typed = shift ? [] : keys.filter { !$0.1 }.compactMap { $0.0.function }
-        let clicked = clicks.compactMap { KeyStrip.button_at($0.0, $0.1, btns.count).map { $0 + 1 } }
+        let clicked = clicks.compactMap { RevsCore.KeyStrip.button_at($0.0, $0.1, btns.count).map { $0 + 1 } }
         return (typed + clicked).filter { btns[$0 - 1].enabled }
     }
 }

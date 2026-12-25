@@ -1391,6 +1391,7 @@ func MoveAndDrawCars(_ g: GameState) throws {
     g.a = g.nz(g.m[S.objectStatus &+ as_usize(g.y)] & 0b0111_1111);
     g.m[S.objectStatus &+ as_usize(g.y)] = g.a;
     try g.jsr(MoveCars);
+    if solid_cars() { try g.solid.settle(g) }
     try g.jsr(ProcessOvertaking);
     try g.jsr(HideAllCars);
     try g.jsr(SetPlayerPositions);

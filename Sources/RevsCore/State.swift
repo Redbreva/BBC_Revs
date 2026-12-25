@@ -95,6 +95,8 @@ public final class GameState {
 
     var scene = Scene()
     var scene_shown = Scene()
+    /// Keeps the cars out of each other in Hi-Res (nothing until Extras.solid_cars is on)
+    let solid = SolidCars()
 
     init() {}
 

@@ -297,6 +297,7 @@ final class Game {
                 h.sound_log.removeAll()
             }
 
+            Extras.solid_cars = hiresMode
             let hires_menu = hiresMode && !on_track
             if hiresMode && on_track {
                 hires_renderer.render(g, mos_font, &winBuf)

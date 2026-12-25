@@ -305,9 +305,18 @@ public final class HiResRenderer {
         return BBC_COLOURS[n & 3]
     }
 
-    static func spans(_ o: DrawnObject, _ ux: Double, _ uy: Double) -> [(Rect, UInt8)] {
+    /// How far a near car's parts are to be moved to be on its own side: the game keeps their places in a byte, and with the
+    /// car off the edge of the view some of them can come round to the other side
+    static func side(_ o: DrawnObject, _ s: Scene, _ m: Mem) -> Int32? {
+        let n = (20 ... 22).contains(o.number) ? Int(m[S.driversInOrder + Int(m[S.positionAhead])]) : Int(o.number)
+        guard n < 20, let p = SolidCars.place(m, n) else { return nil }
+        let turn = wrapped(atan2(wrapped(p.x - s.eye.x), wrapped(p.z - s.eye.z)) * 32768 / Double.pi - s.eye.yaw)
+        return abs(80 + turn / 64 - Double(o.x)) <= 128 ? 0 : 256
+    }
+
+    static func spans(_ o: DrawnObject, _ ux: Double, _ uy: Double, _ by: Int32? = nil) -> [(Rect, UInt8)] {
         var out: [(Rect, UInt8)] = []
-        let shift: Int32 = o.x >= 200 ? 256 : 0
+        let shift: Int32 = by ?? (o.x >= 200 ? 256 : 0)
         for part in o.parts {
             if part.bottom_line > part.top_line { continue }
             let y0 = (159.0 - Double(part.top_line)) * uy
@@ -350,7 +359,7 @@ public final class HiResRenderer {
         }
         var near: [(Rect, UInt8)] = []
         for o in s.objects {
-            let sp = spans(o, ux, uy)
+            let sp = spans(o, ux, uy, cars != nil && o.kind <= 3 ? side(o, s, m) : nil)
             if o.kind <= 3 {
                 near.append(contentsOf: sp)
                 if o.kind == 3 && !near.isEmpty {

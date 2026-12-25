@@ -95,6 +95,9 @@ public final class GameState {
 
     var scene = Scene()
     var scene_shown = Scene()
+    /// The player has stopped, and the others' laps are being run through out of sight, many times faster than they are driven
+    /// ("PLEASE WAIT"): nothing should show or sound them
+    public internal(set) var finishing = false
     /// Keeps the cars out of each other in Hi-Res (nothing until Extras.solid_cars is on)
     let solid = SolidCars()
 

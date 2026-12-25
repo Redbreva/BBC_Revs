@@ -292,7 +292,7 @@ final class Game {
                 let rpm = running ? Double(g.m[Sym.revCount]) * 1000.0 / 16.89 : 0.0
                 let throttle = running && g.m[Sym.throttleBrakeState] == 1 ? Double(g.m[Sym.throttleBrake]) / 255.0 : 0.0
                 au.setHiRes(hiresMode && on_track, paused: paused, rpm: rpm, throttle: throttle, starter: starter,
-                             rivals: hiresMode && on_track && !paused ? ears.hear(g.m) : [])
+                             rivals: hiresMode && on_track && !paused && !g.finishing ? ears.hear(g.m) : [])
             } else {
                 h.sound_log.removeAll()
             }
@@ -304,7 +304,7 @@ final class Game {
             } else {
                 render_to_window(g, snap, teletext_font, &bmp, &ttBuf, &winBuf)
             }
-            if showMap && on_track { track_map.draw(&winBuf, g.m) }
+            if showMap && on_track { track_map.draw(&winBuf, g.m, others: !g.finishing) }
 
             let (raw, clicks, mouse) = takeInput()
             var (pressedAll, held) = (raw.pressed, raw.held)

@@ -45,7 +45,7 @@ enum Snapshot {
             } else {
                 render_to_window(g, snap, data.teletext_font, &bmp, &tt, &win)
             }
-            if map && on_track { tm.draw(&win, g.m) }
+            if map && on_track { tm.draw(&win, g.m, others: !g.finishing) }
             var s = Strip.State(place: on_track ? .track : .menu, map: map, level: level, hires: hires)
             s.paused = on_track && g.m[Sym.configPause] & 0x80 != 0
             s.cas = g.m[Sym.configAssist] & 0x80 != 0

@@ -98,6 +98,27 @@ final class SceneryTests: XCTestCase {
         XCTAssertGreaterThan(checked, 200)
     }
 
+    /// While the others' laps are run through after the player's time is up, the map does not show them racing round
+    func testPleaseWait() throws {
+        guard let data = try? GameData.load(.Silverstone) else { throw XCTSkip("no game data") }
+        let map = TrackMap(true_start: true)
+        var win = [UInt32](repeating: 0, count: WIN_W * WIN_H), driving = 0, waiting = 0
+        _ = Trace.trace(.Silverstone, true, 2000, data) { f, g, snap, _, _, _ in
+            guard f % 50 == 0, f < 3500, snap.end_ula_ctrl & 2 == 0 else { return }
+            for i in win.indices { win[i] = 0 }
+            map.draw(&win, g.m, others: !g.finishing)
+            let blue = win.contains(0x005A_C8FA)
+            if g.finishing {
+                waiting += 1
+                XCTAssertFalse(blue, "frame \(f)")
+                let words = g.scene.text.sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }.map { String(UnicodeScalar($0.value)) }.joined()
+                XCTAssertTrue(words.contains("PLEASE"), words)
+            } else { driving += 1; XCTAssertTrue(blue, "frame \(f)") }
+        }
+        XCTAssertGreaterThan(driving, 5)
+        XCTAssertGreaterThan(waiting, 5)
+    }
+
     /// Running into the fence: the view is still there behind it, it moves, and it is dark when the game takes over again
     func testCrash() throws {
         let data = try load(.Silverstone), hr = HiResRenderer()

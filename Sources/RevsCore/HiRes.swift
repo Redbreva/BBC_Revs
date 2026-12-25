@@ -151,6 +151,8 @@ public final class HiResRenderer {
             s.dashboard.speed = UInt8(Double(s.dashboard.speed) * Swift.max(1 - t / 0.25, 0))
             s.dashboard.revs = UInt8(Double(s.dashboard.revs) * Swift.max(1 - t / 0.6, 0))
         }
+        // "PLEASE WAIT" comes after the last view (the trace's pinned pictures are without it)
+        if g.finishing, scenery != nil { s.text = g.scene.text }
         let clip: Clip = (0, 0, WIN_W, PIC_H)
         // The game shows a new view only every few frames: until then, what is outside the car is as it was
         if scenery == nil || s.serial != outside_serial || s.serial == 0 {

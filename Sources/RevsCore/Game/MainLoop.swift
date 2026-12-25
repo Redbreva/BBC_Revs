@@ -155,6 +155,8 @@ func ProcessTime(_ g: GameState) throws {
 /// After the player stops: keep the other cars going until the race is
 /// over, or in practice and qualifying for a while, unless a key stops it.
 func FinishRace(_ g: GameState) throws {
+    g.finishing = true
+    defer { g.finishing = false }
     g.a = g.nz(0);
     g.m[S.playerMoving] = 0;
     g.m[S.raceStarting] = 0;

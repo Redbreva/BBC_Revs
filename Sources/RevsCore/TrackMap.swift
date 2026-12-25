@@ -147,7 +147,8 @@ public final class TrackMap {
         return (ri(bcx + (px - cx) * k), ri(bcy - (pz - cz) * k))
     }
 
-    public func draw(_ buf: inout [UInt32], _ m: Mem) {
+    /// `others`: with the other cars, if there are any on the track
+    public func draw(_ buf: inout [UInt32], _ m: Mem, others: Bool = true) {
         load_and_layout(m)
         if points.isEmpty { return }
         let (bx, by, bw, bh) = box_rect
@@ -176,7 +177,7 @@ public final class TrackMap {
             thick_line(&buf, t0.0, t0.1, t1.0, t1.1, Swift.max(width, 2), 0x00F5_D246)
         }
 
-        let show_ai = is_segment_map && (m[S.raceStarted] & 0x80 != 0 || m[S.qualifyingTime] & 0x80 == 0)
+        let show_ai = others && is_segment_map && (m[S.raceStarted] & 0x80 != 0 || m[S.qualifyingTime] & 0x80 == 0)
         let r_ai = Swift.max(Swift.min(bw, bh) / 36, 2)
         if show_ai {
             let cur_player = Int(m[S.currentPlayer])

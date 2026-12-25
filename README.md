@@ -1,4 +1,4 @@
-# Acornsoft Revs (macOS Native Edition) — v3.5
+# Acornsoft Revs (macOS Native Edition) — v3.6
 
 A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
@@ -38,7 +38,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.5** | Clearer key-strip lettering (this code) | `Revs-v3.5-macOS-arm64.dmg` / `.zip` |
+| **v3.6** | Solid cars and a proper crash in Hi-Res (this code) | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
+| **v3.5** | Clearer key-strip lettering | `Revs-v3.5-macOS-arm64.dmg` / `.zip` |
 | **v3.4** | Hi-Res title, menus, pits, cockpit, scenery and engine sounds | `Revs-v3.4-macOS-arm64.dmg` / `.zip` |
 | **v3.3** | Standard window and a remembered display | `Revs-v3.3-macOS-arm64.dmg` / `.zip` |
 | **v3.2** | Controller pause and a new icon | `Revs-v3.2-macOS-arm64.dmg` / `.zip` |
@@ -53,7 +54,16 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.5
+## What's New in v3.6
+
+- **The other cars are solid in Hi-Res**: you can no longer drive through them, nor they through you. A light touch pushes the cars apart, and running into a slower car holds you behind it. A hard knock spins you and, in a race, can put the other car out. A driver coming up fast steers round you if there is time.
+- **A proper crash in Hi-Res**: run into the fence and the car drags it along, with a snapped post, dust and a shaken view, in place of the sky turning brown.
+- **After your qualifying time is up**, the map no longer shows the other cars racing round at great speed while the game works out their laps, you no longer hear them, and Hi-Res shows PLEASE WAIT. The same goes for the wait at the end of a race.
+- **Fixed**: a car close beside you, half out of view, could be drawn far too big.
+
+Classic keeps the BBC's 1985 rules, where cars can pass through each other, and its own crash screen.
+
+## What Was New in v3.5
 
 - **Clearer key-strip lettering**: the function keys under the picture now use the same lettering as the other games in the series, with each key's setting in yellow. It is drawn at the window's own size, so it stays sharp when the window is large.
 - **Updated gallery**, showing the new strip.
@@ -162,7 +172,7 @@ open ~/Developer/Builds/BBC_Revs/Revs.app
 
 Everything is built outside the repository, in `~/Developer/Builds/BBC_Revs/` (set `REVS_BUILD_DIR` to change it), so nothing is built inside iCloud Drive.
 
-The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (a debug build is far slower), and checks the Hi-Res menus, the scenery and the other cars' engines against the game, and the data installer against local copies of its sources; it all takes about 95 seconds. `./package_release.sh 3.5` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above. `RevsApp --menus <dir>` plays the Hi-Res menus through a competition, picturing each screen beside the BBC's, and `RevsApp --playtest` checks the app's own loop, from the title to the track and back.
+The tests need the game data (they look in `REVS_DATA_DIR`, `./Data` and the app's data folder) and are skipped without it. `./run_tests.sh` (`swift test -c release`) replays the seven scripted sessions and checks their logs against the Rust version's (a debug build is far slower), and checks the Hi-Res menus, the scenery and the other cars' engines against the game, the solid cars and the crash, and the data installer against local copies of its sources; it all takes about four and a half minutes. `./package_release.sh 3.6` builds the release `.dmg` and `.zip` in `dist/` there. `RevsApp --trace <dir>` writes the full scripted logs, and `RevsApp --snapshot <dir>` renders the gallery above. `RevsApp --menus <dir>` plays the Hi-Res menus through a competition, picturing each screen beside the BBC's, and `RevsApp --playtest` checks the app's own loop, from the title to the track and back.
 
 The Python version, with the tools that proved every routine against the original 6502 code, is kept at the [`v2.10`](../../tree/v2.10) tag; the Rust version at [`v2.10-rust`](../../tree/v2.10-rust).
 

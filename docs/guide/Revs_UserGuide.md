@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: macOS Native Edition — Version 3.5
+subtitle: macOS Native Edition — Version 3.6
 cover: ../10_hires_race.png
 cover_alt: Racing in Hi-Res on Silverstone
 palette: 7A1010 C62828 FBE3E3

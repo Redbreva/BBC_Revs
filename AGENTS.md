@@ -14,6 +14,7 @@ It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.6` | Hi-Res only: solid cars (`SolidCars.swift`) and a proper crash (`Crash.swift`); nothing shown or heard racing round during PLEASE WAIT. Classic keeps the BBC's rules |
 | `v3.5` | The key strip drawn with the series' shared lettering (BBCGameKit); the game unchanged |
 | `v3.4` | Hi-Res title, menus, pits, cockpit, 3D cars, scenery and engine sounds; the function keys as in the other games; the game unchanged |
 | `v3.2`, `v3.3` | Controller pause and a new icon; the standard window and a remembered display |
@@ -76,7 +77,7 @@ map and key strip pictures.
   from the Rust app at `v2.10-rust`, and were identical. The Rust side of that harness lived only
   in a session scratch folder and is gone; the Rust code is at the tag if it is ever needed again.
 * `TraceTests` pins the SHA-256 of each session's first 1,200 frames (2,400 for the competition).
-  Run it with **`./run_tests.sh`** (`swift test -c release`, about 95 seconds; a debug build is far too slow). It
+  Run it with **`./run_tests.sh`** (`swift test -c release`, about four and a half minutes; a debug build is far too slow). It
   needs the game data and is skipped without it.
 * **If a change makes `TraceTests` fail, the change altered how the game behaves.** That is only
   acceptable for a deliberate, agreed change, and then it belongs behind a switch in
@@ -101,7 +102,7 @@ map and key strip pictures.
 ./run_tests.sh                  # swift test -c release
 ./bundle_app.sh                 # Revs.app, ad hoc signed
 open ~/Developer/Builds/BBC_Revs/Revs.app
-./package_release.sh 3.5        # dist/Revs-v3.5-macOS-arm64.dmg, .zip, SHA256SUMS-v3.5.txt
+./package_release.sh 3.6        # dist/Revs-v3.6-macOS-arm64.dmg, .zip, SHA256SUMS-v3.6.txt
 ```
 
 * **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced

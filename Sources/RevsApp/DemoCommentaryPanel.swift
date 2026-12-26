@@ -175,7 +175,7 @@ final class DemoCommentaryPanel: NSPanel, NSWindowDelegate {
             r.addArrangedSubview(bar)
             return r
         }
-        let rRow = barRow("REVS", revsBar, 145)
+        let rRow = barRow("RPM", revsBar, 7000)
         let tRow = barRow("THROT", throttleBar, 1.0)
         let bRow = barRow("BRAKE", brakeBar, 1.0)
         stack.addArrangedSubview(rRow); rRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -243,7 +243,7 @@ final class DemoCommentaryPanel: NSPanel, NSWindowDelegate {
         gearLabel.stringValue = t.gearLabel
         clockLabel.stringValue = t.lapTime
         sectionLabel.stringValue = t.section.isEmpty ? "Pit Exit" : t.section
-        revsBar.doubleValue = Double(t.revs)
+        revsBar.doubleValue = Double(t.rpm)
         throttleBar.doubleValue = t.throttle
         brakeBar.doubleValue = t.brake
         progressBar.doubleValue = t.progress

@@ -659,6 +659,37 @@ public final class HiResRenderer {
         needle(0, 0, 2.2, 246, 104, 24, 1)
         art.hub.blit_onto(&buf, 0, 0, clip)
 
+        // Real speedometer in the left-hand bezel (replaces the decorative oil dial)
+        let scx = CockpitArt.speedoCX * ux, scy = CockpitArt.speedoCY * uy
+        let sr = CockpitArt.speedoR * ux
+        art.speedoFace.blit_onto(&buf, ri(scx - Double(art.speedoFace.w) * 0.5), ri(scy - Double(art.speedoFace.h) * 0.5), clip)
+        let spHi = Double(s.fence ? s.dashboard.speed : m[S.playerSpeedHi])
+        let spLo = s.fence ? 0.0 : Double(m[S.playerSpeedLo]) / 256.0
+        let mph = ((spHi + spLo) * (2.0 + 33.0 / 256.0)).clamp(0.0, 180.0)
+        let sa = (-74.0 + 148.0 * (mph / 180.0)) * Double.pi / 180.0
+        let ssx = sa.sin(), ssy = -sa.cos(), slen = sr * 0.85
+        func speedNeedle(_ dx: Double, _ dy: Double, _ half: Double, _ r: Double, _ g: Double, _ b: Double, _ strength: Double) {
+            let y0 = Swift.max(clip.1, ri(scy - slen - 4)), y1 = Swift.min(clip.3 - 1, ri(scy + slen * 0.25 + 4))
+            let x0 = Swift.max(clip.0, ri(scx - slen - 4)), x1 = Swift.min(clip.2 - 1, ri(scx + slen + 4))
+            if y0 > y1 || x0 > x1 { return }
+            for y in y0 ... y1 {
+                for x in x0 ... x1 {
+                    let ox = Double(x) + 0.5 - scx - dx, oy = (Double(y) + 0.5 - scy - dy) * ux / uy
+                    let along = ox * ssx + oy * ssy, off = (ox * ssy - oy * ssx).abs()
+                    if along < -slen * 0.18 || along > slen { continue }
+                    let wide = half * (1 - 0.55 * Swift.max(along / slen, 0))
+                    let cover = (wide + 0.5 - off).clamp(0, 1) * strength
+                    if cover <= 0 { continue }
+                    let i = y * WIN_W + x
+                    buf[i] = blend_rgba(buf[i], UInt8(r), UInt8(g), UInt8(b), UInt8(cover * 255))
+                }
+            }
+        }
+        speedNeedle(2.0, 3.0, 2.2, 0, 0, 0, 0.45)
+        speedNeedle(0, 0, 1.9, 246, 104, 24, 1)
+        fill_circle(&buf, ri(scx), ri(scy), ri(sr * 0.10), rgb(26, 26, 30), clip)
+        fill_circle(&buf, ri(scx), ri(scy), ri(sr * 0.05), rgb(52, 52, 58), clip)
+
         // The mirrors: one car in each that has one, as tall as the BBC's
         let behind = Int(m[S.driversInOrder + Int(m[S.positionBehind])] & 3)
         for side in 0 ..< 2 {

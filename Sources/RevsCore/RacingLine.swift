@@ -115,7 +115,7 @@ public enum RacingLine {
         guard length > 0 else { return "Track" }
         let startLine: Int
         switch track {
-        case "Silverstone": startLine = 843
+        case "Silverstone": startLine = 0
         case "BrandsHatch": startLine = 0
         case "DoningtonPark": startLine = 0
         case "OultonPark": startLine = 0
@@ -128,15 +128,19 @@ public enum RacingLine {
         switch track {
         case "Silverstone":
             switch d {
-            case 0 ..< 70: return "Start/Finish Straight"
-            case 70 ..< 160: return "Copse"
-            case 160 ..< 260: return "Maggotts"
-            case 260 ..< 370: return "Becketts"
-            case 370 ..< 470: return "Chapel Curve"
-            case 470 ..< 620: return "Hangar Straight"
-            case 620 ..< 730: return "Stowe"
-            case 730 ..< 840: return "Club"
-            case 840 ..< 940: return "Abbey"
+            case 0 ..< 95: return "Start/Finish Straight"
+            case 95 ..< 145: return "Copse"
+            case 145 ..< 225: return "Maggotts Approach"
+            case 225 ..< 270: return "Maggotts"
+            case 270 ..< 345: return "Becketts"
+            case 345 ..< 405: return "Chapel Curve"
+            case 405 ..< 545: return "Hangar Straight"
+            case 545 ..< 620: return "Stowe"
+            case 620 ..< 685: return "Club Straight"
+            case 685 ..< 750: return "Club"
+            case 750 ..< 805: return "Abbey Approach"
+            case 805 ..< 845: return "Abbey"
+            case 845 ..< 965: return "Bridge Straight"
             default: return "Woodcote Chicane"
             }
         case "BrandsHatch":
@@ -230,8 +234,8 @@ public enum RacingLine {
         // Player segment index in track_circuits / optimal_lines coordinates
         let segNow = (Int(m[S.objectSegmentLo + 23]) | (Int(m[S.objectSegmentHi + 23]) << 8)) % n
         let horizonY = (159.0 - view.horizon) * uy
-        let halfRibbonUnits = 16.5  // ~0.63m half-width tarmac ribbon (clearly readable without hiding kerbs)
-        let halfBarUnits = 58.0     // wider horizontal brake-point marker bar at throttle/lift -> brake transition
+        let halfRibbonUnits = 9.5   // sleek, unobtrusive tarmac ribbon (~0.36m half-width)
+        let halfBarUnits = 36.0     // crisp horizontal brake-point marker bar at throttle/lift -> brake transition
 
         struct RibbonPoint {
             let lx, ly, rx, ry: Double
@@ -291,16 +295,16 @@ public enum RacingLine {
             if abs(b.dist - a.dist) > 700.0 { continue }
             let col = zoneColour(a.zone)
             let fade = (1.0 - (a.dist / 5200.0) * 0.60).clamp(0.25, 1.0)
-            let alpha = UInt8((195.0 * fade).rounded())
+            let alpha = UInt8((115.0 * fade).rounded())
             let quad = [(a.lx, a.ly), (a.rx, a.ry), (b.rx, b.ry), (b.lx, b.ly)]
             fillQuadClippedToRoad(&buf, quad, col, alpha, roadBounds, maxScan, horizonY, clip)
 
             // Crisp brake-point marker bar across the line where braking begins
             if a.isBrakeStart {
-                let dxl = (b.blx - a.blx) * 0.35, dyl = (b.bly - a.bly) * 0.35
-                let dxr = (b.brx - a.brx) * 0.35, dyr = (b.bry - a.bry) * 0.35
+                let dxl = (b.blx - a.blx) * 0.30, dyl = (b.bly - a.bly) * 0.30
+                let dxr = (b.brx - a.brx) * 0.30, dyr = (b.bry - a.bry) * 0.30
                 let bar = [(a.blx, a.bly), (a.brx, a.bry), (a.brx + dxr, a.bry + dyr), (a.blx + dxl, a.bly + dyl)]
-                fillQuadClippedToRoad(&buf, bar, colBrakeBar, UInt8((220.0 * fade).rounded()), roadBounds, maxScan, horizonY, clip)
+                fillQuadClippedToRoad(&buf, bar, colBrakeBar, UInt8((165.0 * fade).rounded()), roadBounds, maxScan, horizonY, clip)
             }
         }
     }

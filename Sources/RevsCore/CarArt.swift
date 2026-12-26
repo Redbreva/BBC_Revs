@@ -108,6 +108,12 @@ final class CockpitArt {
     let base = RgbaImage.resource("cockpit_base").scaled_bilinear(WIN_W, PIC_H)
     let hub = RgbaImage.resource("cockpit_hub").scaled_bilinear(WIN_W, PIC_H)
     let lamp = RgbaImage.resource("cockpit_lamp").scaled_bilinear(WIN_W, PIC_H)
+    /// Speedometer dial face fitted inside the left-hand chrome bezel (replaces decorative oil gauge)
+    static let speedoCX = 99.098, speedoCY = 206.409, speedoR = 25.830
+    let speedoFace: RgbaImage = {
+        let d = Swift.max(Int((speedoR * 2.0 * Double(WIN_W) / 320.0).rounded()), 1)
+        return RgbaImage.resource("speedo_face").scaled_bilinear(d, d)
+    }()
     private let wheel = stride(from: -most, through: most, by: step).map { Sprite(RgbaImage.resource("cockpit_wheel_\($0 + most)")) }
 
     private let digits = Dictionary(uniqueKeysWithValues: ["R", "N", "1", "2", "3", "4", "5"].map { ($0, Sprite(RgbaImage.resource("gear_\($0)"))) })

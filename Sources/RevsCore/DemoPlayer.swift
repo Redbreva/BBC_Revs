@@ -53,6 +53,7 @@ public struct DemoTelemetry {
     public var speedMph = 0
     public var gearLabel = "N"
     public var revs = 0
+    public var rpm = 0
     public var throttle = 0.0
     public var brake = 0.0
     public var progress = 0.0
@@ -94,7 +95,7 @@ public final class DemoPlayer {
         pendingEvents.append(DemoCommentaryEvent(.setup,
             "\(telemetry.trackName) hot lap demo — verified \(recording.lapTimeFormatted) with W \(recording.rearWing)/\(recording.frontWing) (rear/front)."))
         pendingEvents.append(DemoCommentaryEvent(.info,
-            "Pure deterministic input replay on untouched 6502 physics. Short-shifting at 110/100/92/90 revs for peak acceleration."))
+            "Pure deterministic input replay on untouched 6502 physics. Short-shifting at 5,300–6,500 rpm (matching the rev counter) for peak acceleration."))
     }
 
     public static func prettyTrackName(_ raw: String) -> String {
@@ -207,7 +208,8 @@ public final class DemoPlayer {
 
         if gear != lastGear && drivingFrames > 80 {
             if gear > lastGear && gear >= 3 && gear <= 6 {
-                pendingEvents.append(DemoCommentaryEvent(.shift, "Shift up \(Self.gearText(lastGear))→\(Self.gearText(gear)) at \(revs) revs (\(spdMph) mph)."))
+                let rpmVal = Self.rpm(from: revs)
+                pendingEvents.append(DemoCommentaryEvent(.shift, "Shift up \(Self.gearText(lastGear))→\(Self.gearText(gear)) at \(Self.formatRPM(rpmVal)) rpm (\(spdMph) mph)."))
             }
             lastGear = gear
         }
@@ -233,6 +235,7 @@ public final class DemoPlayer {
         telemetry.speedMph = spdMph
         telemetry.gearLabel = Self.gearText(gear)
         telemetry.revs = revs
+        telemetry.rpm = Self.rpm(from: revs)
         telemetry.throttle = thr
         telemetry.brake = brk
         telemetry.zone = zone
@@ -246,6 +249,16 @@ public final class DemoPlayer {
         let out = pendingEvents
         pendingEvents.removeAll()
         return out
+    }
+
+    public static func rpm(from revCount: Int) -> Int {
+        Int((Double(revCount) * 1000.0 / 16.89 / 50.0).rounded()) * 50
+    }
+
+    private static func formatRPM(_ rpm: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: rpm)) ?? "\(rpm)"
     }
 
     private static func gearText(_ g: UInt8) -> String {

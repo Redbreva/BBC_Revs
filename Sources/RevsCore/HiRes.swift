@@ -126,6 +126,14 @@ public final class HiResRenderer {
     let crash: CrashArt?
     private var outside = [UInt32](repeating: 0, count: WIN_W * PIC_H)
     private var outside_serial = -1
+    private var roadBounds = [(Int, Int)](repeating: (WIN_W, -1), count: PIC_H)
+    /// Practice-only racing line overlay mode (Hi-Res only; ignored by first_art / TraceTests)
+    public var racingLineMode: RacingLineMode = .off {
+        didSet {
+            if racingLineMode != oldValue { outside_serial = -1 }
+        }
+    }
+    private var lastWasPractice = false
 
     public init(first_art: Bool = false) {
         cars = first_art ? nil : CarArt()
@@ -155,6 +163,11 @@ public final class HiResRenderer {
         if g.finishing, scenery != nil { s.text = g.scene.text }
         let clip: Clip = (0, 0, WIN_W, PIC_H)
         // The game shows a new view only every few frames: until then, what is outside the car is as it was
+        let practiceNow = RacingLine.isPractice(g.m)
+        if practiceNow != lastWasPractice {
+            lastWasPractice = practiceNow
+            outside_serial = -1
+        }
         if scenery == nil || s.serial != outside_serial || s.serial == 0 {
             draw_outside(g, s, &buf, clip)
             if scenery != nil {
@@ -179,8 +192,17 @@ public final class HiResRenderer {
                       rgb_arr(FENCE_COL), clip)
         } else {
             let on_road = !(g.scr[S.leftSurface] == 0xFF && g.scr[S.rightSurface] == 0xFF)
-            HiResRenderer.draw_track(&buf, ux, uy, s, on_road, clip)
+            let wantLine = scenery != nil && racingLineMode != .off && RacingLine.isPractice(g.m)
+            if wantLine {
+                for y in 0 ..< PIC_H { roadBounds[y] = (WIN_W, -1) }
+                HiResRenderer.draw_track(&buf, ux, uy, s, on_road, clip, roadBounds: &roadBounds)
+            } else {
+                HiResRenderer.draw_track(&buf, ux, uy, s, on_road, clip)
+            }
             if let scenery, let circuit = Circuit.of(g.m) {
+                if wantLine {
+                    RacingLine.draw(&buf, s, g.m, circuit, racingLineMode, roadBounds, ux, uy, clip)
+                }
                 let (ux, uy, m, cars) = (ux, uy, g.m, cars)
                 scenery.draw(&buf, s, m, circuit, ux, uy, clip) { buf, part in
                     HiResRenderer.draw_objects(&buf, ux, uy, part, m, clip, cars)
@@ -243,6 +265,17 @@ public final class HiResRenderer {
     }
 
     static func draw_track(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ on_road: Bool, _ clip: Clip) {
+        var unused: [(Int, Int)]? = nil
+        draw_track_impl(&buf, ux, uy, s, on_road, clip, &unused)
+    }
+
+    static func draw_track(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ on_road: Bool, _ clip: Clip, roadBounds: inout [(Int, Int)]) {
+        var opt: [(Int, Int)]? = roadBounds
+        draw_track_impl(&buf, ux, uy, s, on_road, clip, &opt)
+        if let out = opt { roadBounds = out }
+    }
+
+    private static func draw_track_impl(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ on_road: Bool, _ clip: Clip, _ bounds: inout [(Int, Int)]?) {
         func xy(_ yaw: Double, _ line: Double) -> (Double, Double) { ((160.0 + yaw / 32.0) * ux, (159.0 - line) * uy) }
         var edge1: [EP]? = nil
         var edge2: [EP]? = nil
@@ -289,6 +322,29 @@ public final class HiResRenderer {
                 let t = ((Double(y) / Double(PIC_H) - 0.35) / 0.65).clamp(0.0, 1.0)
                 return rgb_arr(lerp_col(ROAD_FAR, ROAD_NEAR, t))
             }, clip)
+            if var b = bounds {
+                let minY = Swift.max(clip.1, Int(shape.map(\.1).min()!.rounded(.down)))
+                let maxY = Swift.min(Swift.min(clip.3, b.count) - 1, Int(shape.map(\.1).max()!.rounded(.up)))
+                if minY <= maxY {
+                    let sn = shape.count
+                    for y in minY ... maxY {
+                        let yf = Double(y) + 0.5
+                        var lo = Double.infinity, hi = -Double.infinity
+                        for i in 0 ..< sn {
+                            let p0 = shape[i], p1 = shape[(i + 1) % sn]
+                            if (p0.1 <= yf && p1.1 > yf) || (p1.1 <= yf && p0.1 > yf) {
+                                let x = p0.0 + (yf - p0.1) / (p1.1 - p0.1) * (p1.0 - p0.0)
+                                if x < lo { lo = x }
+                                if x > hi { hi = x }
+                            }
+                        }
+                        if lo <= hi {
+                            b[y] = (Swift.max(clip.0, Int(lo.rounded(.down))), Swift.min(clip.2 - 1, Int(hi.rounded(.up))))
+                        }
+                    }
+                }
+                bounds = b
+            }
         }
         let line_col = rgb(240, 240, 236)
         for pts in [left, right] where pts.count >= 2 {

@@ -18,6 +18,20 @@ final class Shared {
     var changeTrack = false
     /// Restart Game, from the Game menu
     var restartGame = false
+    /// Practice-only optimal racing line mode (Hi-Res only)
+    var racingLineMode: RacingLineMode = RacingLineMode(rawValue: UserDefaults.standard.integer(forKey: "revs.racingLineMode")) ?? .off
+    /// True only while driving in Hi-Res Practice mode (never Qualifying or Race)
+    var racingLineAvailable = false
+    var hiresActive = false
+    /// Currently active track name (for the racing line legend badge)
+    var currentTrackName = "Silverstone"
+    /// Demo playback requests and live telemetry for DemoCommentaryPanel
+    var demoRequestTrack: Track?
+    var demoRequestPath: String?
+    var demoStopRequest = false
+    var demoActive = false
+    var demoTelemetry: DemoTelemetry?
+    var demoEvents: [DemoCommentaryEvent] = []
     /// The controller is driving on the track, so losing it should pause the game
     var padDriving = false
     var paused = false
@@ -44,6 +58,7 @@ final class Game {
     var data: GameData
     let audio: Audio?
     let firstTrack: Track?
+    let firstDemo: DemoRecording?
     var maxFrames: UInt64?
     let toggleFullScreen: () -> Void
     /// F8: joystick (true), keys (false) or the other one (nil)
@@ -63,18 +78,24 @@ final class Game {
     private(set) var memory: Mem?
     /// The track menu starts on the track last raced
     private var lastTrack = Track.Silverstone
+    private var pendingDemo: DemoRecording?
 
     private let framePeriod = 0.020
 
-    init(shared: Shared, data: GameData, sound: Bool, track: Track?, maxFrames: UInt64?, toggleFullScreen: @escaping () -> Void,
+    init(shared: Shared, data: GameData, sound: Bool, track: Track?, demo: DemoRecording? = nil, maxFrames: UInt64?, toggleFullScreen: @escaping () -> Void,
          chooseControl: @escaping (Bool?) -> Void) {
         self.shared = shared
         self.data = data
         audio = sound ? Audio() : nil
         firstTrack = track
+        firstDemo = demo
+        pendingDemo = demo
         self.maxFrames = maxFrames
         self.toggleFullScreen = toggleFullScreen
         self.chooseControl = chooseControl
+        if demo != nil {
+            self.hiresMode = true
+        }
     }
 
     func start() {
@@ -109,19 +130,35 @@ final class Game {
             var tt = [UInt32](repeating: 0, count: TT_W * TT_H)
             var win = [UInt32](repeating: 0, count: WIN_W * WIN_H)
             let track: Track
-            if let t = firstTrack, first {
+            var demoForRun: DemoRecording? = nil
+            if let d = pendingDemo {
+                pendingDemo = nil
+                demoForRun = d
+                track = track_from_name(d.track) ?? .Silverstone
+                hiresMode = true
+                do { try data.reload_track(track) } catch { fatalError("\(error)") }
+            } else if let t = firstTrack, first {
                 track = t
             } else {
                 guard let (chosen, loaderFrames) = runLoader(&tt, &win, loadingScreen: first) else { return }
-                if let limit = maxFrames {
-                    if loaderFrames >= limit { return }
-                    maxFrames = limit - loaderFrames
+                if let d = pendingDemo {
+                    pendingDemo = nil
+                    demoForRun = d
+                    track = track_from_name(d.track) ?? chosen
+                    hiresMode = true
+                    do { try data.reload_track(track) } catch { fatalError("\(error)") }
+                } else {
+                    if let limit = maxFrames {
+                        if loaderFrames >= limit { return }
+                        maxFrames = limit - loaderFrames
+                    }
+                    do { try data.reload_track(chosen) } catch { fatalError("\(error)") }
+                    track = chosen
                 }
-                do { try data.reload_track(chosen) } catch { fatalError("\(error)") }
-                track = chosen
             }
             first = false
-            if !play(track, &tt, &win) { return }
+            lastTrack = track
+            if !play(track, &tt, &win, demo: demoForRun) { return }
         }
     }
 
@@ -226,6 +263,14 @@ final class Game {
             if e.down { chosen = min(now + 1, 6) }
             for d in e.digits where (1 ... 6).contains(d) { chosen = d }
             if let c = e.click { if c == now { go = true }; chosen = c }
+            if shared.with({ shared.demoRequestTrack != nil || shared.demoRequestPath != nil }) {
+                if let p = shared.with({ let x = shared.demoRequestPath; shared.demoRequestPath = nil; return x }) {
+                    pendingDemo = DemoPlayer.load(from: p)
+                } else if let t = shared.with({ let x = shared.demoRequestTrack; shared.demoRequestTrack = nil; return x }) {
+                    pendingDemo = DemoPlayer.load(track: t)
+                }
+                if let d = pendingDemo { return (track_from_name(d.track) ?? lastTrack, frames) }
+            }
             if hiresMode && go { chosen = chosen ?? last }
             if let n = chosen, n != was {
                 w = Loader.menu(scr)
@@ -253,7 +298,7 @@ final class Game {
     // MARK: The game
 
     /// Plays a track until Change Track (true) or quitting (false).
-    private func play(_ track: Track, _ tt: inout [UInt32], _ win: inout [UInt32]) -> Bool {
+    private func play(_ track: Track, _ tt: inout [UInt32], _ win: inout [UInt32], demo: DemoRecording? = nil) -> Bool {
         audio?.reset(true)
         defer { audio?.reset(false) }
         let teletext_font = data.teletext_font, mos_font = data.mos_font
@@ -264,6 +309,18 @@ final class Game {
         var suppress_enter_space = false
         var suppress_enter_in_buffer = false
         var auto_driver: AutoDriver?
+        let demoPlayer = demo.map { DemoPlayer($0) }
+        let savedLineMode = shared.with { shared.racingLineMode }
+        if demoPlayer != nil {
+            hiresMode = true
+            shared.with {
+                shared.demoActive = true
+                shared.demoStopRequest = false
+                shared.demoEvents.removeAll()
+                shared.demoTelemetry = demoPlayer?.telemetry
+                if shared.racingLineMode == .off { shared.racingLineMode = .optimised }
+            }
+        }
         // Frames left to go on asking for a pause
         var pause_frames = 0
         let track_map = TrackMap(true_start: true)
@@ -273,8 +330,21 @@ final class Game {
         var change_track = false
         let maxFrames = self.maxFrames
         _ = takeInput()
-        shared.with { shared.changeTrack = false; shared.restartGame = false; shared.autoPause = false }
-        defer { shared.with { shared.padDriving = false; shared.paused = false } }
+        shared.with {
+            shared.changeTrack = false; shared.restartGame = false; shared.autoPause = false
+            shared.currentTrackName = "\(track)"
+        }
+        defer {
+            shared.with {
+                shared.padDriving = false; shared.paused = false
+                shared.racingLineAvailable = false
+                if demoPlayer != nil {
+                    shared.demoActive = false
+                    shared.demoTelemetry = nil
+                    shared.racingLineMode = savedLineMode
+                }
+            }
+        }
 
         defer { memory = nil }
         let on_frame: FrameCallback = { [self] g, h, snap in
@@ -298,6 +368,13 @@ final class Game {
             }
 
             Extras.solid_cars = hiresMode
+            let lineMode = shared.with { shared.racingLineMode }
+            hires_renderer.racingLineMode = lineMode
+            let practiceHere = on_track && RacingLine.isPractice(g.m)
+            shared.with {
+                shared.racingLineAvailable = hiresMode && practiceHere
+                shared.hiresActive = hiresMode
+            }
             let hires_menu = hiresMode && !on_track
             if hiresMode && on_track {
                 hires_renderer.render(g, mos_font, &winBuf)
@@ -310,11 +387,28 @@ final class Game {
             var (pressedAll, held) = (raw.pressed, raw.held)
             let reading = raw.pad
             var restart = false
-            let (wantTracks, wantRestart) = shared.with { () -> (Bool, Bool) in
-                let t = (shared.changeTrack, shared.restartGame)
+            let (wantTracks, wantRestart, wantDemoStop, reqDemoTrack, reqDemoPath) = shared.with { () -> (Bool, Bool, Bool, Track?, String?) in
+                let t = (shared.changeTrack, shared.restartGame, shared.demoStopRequest, shared.demoRequestTrack, shared.demoRequestPath)
                 shared.changeTrack = false
                 shared.restartGame = false
+                shared.demoStopRequest = false
+                shared.demoRequestTrack = nil
+                shared.demoRequestPath = nil
                 return t
+            }
+            if let p = reqDemoPath, let rec = DemoPlayer.load(from: p) {
+                pendingDemo = rec
+                change_track = true
+                return false
+            }
+            if let dt = reqDemoTrack, let rec = DemoPlayer.load(track: dt) {
+                pendingDemo = rec
+                change_track = true
+                return false
+            }
+            if demoPlayer != nil && (wantDemoStop || pressedAll.contains(where: { $0.0 == .Escape && !$0.1 })) {
+                change_track = true
+                return false
             }
             let paused_now = on_track && g.m[Sym.configPause] & 0x80 != 0
             let joystick_mode = g.m[Sym.configJoystick] & 0x80 != 0
@@ -426,26 +520,40 @@ final class Game {
                     // The BBC's own SHIFT+f1 (keyboard) and SHIFT+f2 (joystick) choose as F8 does
                     case .Key1 where on_track && shift, .F1 where on_track && shift: chooseControl(false)
                     case .Key2 where on_track && shift, .F2 where on_track && shift: chooseControl(true)
-                    case .D where on_track: auto_driver = AutoLevel.next(auto_driver?.level).map { AutoDriver($0) }
+                    case .D where on_track && demoPlayer == nil: auto_driver = AutoLevel.next(auto_driver?.level).map { AutoDriver($0) }
+                    case .R where on_track && hiresMode && practiceHere && !shift:
+                        shared.with {
+                            shared.racingLineMode = shared.racingLineMode.next
+                            UserDefaults.standard.set(shared.racingLineMode.rawValue, forKey: "revs.racingLineMode")
+                        }
                     default: break
                     }
                 }
             }
 
-            if let d = auto_driver {
+            if let dp = demoPlayer {
+                dp.step(g, h, on_track)
+                let evs = dp.drainEvents()
+                shared.with {
+                    shared.demoTelemetry = dp.telemetry
+                    if !evs.isEmpty { shared.demoEvents.append(contentsOf: evs) }
+                }
+            } else if let d = auto_driver {
                 for ik in d.update(g, h, on_track) { h.keys_down.insert(ik) }
             } else {
                 // The self-driver drives as a controller would, in place of the pad
                 let pad_keys = pad.update(reading, g, h, on_track)
                 if !hires_menu { h.keys_down.formUnion(pad_keys) }
             }
-            if on_track {
-                menu.driving(g, reading)
-            } else {
-                var r = raw
-                r.pressed = pressedAll
-                r.held = held
-                h.keys_down.formUnion(menu.frame(g, h, r, hires: hires_menu, restart: restart))
+            if demoPlayer == nil {
+                if on_track {
+                    menu.driving(g, reading)
+                } else {
+                    var r = raw
+                    r.pressed = pressedAll
+                    r.held = held
+                    h.keys_down.formUnion(menu.frame(g, h, r, hires: hires_menu, restart: restart))
+                }
             }
 
             let now = CFAbsoluteTimeGetCurrent()

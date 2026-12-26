@@ -142,3 +142,24 @@ counter (lit while CAS is on), the cars behind you in the mirrors, and a
 realistic engine sound in place of the BBC's. Everything is drawn from the game's own state, so
 the cars, signs and track are exactly where the original puts them; with F12 off the game is the
 original.
+
+## Optimal Racing Line (Practice Mode, Hi-Res only)
+
+In Hi-Res Practice mode, press **R** or choose **Game › Racing Line (Practice)** to cycle the
+3D tarmac overlay:
+
+- **Off**
+- **Conservative** — safer line using the middle 60% of the tarmac with earlier braking zones.
+- **Optimised** — minimum-curvature kerb-to-kerb racing line tuned against the untouched 6502 physics.
+
+The ribbon is colour-coded: **green** for throttle on, **amber** for lift / turn-in, and **red**
+for braking zones, with a bright crossbar marking the braking point. It is **strictly hidden**
+during Qualifying and Race sessions, and in Classic mode.
+
+## Track Demo Mode (Hi-Res with Commentary)
+
+Choose **Game › Watch Track Demo (Hi-Res)** (or run `RevsApp --demo Silverstone`) to watch a
+verified, deterministic hot lap on any of the six circuits with the Optimised racing line drawn
+on the track and a separate floating **Demo Commentary** panel showing live speed, gear, revs,
+throttle/brake bars, corner names, braking points and setup notes. Press **Escape**, close the
+panel, or choose **Stop Demo** to return to the track menu.

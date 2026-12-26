@@ -53,6 +53,7 @@ final class GameView: NSView {
         // As many pixels as the strip covers, so its lettering stays sharp
         let width = Self.frameRects(bounds.size).strip.width * (window?.backingScaleFactor ?? 1)
         Self.drawFrame(image, menu: menu, strip: stripPicture.image(look, width: Int(width.rounded())), in: ctx, size: bounds.size)
+        app.drawRacingLineLegend(in: ctx, size: bounds.size)
         app.drawControllerPill(in: ctx, size: bounds.size)
     }
 
@@ -156,9 +157,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var view: GameView!
     let shared = Shared()
     var game: Game?
-    let options: (track: Track?, frames: UInt64?, sound: Bool)
+    let options: (track: Track?, demo: DemoRecording?, frames: UInt64?, sound: Bool)
     private var displayLink: CADisplayLink?
     private var shownSerial = -1
+    private var demoPanel: DemoCommentaryPanel?
+    private var lineMenuItems: [RacingLineMode: NSMenuItem] = [:]
+    private var lineSubmenuItem: NSMenuItem?
+    private var stopDemoItem: NSMenuItem?
+    private var lastDemoActive = false
+    private var lastLineModeShown: RacingLineMode = .off
+    private var lastLineAvailShown = false
     private lazy var controllerSession = BBCControllerSession(
         monitor: sharedControllerMonitor,
         allowedModes: [.keys, .joystick],
@@ -174,8 +182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var bannerTimer: Double = 0
     private var bannerAccent: NSColor = .systemOrange
 
-    init(track: Track?, frames: UInt64?, sound: Bool) {
-        options = (track, frames, sound)
+    init(track: Track?, demo: DemoRecording?, frames: UInt64?, sound: Bool) {
+        options = (track, demo, frames, sound)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -234,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func startGame(_ data: GameData) {
-        let g = Game(shared: shared, data: data, sound: options.sound, track: options.track, maxFrames: options.frames,
+        let g = Game(shared: shared, data: data, sound: options.sound, track: options.track, demo: options.demo, maxFrames: options.frames,
                      toggleFullScreen: { [weak self] in DispatchQueue.main.async { self?.window.toggleFullScreen(nil) } },
                      chooseControl: { [weak self] joystick in DispatchQueue.main.async { self?.chooseControl(joystick) } })
         game = g
@@ -270,6 +278,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let gameMenu = NSMenu(title: "Game")
         gameMenu.addItem(withTitle: "Change Track", action: #selector(menuChangeTrack), keyEquivalent: "t")
         gameMenu.addItem(withTitle: "Restart Game", action: #selector(menuRestart), keyEquivalent: "")
+        gameMenu.addItem(.separator())
+
+        // Practice-only Optimal Racing Line submenu (Hi-Res only)
+        let lineItem = NSMenuItem(title: "Racing Line (Practice)", action: nil, keyEquivalent: "")
+        let lineMenu = NSMenu(title: "Racing Line (Practice)")
+        for mode in RacingLineMode.allCases {
+            let item = NSMenuItem(title: mode.label, action: #selector(menuSelectRacingLine(_:)), keyEquivalent: "")
+            item.tag = mode.rawValue
+            item.target = self
+            lineMenu.addItem(item)
+            lineMenuItems[mode] = item
+        }
+        lineItem.submenu = lineMenu
+        lineSubmenuItem = lineItem
+        gameMenu.addItem(lineItem)
+
+        // Hi-Res Demo Mode submenu (with live commentary panel)
+        let demoItem = NSMenuItem(title: "Watch Track Demo (Hi-Res)", action: nil, keyEquivalent: "")
+        let demoMenu = NSMenu(title: "Watch Track Demo (Hi-Res)")
+        let demoTracks: [(Track, String)] = [
+            (.Silverstone, "Silverstone"),
+            (.BrandsHatch, "Brands Hatch"),
+            (.DoningtonPark, "Donington Park"),
+            (.OultonPark, "Oulton Park"),
+            (.Snetterton, "Snetterton"),
+            (.Nurburgring, "Nürburgring"),
+        ]
+        for (i, (t, label)) in demoTracks.enumerated() {
+            let time = RacingLine.lineSet(for: t)?.optimised.lapTime ?? "--:--.-"
+            let it = NSMenuItem(title: "\(label)  (\(time))", action: #selector(menuStartDemo(_:)), keyEquivalent: "")
+            it.tag = i
+            it.target = self
+            demoMenu.addItem(it)
+        }
+        demoMenu.addItem(.separator())
+        let stopIt = NSMenuItem(title: "Stop Demo", action: #selector(menuStopDemo), keyEquivalent: "")
+        stopIt.target = self
+        stopIt.isEnabled = false
+        stopDemoItem = stopIt
+        demoMenu.addItem(stopIt)
+        demoItem.submenu = demoMenu
+        gameMenu.addItem(demoItem)
+
+        gameMenu.addItem(.separator())
         gameMenu.addItem(withTitle: "Show Game Data in Finder", action: #selector(menuData), keyEquivalent: "")
         gameItem.submenu = gameMenu
 
@@ -284,6 +336,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func menuChangeTrack() { shared.with { shared.changeTrack = true } }
     @objc func menuRestart() { shared.with { shared.restartGame = true } }
     @objc func menuFullScreen() { window.toggleFullScreen(nil) }
+    @objc func menuSelectRacingLine(_ sender: NSMenuItem) {
+        guard let mode = RacingLineMode(rawValue: sender.tag) else { return }
+        shared.with {
+            shared.racingLineMode = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: "revs.racingLineMode")
+        }
+        bannerText = "RACING LINE: \(mode.label.uppercased()) (PRACTICE ONLY)"
+        bannerTimer = 2.0
+        bannerAccent = mode == .optimised ? .systemGreen : mode == .conservative ? .systemYellow : .systemGray
+    }
+    @objc func menuStartDemo(_ sender: NSMenuItem) {
+        let tracks: [Track] = [.Silverstone, .BrandsHatch, .DoningtonPark, .OultonPark, .Snetterton, .Nurburgring]
+        guard sender.tag >= 0 && sender.tag < tracks.count else { return }
+        let t = tracks[sender.tag]
+        shared.with {
+            shared.demoRequestTrack = t
+            shared.demoStopRequest = false
+        }
+    }
+    @objc func menuStopDemo() {
+        shared.with { shared.demoStopRequest = true }
+    }
     @objc func menuData() {
         let d = GameData.findDataDir() ?? GameData.userDataDir
         NSWorkspace.shared.activateFileViewerSelecting([d])
@@ -330,16 +404,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
-        let serial = shared.with { () -> Int in
+        let (serial, lineMode, lineAvail, demoActive, demoTel, demoEvs) = shared.with { () -> (Int, RacingLineMode, Bool, Bool, DemoTelemetry?, [DemoCommentaryEvent]) in
             shared.controller = r != nil
             shared.joystick = r != nil && controllerSession.isJoystickActive
             shared.pad = shared.joystick ? r : nil
-            return shared.frameSerial
+            let evs = shared.demoEvents
+            shared.demoEvents.removeAll()
+            return (shared.frameSerial, shared.racingLineMode, shared.racingLineAvailable, shared.demoActive, shared.demoTelemetry, evs)
+        }
+        if lineMode != lastLineModeShown || lineAvail != lastLineAvailShown {
+            lastLineModeShown = lineMode
+            lastLineAvailShown = lineAvail
+            for (m, it) in lineMenuItems { it.state = m == lineMode ? .on : .off }
+            lineSubmenuItem?.title = lineAvail ? "Racing Line (Practice)" : "Racing Line (Practice Only)"
+            bannerChanged = true
+        }
+        if demoActive != lastDemoActive {
+            lastDemoActive = demoActive
+            stopDemoItem?.isEnabled = demoActive
+            if demoActive {
+                if demoPanel == nil {
+                    let p = DemoCommentaryPanel()
+                    p.onStop = { [weak self] in self?.shared.with { self?.shared.demoStopRequest = true } }
+                    demoPanel = p
+                }
+                demoPanel?.reset()
+                demoPanel?.position(beside: window)
+                demoPanel?.orderFront(nil)
+            } else {
+                demoPanel?.orderOut(nil)
+            }
+        }
+        if demoActive, let tel = demoTel {
+            demoPanel?.update(telemetry: tel, events: demoEvs)
         }
         if serial != shownSerial || bannerChanged {
             shownSerial = serial
             view.needsDisplay = true
         }
+    }
+
+    func drawRacingLineLegend(in ctx: CGContext, size: CGSize) {
+        let (show, mode, trackName) = shared.with { (shared.racingLineAvailable && shared.racingLineMode != .off, shared.racingLineMode, shared.currentTrackName) }
+        guard show else { return }
+        let (pic, _) = GameView.frameRects(size)
+        let lap = track_from_name(trackName).flatMap { RacingLine.lineSet(for: $0)?.profile(for: mode)?.lapTime } ?? ""
+        let title = "\(mode.shortLabel) LINE\(lap.isEmpty ? "" : " · \(lap)")"
+        let padX: CGFloat = 10, padY: CGFloat = 5
+        let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let titleAttr = NSAttributedString(string: title, attributes: attrs)
+        let legendAttr = NSAttributedString(
+            string: "  ● PWR  ● LIFT  ● BRAKE",
+            attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor(calibratedWhite: 0.85, alpha: 1.0)]
+        )
+        let full = NSMutableAttributedString(attributedString: titleAttr)
+        full.append(legendAttr)
+        // Colour the three dots
+        let s = full.string as NSString
+        var searchStart = titleAttr.length
+        for dotCol in [NSColor(calibratedRed: 0.22, green: 0.88, blue: 0.38, alpha: 1.0),
+                       NSColor(calibratedRed: 0.98, green: 0.74, blue: 0.17, alpha: 1.0),
+                       NSColor(calibratedRed: 0.94, green: 0.22, blue: 0.20, alpha: 1.0)] {
+            let rng = s.range(of: "●", options: [], range: NSRange(location: searchStart, length: s.length - searchStart))
+            if rng.location != NSNotFound {
+                full.addAttribute(.foregroundColor, value: dotCol, range: rng)
+                searchStart = rng.location + rng.length
+            }
+        }
+        let ts = full.size()
+        let w = ts.width + padX * 2, h = ts.height + padY * 2
+        let rect = CGRect(x: pic.maxX - w - 12, y: pic.minY + 12, width: w, height: h)
+        let path = CGPath(roundedRect: rect, cornerWidth: h * 0.45, cornerHeight: h * 0.45, transform: nil)
+        ctx.saveGState()
+        ctx.setFillColor(NSColor(white: 0.05, alpha: 0.78).cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.setStrokeColor(NSColor(white: 1.0, alpha: 0.22).cgColor)
+        ctx.setLineWidth(1)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
+        full.draw(at: CGPoint(x: rect.minX + padX, y: rect.minY + padY))
     }
 
     func drawControllerPill(in ctx: CGContext, size: CGSize) {
@@ -415,8 +561,20 @@ if let dir = arg("--contact") {
     exit(0)
 }
 if args.contains("--help") || args.contains("-h") {
-    print("Acornsoft REVS (Swift)\nUsage: RevsApp [--track <name>] [--frames <n>] [--no-sound]")
+    print("Acornsoft REVS (Swift)\nUsage: RevsApp [--track <name>] [--demo <track|path>] [--frames <n>] [--no-sound]")
     exit(0)
+}
+var demoRec: DemoRecording?
+if let demoArg = arg("--demo") {
+    if let t = track_from_name(demoArg) {
+        demoRec = DemoPlayer.load(track: t)
+    } else {
+        demoRec = DemoPlayer.load(from: demoArg)
+    }
+    if demoRec == nil {
+        FileHandle.standardError.write("Could not load demo '\(demoArg)'\n".data(using: .utf8)!)
+        exit(1)
+    }
 }
 var track: Track?
 if let name = arg("--track") {
@@ -429,6 +587,6 @@ let frames = (arg("--frames") ?? ProcessInfo.processInfo.environment["REVS_FRAME
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let delegate = AppDelegate(track: track, frames: frames, sound: !args.contains("--no-sound"))
+let delegate = AppDelegate(track: track, demo: demoRec, frames: frames, sound: !args.contains("--no-sound"))
 app.delegate = delegate
 app.run()

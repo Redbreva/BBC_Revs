@@ -80,6 +80,25 @@ final class Game {
     private var lastTrack = Track.Silverstone
     private var pendingDemo: DemoRecording?
 
+    private static let wingsKey = "revs.wingsByTrack"
+
+    private static func loadWings(for track: Track) -> (rear: Int, front: Int) {
+        let dict = UserDefaults.standard.dictionary(forKey: wingsKey) as? [String: [String: Int]]
+        if let entry = dict?["\(track)"], let r = entry["rear"], let f = entry["front"],
+           (0 ... 40).contains(r), (0 ... 40).contains(f) {
+            return (r, f)
+        }
+        return (20, 20)
+    }
+
+    private static func saveWings(for track: Track, rear: Int, front: Int) {
+        guard (0 ... 40).contains(rear), (0 ... 40).contains(front) else { return }
+        var dict = (UserDefaults.standard.dictionary(forKey: wingsKey) as? [String: [String: Int]]) ?? [:]
+        if dict["\(track)"]?["rear"] == rear && dict["\(track)"]?["front"] == front { return }
+        dict["\(track)"] = ["rear": rear, "front": front]
+        UserDefaults.standard.set(dict, forKey: wingsKey)
+    }
+
     private let framePeriod = 0.020
 
     init(shared: Shared, data: GameData, sound: Bool, track: Track?, demo: DemoRecording? = nil, maxFrames: UInt64?, toggleFullScreen: @escaping () -> Void,
@@ -308,8 +327,11 @@ final class Game {
         var was_waiting = false
         var suppress_enter_space = false
         var suppress_enter_in_buffer = false
-        var auto_driver: AutoDriver?
         let demoPlayer = demo.map { DemoPlayer($0) }
+        if demoPlayer == nil {
+            menu.driver.wings = Self.loadWings(for: track)
+        }
+        var lastSavedWings = Self.loadWings(for: track)
         let savedLineMode = shared.with { shared.racingLineMode }
         if demoPlayer != nil {
             hiresMode = true
@@ -414,7 +436,7 @@ final class Game {
             let joystick_mode = g.m[Sym.configJoystick] & 0x80 != 0
             shared.with {
                 shared.paused = paused_now
-                shared.padDriving = on_track && !paused_now && joystick_mode && auto_driver == nil
+                shared.padDriving = on_track && !paused_now && joystick_mode && demoPlayer == nil
                 if shared.autoPause { pause_frames = 100 }
                 shared.autoPause = false
             }
@@ -427,9 +449,10 @@ final class Game {
             let strip = { [self] () -> [StripButton] in
                 var s = stripState(on_track ? .track : .menu)
                 s.paused = paused_now
-                s.cas = g.m[Sym.configAssist] & 0x80 != 0
+                s.lineMode = lineMode
+                s.lineAvailable = hiresMode && practiceHere
+                s.demoActive = demoPlayer != nil
                 s.map = showMap
-                s.level = auto_driver?.level
                 return Strip.buttons(s)
             }
             let shifted = raw.shift
@@ -445,9 +468,23 @@ final class Game {
                     } else if h.waiting_for_key { pressedAll.append((.Enter, false)) } else { strip_inject = ([99], 5) }
                 case 2: strip_inject = (paused_now ? [90] : [1, 106], 5) // DELETE or SHIFT+COPY
                 case 4: strip_inject = ([1, 33], 5) // SHIFT+f0
-                case 5: strip_inject = (g.m[Sym.configAssist] & 0x80 != 0 ? [1, 116] : [1, 118], 5) // SHIFT+f3 or f6
+                case 5:
+                    if on_track && hiresMode && practiceHere {
+                        shared.with {
+                            shared.racingLineMode = shared.racingLineMode.next
+                            UserDefaults.standard.set(shared.racingLineMode.rawValue, forKey: "revs.racingLineMode")
+                        }
+                    }
                 case 6: showMap.toggle()
-                case 7: auto_driver = AutoLevel.next(auto_driver?.level).map { AutoDriver($0) }
+                case 7:
+                    if demoPlayer != nil {
+                        change_track = true
+                        return false
+                    } else if let rec = DemoPlayer.load(track: track) {
+                        pendingDemo = rec
+                        change_track = true
+                        return false
+                    }
                 case 9 where on_track: strip_inject = ([1, 23], 5) // SHIFT+f7
                 case 9:
                     // Restart Game: the Hi-Res pits only look for it once both wings are in
@@ -514,14 +551,13 @@ final class Game {
                 for k in pressed {
                     switch k {
                     case .M where on_track: showMap.toggle()
-                    // P: pause or resume, C: computer assisted steering, as F2 and F5
+                    // P: pause or resume (as F2); C or R: Practice-only Optimal Racing Line (as F5)
                     case .P where on_track && !shift: strip_inject = (paused_now ? [90] : [1, 106], 5)
-                    case .C where on_track && !shift: strip_inject = (g.m[Sym.configAssist] & 0x80 != 0 ? [1, 116] : [1, 118], 5)
                     // The BBC's own SHIFT+f1 (keyboard) and SHIFT+f2 (joystick) choose as F8 does
                     case .Key1 where on_track && shift, .F1 where on_track && shift: chooseControl(false)
                     case .Key2 where on_track && shift, .F2 where on_track && shift: chooseControl(true)
-                    case .D where on_track && demoPlayer == nil: auto_driver = AutoLevel.next(auto_driver?.level).map { AutoDriver($0) }
-                    case .R where on_track && hiresMode && practiceHere && !shift:
+                    case .C where on_track && hiresMode && practiceHere && !shift,
+                         .R where on_track && hiresMode && practiceHere && !shift:
                         shared.with {
                             shared.racingLineMode = shared.racingLineMode.next
                             UserDefaults.standard.set(shared.racingLineMode.rawValue, forKey: "revs.racingLineMode")
@@ -538,16 +574,18 @@ final class Game {
                     shared.demoTelemetry = dp.telemetry
                     if !evs.isEmpty { shared.demoEvents.append(contentsOf: evs) }
                 }
-            } else if let d = auto_driver {
-                for ik in d.update(g, h, on_track) { h.keys_down.insert(ik) }
             } else {
-                // The self-driver drives as a controller would, in place of the pad
                 let pad_keys = pad.update(reading, g, h, on_track)
                 if !hires_menu { h.keys_down.formUnion(pad_keys) }
             }
             if demoPlayer == nil {
                 if on_track {
                     menu.driving(g, reading)
+                    let (r, f) = menu.driver.wings
+                    if (0 ... 40).contains(r), (0 ... 40).contains(f), (r, f) != lastSavedWings {
+                        lastSavedWings = (r, f)
+                        Self.saveWings(for: track, rear: r, front: f)
+                    }
                 } else {
                     var r = raw
                     r.pressed = pressedAll

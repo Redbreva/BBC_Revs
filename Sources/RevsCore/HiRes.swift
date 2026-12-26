@@ -134,6 +134,9 @@ public final class HiResRenderer {
         }
     }
     private var lastWasPractice = false
+    /// Visually smoothed cockpit wheel angle (degrees) for silky 50 Hz motion
+    private var shownWheelAngle = 0.0
+    private var wheelInitialized = false
 
     public init(first_art: Bool = false) {
         cars = first_art ? nil : CarArt()
@@ -715,7 +718,36 @@ public final class HiResRenderer {
         let name = gear == 0 ? "R" : gear == 1 ? "N" : String(Swift.min(gear.saturating_sub(1), 9))
         art.digit(name)?.draw(&buf, 270.667 * ux, 183.833 * uy, 18.333 * ux, 18.333 * uy, clip)
 
-        art.drawWheel(&buf, wheel_angle(m), ux, uy, clip)
+        // Smooth fractional steering wheel angle (uses all 7 sub-bits of steeringLo, damped at 50 Hz)
+        let targetAngle = HiResRenderer.smooth_wheel_angle(m)
+        if !wheelInitialized {
+            shownWheelAngle = targetAngle
+            wheelInitialized = true
+        } else {
+            shownWheelAngle += (targetAngle - shownWheelAngle) * 0.35
+            if abs(targetAngle - shownWheelAngle) < 0.02 { shownWheelAngle = targetAngle }
+        }
+        art.drawWheel(&buf, shownWheelAngle, ux, uy, clip)
+    }
+
+    /// Continuous steering wheel angle using the full fractional precision of steeringLo
+    /// (avoids the integer-step dead spot and jumps on small thumbstick movements).
+    private static func smooth_wheel_angle(_ m: Mem) -> Double {
+        let lo = m[S.steeringLo]
+        let aRaw = (Double(m[S.steeringHi]) * 2.0 + Double(lo & 0xFE) / 128.0).clamp(0.0, 60.0)
+        let angleAt: (Int) -> Double = { a in
+            let k = Swift.max(0, Swift.min(60, a))
+            if k < 38 {
+                return Double(k).atan2(Double(m[S.wheelPixels + k])).to_degrees()
+            } else {
+                let b = 76 - k
+                return 90.0 - Double(b).atan2(Double(m[S.wheelPixels + b])).to_degrees()
+            }
+        }
+        let i0 = Int(aRaw.rounded(.down))
+        let frac = aRaw - Double(i0)
+        let mag = angleAt(i0) * (1.0 - frac) + angleAt(Swift.min(60, i0 + 1)) * frac
+        return lo & 1 != 0 ? -mag : mag
     }
 
     func blit_rotated_wheel(_ buf: inout [UInt32], _ angle_rad: Double, _ cx_dst: Double, _ cy_dst: Double, _ y_stretch: Double, _ clip: Clip) {

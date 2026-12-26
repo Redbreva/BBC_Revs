@@ -14,9 +14,9 @@ the picture. A button that is on is blue, and one that cannot be used now is dim
 | F2 | PAUSE | Pauses or carries on (also **P**) |
 | F3 | SOUND | Sound on / off |
 | F4 | PIT STOP | Back to the pits, once the car has stopped |
-| F5 | CAS | Computer assisted steering on / off (also **C**) |
+| F5 | LINE | Practice-only Optimal Racing Line: OFF / CONS / OPT (Hi-Res only; also **C** or **R**) |
 | F6 | MAP | Track map on / off (also **M**) |
-| F7 | SELFDRIVE | Self-driving tutorial: Novice, Competent, Pro, off (also **D**) |
+| F7 | DEMO | Watch or stop the verified Hi-Res Track Demo with live commentary |
 | F8 | CONTROL | KEYS or JOYSTICK, on any screen while a controller is connected; remembered |
 | F9 | RETIRE | Retires from the race (in practice, back to the start); in the menus, RESTART |
 | F10 | FULLSCRN | Full screen on / off (also **⌘F**) |
@@ -49,7 +49,7 @@ too; without SHIFT they are the function keys above.
 | Keyboard control | SHIFT+f1 | **F8**, or ⇧1 |
 | Joystick control | SHIFT+f2 | **F8**, or ⇧2 |
 | Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
-| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | **F5** or **C** (one key, on the track), or ⇧6 / ⇧3 |
+| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | ⇧6 / ⇧3 (defaults to off) |
 | Retire from the race | SHIFT+f7 | **F9**, or ⇧7 |
 | Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn), **F9** in the menus, or **Game › Restart Game** |
 
@@ -145,7 +145,7 @@ original.
 
 ## Optimal Racing Line (Practice Mode, Hi-Res only)
 
-In Hi-Res Practice mode, press **R** or choose **Game › Racing Line (Practice)** to cycle the
+In Hi-Res Practice mode, press **F5**, **C**, or **R** — or choose **Game › Racing Line (Practice)** — to cycle the
 3D tarmac overlay:
 
 - **Off**

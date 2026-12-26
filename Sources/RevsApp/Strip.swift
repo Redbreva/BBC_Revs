@@ -8,8 +8,10 @@ enum Strip {
 
     struct State {
         var place = Place.title
-        var paused = false, sound = true, cas = false, map = false
-        var level: AutoLevel?
+        var paused = false, sound = true, map = false
+        var lineMode: RacingLineMode = .off
+        var lineAvailable = false
+        var demoActive = false
         /// A controller is connected, and is chosen (F8)
         var controller = false, joystick = false
         var full = false, hires = false
@@ -29,9 +31,9 @@ enum Strip {
             key(2, "PAUSE", s.paused ? "ON" : "", on: s.paused, enabled: track),
             key(3, "SOUND", s.sound ? "ON" : "OFF"),
             key(4, "PIT STOP", enabled: track),
-            toggle(5, "CAS", s.cas, enabled: track),
+            key(5, "LINE", s.lineMode.shortLabel, on: s.lineMode != .off, enabled: s.lineAvailable),
             toggle(6, "MAP", s.map, enabled: track),
-            key(7, "SELFDRIVE", s.level?.label.uppercased() ?? "OFF", on: s.level != nil, enabled: track),
+            key(7, "DEMO", s.demoActive ? "STOP" : "WATCH", on: s.demoActive, enabled: s.hires || s.demoActive),
             key(8, "CONTROL", s.joystick ? "JOYSTICK" : "KEYS", on: s.joystick, enabled: s.controller),
             key(9, s.place == .menu ? "RESTART" : "RETIRE", enabled: game),
             key(10, "FULLSCRN", on: s.full),

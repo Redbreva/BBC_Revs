@@ -710,10 +710,10 @@ public final class HiResRenderer {
                             (ri(gx) + 1, ri(gy) + 1, ri(gx + gw) - 1, ri(gy + gh) - 1))
         }
 
-        // Gear number (0 R, 1 N, 2 to 6 first to fifth), on the ivory knob
+        // Gear number (0 R, 1 N, 2 to 6 first to fifth), wrapped onto the ivory knob sphere
         let gear = m[S.gearNumber]
         let name = gear == 0 ? "R" : gear == 1 ? "N" : String(Swift.min(gear.saturating_sub(1), 9))
-        art.digit(name)?.draw(&buf, 274 * ux, 187.4 * uy, 12 * ux, 12.8 * uy, clip)
+        art.digit(name)?.draw(&buf, 270.667 * ux, 183.833 * uy, 18.333 * ux, 18.333 * uy, clip)
 
         art.drawWheel(&buf, wheel_angle(m), ux, uy, clip)
     }

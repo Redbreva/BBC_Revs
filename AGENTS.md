@@ -14,6 +14,7 @@ It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.7` | Hi-Res only: Practice-only racing line (`RacingLine.swift`, Conservative & Optimised with throttle/lift/brake zones), verified track demos with live commentary (`DemoPlayer.swift`, `DemoCommentaryPanel.swift`), live 0–180 MPH speedometer (`speedo_face.png`), spherically wrapped gear knob digits, and gentler controller steering (`Pad.shapeSteer`). 6502 physics and Classic untouched |
 | `v3.6` | Hi-Res only: solid cars (`SolidCars.swift`) and a proper crash (`Crash.swift`); nothing shown or heard racing round during PLEASE WAIT. Classic keeps the BBC's rules |
 | `v3.5` | The key strip drawn with the series' shared lettering (BBCGameKit); the game unchanged |
 | `v3.4` | Hi-Res title, menus, pits, cockpit, 3D cars, scenery and engine sounds; the function keys as in the other games; the game unchanged |

@@ -1,4 +1,4 @@
-# Acornsoft Revs (macOS Native Edition) — v3.6
+# Acornsoft Revs (macOS Native Edition) — v3.7
 
 A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
@@ -38,7 +38,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.6** | Solid cars and a proper crash in Hi-Res (this code) | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
+| **v3.7** | Practice racing line, Hi-Res track demos with commentary, live speedometer, wrapped gear digits & gentler controller steering (this code) | `Revs-v3.7-macOS-arm64.dmg` / `.zip` |
+| **v3.6** | Solid cars and a proper crash in Hi-Res | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
 | **v3.5** | Clearer key-strip lettering | `Revs-v3.5-macOS-arm64.dmg` / `.zip` |
 | **v3.4** | Hi-Res title, menus, pits, cockpit, scenery and engine sounds | `Revs-v3.4-macOS-arm64.dmg` / `.zip` |
 | **v3.3** | Standard window and a remembered display | `Revs-v3.3-macOS-arm64.dmg` / `.zip` |
@@ -54,7 +55,17 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.6
+## What's New in v3.7
+
+- **Practice-only Optimal Racing Line (Hi-Res)**: press **R** or choose **Game › Racing Line (Practice)** to cycle `Off`, `Conservative`, and `Optimised` across all six circuits. The sleek translucent ribbon shows **green** for throttle on, **amber** for lift / turn-in, and **red** for braking zones with a crossbar marking the braking point. Strictly hidden in Qualifying, Race, and Classic mode.
+- **Hi-Res Track Demo Mode with live commentary**: choose **Game › Watch Track Demo (Hi-Res)** (or launch with `--demo <track>`) to watch verified deterministic hot laps for all six circuits alongside a floating **Demo Commentary** panel showing real tachometer RPM, speed, gear, lap clock, throttle/brake bars, corner names, braking points, and setup notes: Silverstone (`1:24.6`), Brands Hatch (`1:28.2`), Donington Park (`1:10.5`), Oulton Park (`1:18.6`), Snetterton (`1:02.9`), and Nürburgring (`1:37.7`).
+- **Live 0–180 MPH speedometer in Hi-Res**: replaces the decorative left-hand oil dial inside the existing chrome bezel, matching the tachometer typography, red arc, and orange needle.
+- **Wrapped gear knob digits**: the `R`, `N`, and `1`–`5` markings are spherically wrapped onto the ivory shift knob, enlarged by ~30% for easy reading, with engraved bevels and aligned clear-coat highlight.
+- **Gentler initial controller steering**: adds a 5% centre deadzone and progressive exponent (`1.35`) before feeding the BBC joystick ADC so slight thumbstick adjustments trim the line smoothly while preserving full steering lock at maximum throw.
+
+The 1985 6502 physics engine, `racing_lines.json`, `TraceTests`, and Classic mode remain untouched.
+
+## What Was New in v3.6
 
 - **The other cars are solid in Hi-Res**: you can no longer drive through them, nor they through you. A light touch pushes the cars apart, and running into a slower car holds you behind it. A hard knock spins you and, in a race, can put the other car out. A driver coming up fast steers round you if there is time.
 - **A proper crash in Hi-Res**: run into the fence and the car drags it along, with a snapped post, dust and a shaken view, in place of the sky turning brown.

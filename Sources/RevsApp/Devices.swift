@@ -122,6 +122,19 @@ final class Pad {
     private static let SHIFT: UInt8 = 1, F1: UInt8 = 114, F2: UInt8 = 115, SPACE: UInt8 = 99, KEY_T: UInt8 = 36
     /// How long a gear-change press is held (50 Hz frames)
     private static let GEAR_FRAMES: UInt32 = 12
+    /// Small centre deadzone and progressive exponent so slight thumbstick movements
+    /// trim the racing line gently while full deflection keeps 100% steering lock.
+    private static let STEER_DEADZONE: Float = 0.05
+    private static let STEER_EXPONENT: Float = 1.35
+
+    private static func shapeSteer(_ raw: Float) -> Float {
+        let clamped = Swift.min(Swift.max(raw, -1), 1)
+        let mag = abs(clamped)
+        guard mag > STEER_DEADZONE else { return 0 }
+        let t = (mag - STEER_DEADZONE) / (1 - STEER_DEADZONE)
+        let curved = powf(t, STEER_EXPONENT)
+        return clamped < 0 ? -curved : curved
+    }
 
     private var gear: Int8 = 0
     private var gear_frames: UInt32 = 0
@@ -142,7 +155,7 @@ final class Pad {
             return keys
         }
         if driving && !joystick_mode { keys += [Pad.SHIFT, Pad.F2] }
-        let steer = Swift.min(Swift.max(s.steer, -1), 1)
+        let steer = Pad.shapeSteer(s.steer)
         var power = Swift.max(s.throttle, 0) - Swift.max(s.brake, 0)
         if s.r1 && !prev_r1 && gear_frames == 0 {
             gear = 1

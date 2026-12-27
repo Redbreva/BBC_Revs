@@ -125,21 +125,6 @@ the choice is remembered. With KEYS the controller does nothing.
 The original changes up a gear on the fire button only at full throttle, and down otherwise;
 R1 and L1 do that for you.
 
-## Self-driving tutorial
-
-On the track, **F7** or **D** (or the strip's SELFDRIVE button) lets the game drive, to show you the
-lap: where to brake, how fast each bend goes, where to accelerate. Press it again to change the
-level (Novice, Competent, Pro), and once more after Pro to take the wheel back; the button shows
-the level now. A label in the sky shows the level while it drives. Use it in
-practice: it does not know about the other cars.
-
-It drives as a player with a controller would: through the game's own joystick controls, never
-by moving the car itself. **Pro** takes every bend at the car's grip and brakes as late as is
-safe. **Competent** is a little more cautious. **Novice** drives as a novice does: too slow,
-too early and too hard on the brakes for the sharp corners, but hardly slowing for the gentle
-bends. It drives down the middle of the road with a margin, so even Pro is about 15 to 20%
-slower than the game's own Professional lap times.
-
 ## Hi-Res view (F12)
 
 **F12** switches between the original BBC picture and Hi-Res on any

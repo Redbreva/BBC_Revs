@@ -1,4 +1,4 @@
-# Acornsoft Revs (macOS Native Edition) — v3.7
+# Acornsoft Revs (macOS Native Edition) — v3.8
 
 A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
 
@@ -38,7 +38,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.7** | Practice racing line, Hi-Res track demos with commentary, live speedometer, wrapped gear digits & gentler controller steering (this code) | `Revs-v3.7-macOS-arm64.dmg` / `.zip` |
+| **v3.8** | Modern Hi-Res HUD, starting lights gantry, Qualifying countdown & fast F9, smooth controller steering, automatic CAS defaults, per-track wings & chase-cam Race Replay PoC (this code) | `Revs-v3.8-macOS-arm64.dmg` / `.zip` |
+| **v3.7** | Practice racing line, Hi-Res track demos with commentary, live speedometer, wrapped gear digits & gentler controller steering | `Revs-v3.7-macOS-arm64.dmg` / `.zip` |
 | **v3.6** | Solid cars and a proper crash in Hi-Res | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
 | **v3.5** | Clearer key-strip lettering | `Revs-v3.5-macOS-arm64.dmg` / `.zip` |
 | **v3.4** | Hi-Res title, menus, pits, cockpit, scenery and engine sounds | `Revs-v3.4-macOS-arm64.dmg` / `.zip` |
@@ -55,7 +56,18 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.7
+## What's New in v3.8
+
+- **Modern Hi-Res top HUD**: replaces the blocky BBC bitmap header text with crisp translucent glass pills and tabular-monospaced numerals across Practice (`LAP`, `PRACTICE`, `BEST`), Qualifying (`LAP`, live `QUALY M:SS` countdown, `BEST`), and Race (`POS`, `LAP`, ahead/behind drivers), plus matching alert banners (`PLEASE WAIT`, `TIME UP`, `FINAL LAP`). Classic mode keeps the original bitmap text.
+- **Qualifying countdown timer & instant `F9` finish**: shows exact remaining Qualifying time (amber `< 1:00`, red `< 0:15`, `TIME UP` when expired) with a subtle `F9 TO RACE` badge once a lap is set. Pressing **F9** (labelled **END QUAL / TO RACE** in Qualifying) fast-forwards the AI grid calculation so you go straight to the race menus with your best lap preserved.
+- **Hi-Res starting-lights gantry**: renders a 5-lamp gantry above the horizon on the race starting grid driven directly by the BBC's `raceStarted`/`raceStarting` sequence (`START ENGINE: T / Y` → progressive red `HOLD` → amber `GET SET` → green `GO!` → lights out), using matching modern caption pills.
+- **Chase-camera Race Replay (PoC)**: records compact unique-physics keyframes of all 20 cars during Race mode and plays them back from a smooth elevated chase camera (`Close`/`High`/`Far Chase`, Catmull-Rom + continuous cross-segment AI interpolation, `0.5×–4×`, scrubbable timeline, optional racing line). Offered via a button after finishing a race and **Game › Watch Last Race Replay (Chase Cam)**.
+- **Refined steering curve & smooth wheel animation**: replaces the piecewise smoothstep table (which caused sensitivity spikes turning into corners) with a single continuous curve (`2.60*u^2.2 + 13.15*u^4.2`, 5% deadzone, full `15.75°` lock at 100%) and smooths visual steering wheel rotation using all 7 fractional sub-bits of `steeringLo`.
+- **Automatic CAS defaults by input**: **CAS** defaults **ON** for keyboard (`KEYS`) where digital keys lack analogue feathering, and **OFF** for analogue controllers (`JOYSTICK`) for direct turn-in. Manual toggles (**⇧6** on / **⇧3** off) remain respected until you switch control mode (**F8**) or start a new session.
+- **Repurposed strip keys & per-track wing persistence**: **F5** (`LINE`, also **C** or **R**) cycles the Practice-only Optimal Racing Line; **F7** (`DEMO`) watches or stops the verified Track Demo; the old Self-Drive mode is retired from the live UI. Wing settings are now remembered per track in both Hi-Res and Classic pits.
+- **Crash fix**: fixed an `EXC_BREAKPOINT` crash in `SceneryArt.shadow` when a tree's shadow projected entirely off-screen during a steep camera angle/crash.
+
+## What Was New in v3.7
 
 - **Practice-only Optimal Racing Line (Hi-Res)**: press **R** or choose **Game › Racing Line (Practice)** to cycle `Off`, `Conservative`, and `Optimised` across all six circuits. The sleek translucent ribbon shows **green** for throttle on, **amber** for lift / turn-in, and **red** for braking zones with a crossbar marking the braking point. Strictly hidden in Qualifying, Race, and Classic mode.
 - **Hi-Res Track Demo Mode with live commentary**: choose **Game › Watch Track Demo (Hi-Res)** (or launch with `--demo <track>`) to watch verified deterministic hot laps for all six circuits alongside a floating **Demo Commentary** panel showing real tachometer RPM, speed, gear, lap clock, throttle/brake bars, corner names, braking points, and setup notes: Silverstone (`1:24.6`), Brands Hatch (`1:28.2`), Donington Park (`1:10.5`), Oulton Park (`1:18.6`), Snetterton (`1:02.9`), and Nürburgring (`1:37.7`).
@@ -138,8 +150,10 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 - **Hi-Res Menus and Pits (`F12`)**: title, track menu, drivers, tables and pits in Hi-Res, for the keyboard, mouse or controller.
 - **Hi-Res View (`F12`)**: the view from the driver's seat of a 1980s Formula 3 car modelled in Blender (analogue rev counter, gear knob, turning steering wheel, mirrors with the cars behind you), a graded sky, kerbs, 3D Formula 3 cars, signs and corner markers, and a realistic engine and starter motor in place of the BBC's engine note. The other cars are solid in Hi-Res: you cannot drive through them, nor they through you, as you can on the BBC. With `F12` off the game is the original.
 - **Track Map (`M`)**: the circuit traced segment by segment, with you and, in qualifying and races, all the other drivers.
-- **Self-Driving Tutorial (`D`)**: the game drives a lap at Novice, Competent or Pro level along an offline racing line, through the game's own joystick controls, to show you the braking points and the speed each bend takes.
-- **Computer Assisted Steering (`C`)** and the Revs+ drift change, from the later releases.
+- **Optimal Racing Line (`F5`, `C`, or `R`)**: Practice-only Hi-Res tarmac ribbon (`Off`, `Conservative`, `Optimised`), colour-coded for throttle, lift, and braking zones.
+- **Track Demo Mode (`F7`)**: verified deterministic hot laps on all six circuits with live telemetry and commentary panel.
+- **Computer Assisted Steering (`⇧6` / `⇧3`)** and the Revs+ drift change — defaults **ON** for keyboard, **OFF** for controller.
+- **Chase-Camera Race Replay (PoC)**: smooth elevated chase-cam replay of all 20 cars from your last race.
 - **Function Keys**: `F1` to `F12`, laid out as in the other games of the series, and as clickable buttons under the picture.
 - **Controllers**: PlayStation (DualSense, DualShock 4) and Xbox controllers, presented to the game as the BBC's analogue joystick.
 
@@ -148,8 +162,8 @@ The game is unchanged: only the strip's picture differs, so the proof tests' pin
 Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
 
 - **Driving** (the BBC's keys, with Mac alternatives): `S` or `↑` throttle · `A` or `↓` brake · `L` `;` or `←` `→` steer (hold `Space` to steer faster) · `Q` gear up · `Tab` gear down · `T` start the engine
-- **Function keys** (or click the strip): `F1` play / resume · `F2` or `P` pause · `F3` sound · `F4` pit stop · `F5` or `C` CAS · `F6` or `M` map · `F7` or `D` self-driver (Novice, Competent, Pro, off) · `F8` KEYS or JOYSTICK · `F9` retire · `F10` or `⌘F` full screen · `F11` or `⌘T` track menu · `F12` BBC / Hi-Res
-- **The BBC's own shifted keys** work too: `⇧` and a digit stands for SHIFT and that function key · `⇧→` restarts the game
+- **Function keys** (or click the strip): `F1` play / resume · `F2` or `P` pause · `F3` sound · `F4` pit stop · `F5`, `C` or `R` racing line (Practice) · `F6` or `M` map · `F7` track demo · `F8` KEYS or JOYSTICK · `F9` end qualifying / retire · `F10` or `⌘F` full screen · `F11` or `⌘T` track menu · `F12` BBC / Hi-Res
+- **The BBC's own shifted keys** work too: `⇧` and a digit stands for SHIFT and that function key (`⇧6` / `⇧3` turn CAS on / off) · `⇧→` restarts the game
 - **Menus**: `1` to `6` to choose · `Space` or `Return` to continue · type names and numbers, `Return` to finish, `⌫` to rub out
 - **Hi-Res menus**: also `↑` `↓` and the mouse to choose · in the pits `↑` `↓` pick a wing, `←` `→`, the sliders or digits set it
 - **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · D-pad or left stick to choose in the menus and set the wings · `Triangle` / `Y` starter · `Options` / `Menu` Space
@@ -160,12 +174,11 @@ Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
 2. Press any key on the loading screen, choose a circuit with `1` to `6`, and press `Space`. (`F12` changes to Hi-Res, where the mouse and a controller choose too.)
 3. Press `1` for practice, `Space`, and set the wings (`20` and `20` are a good start; in Classic type each and press `Return`, in Hi-Res they start there: press `Space`).
 4. On the track, press `T` until the engine catches, change up into first with `Q`, and hold `S` to accelerate. Change up near the top of the rev counter.
-5. Not sure where a bend goes? Press `D` and watch the self-driver take a lap; press `D` until it shows Off to take the wheel back.
+5. Not sure where a bend goes? Press `F5` (or `C`) in Practice to show the Optimal Racing Line, or `F7` to watch the verified Track Demo with commentary.
 
 ## Known Issues
 
-- The Pro self-driver has run off twice at the Nürburgring in a window run (the headless lap test laps it cleanly), as in v2.10.
-- The self-driver does not know about the other cars: use it in practice.
+- The Chase-Camera Race Replay is a proof of concept using the existing rear/front car sprites (not full 3D side angles yet) and is held in memory for your last completed race only.
 
 ## User Guide
 

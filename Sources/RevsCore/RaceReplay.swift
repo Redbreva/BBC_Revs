@@ -81,15 +81,15 @@ public final class RaceReplay {
     public var durationSec: Double { frames.last?.timeSec ?? 0.0 }
     public var isEmpty: Bool { frames.isEmpty }
 
-    private var frameCounter = 0
+    private var lastSceneSerial = -1
     private var startTimeSec: Double?
-    private static let maxSamples = 30_000 // ~20 minutes at 25 Hz
+    private static let maxSamples = 30_000 // ~45 minutes of physics keyframes at ~11 Hz
 
     public init(track: Track, totalLaps: Int) {
         self.track = track
         self.trackName = DemoPlayer.prettyTrackName("\(track)")
         self.totalLaps = max(1, totalLaps)
-        frames.reserveCapacity(10_000)
+        frames.reserveCapacity(5_000)
     }
 
     public static func isRacing(_ g: GameState) -> Bool {
@@ -100,10 +100,13 @@ public final class RaceReplay {
         Int(g.m[S.numberOfLaps])
     }
 
-    /// Call once per 50 Hz frame while on track during a race. Samples at 25 Hz.
+    /// Call once per 50 Hz frame while on track during a race.
+    /// Captures one keyframe per unique BBC physics tick (`g.scene_shown.serial`), avoiding
+    /// duplicate VSync frames between ~11 Hz physics passes (which caused stop-start judder).
     public func recordFrame(_ g: GameState, elapsedFrame: Int) {
-        frameCounter += 1
-        guard frameCounter % 2 == 0, frames.count < Self.maxSamples else { return }
+        let serial = g.scene_shown.serial
+        guard serial != 0, serial != lastSceneSerial, frames.count < Self.maxSamples else { return }
+        lastSceneSerial = serial
         let m = g.m
         let eye = Eye(m)
         let me = Int(m[S.currentPlayer])
@@ -166,25 +169,41 @@ public final class ChaseReplayRenderer {
         smoothedYaw = nil
     }
 
+    private func wrapAngle(_ v: Double) -> Double {
+        let r = v.truncatingRemainder(dividingBy: 65536.0)
+        return r < 0 ? r + 65536.0 : r
+    }
+
+    private func wrapTrack(_ v: Double, _ n: Double) -> Double {
+        let r = v.truncatingRemainder(dividingBy: n)
+        return r < 0 ? r + n : r
+    }
+
+    private func wrapTrackDelta(_ d: Double, _ n: Double) -> Double {
+        d - (d / n).rounded() * n
+    }
+
     public func render(replay: RaceReplay, timeSec: Double, camera: ChaseCameraMode,
-                       showRacingLine: Bool, buf: inout [UInt32]) -> ReplayFrame? {
+                       showRacingLine: Bool, buf: inout [UInt32], dt: Double = 0.0) -> ReplayFrame? {
         guard !replay.frames.isEmpty,
               let circuit = Circuit.all[trackLengthFor(replay.track)] else { return nil }
 
-        // Find bracketing frame for smooth interpolation
-        let f = interpolate(replay.frames, timeSec: timeSec)
         let n = circuit.n
+        let nd = Double(n)
+        // Find bracketing keyframes and smoothly interpolate player + all 20 AI cars
+        let (f, carAlongs, carLines) = interpolate(replay.frames, timeSec: timeSec, trackLen: nd)
         let lineProf = showRacingLine ? RacingLine.lineSet(for: replay.track)?.optimised : nil
 
-        // Gently damp camera yaw so slides and spins feel fluid and cinematic
-        let rawYaw = f.playerYaw
+        // Frame-rate-independent exponential yaw damping so camera glides smoothly across 60/120 Hz
+        let rawYaw = wrapAngle(f.playerYaw)
         let camYaw: Double
-        if let prev = smoothedYaw {
+        if let prev = smoothedYaw, dt > 0 {
             let diff = wrapped(rawYaw - prev)
             if abs(diff) > 16384 {
                 camYaw = rawYaw // snap on huge jump (scrubbing)
             } else {
-                camYaw = (prev + diff * 0.16).truncatingRemainder(dividingBy: 65536.0)
+                let alpha = 1.0 - exp(-dt * 9.0)
+                camYaw = wrapAngle(prev + diff * alpha)
             }
         } else {
             camYaw = rawYaw
@@ -321,16 +340,22 @@ public final class ChaseReplayRenderer {
                 let py = f.playerYaw * Double.pi / 32768.0
                 headingX = sin(py); headingZ = cos(py)
             } else {
-                let seg = Int(c.seg) % n
+                let along = wrapTrack(carAlongs[slot], nd)
+                let seg = Int(along.rounded(.down)) % n
+                let on = along - Double(seg)
                 let ci = (seg - 32 + n) % n
                 let ciNext = (ci + 1) % n
-                let on = Double(c.progress) / 256.0
-                let t = circuit.heading(ci)
-                let off = circuit.inner * circuit.half * (1.0 - Double(c.racingLine) / 128.0)
-                wx = circuit.middle[ci].x + (circuit.middle[ciNext].x - circuit.middle[ci].x) * on - t.z * off
-                wz = circuit.middle[ci].z + (circuit.middle[ciNext].z - circuit.middle[ci].z) * on + t.x * off
-                wy = circuit.height[ci]
-                headingX = t.x; headingZ = t.z
+                let h0 = circuit.heading(ci), h1 = circuit.heading(ciNext)
+                let hx = h0.x + (h1.x - h0.x) * on
+                let hz = h0.z + (h1.z - h0.z) * on
+                let hl = (hx * hx + hz * hz).squareRoot()
+                let tx = hl > 1e-6 ? hx / hl : h0.x
+                let tz = hl > 1e-6 ? hz / hl : h0.z
+                let off = circuit.inner * circuit.half * (1.0 - carLines[slot] / 128.0)
+                wx = circuit.middle[ci].x + (circuit.middle[ciNext].x - circuit.middle[ci].x) * on - tz * off
+                wz = circuit.middle[ci].z + (circuit.middle[ciNext].z - circuit.middle[ci].z) * on + tx * off
+                wy = circuit.height[ci] + (circuit.height[ciNext] - circuit.height[ci]) * on
+                headingX = tx; headingZ = tz
             }
 
             guard let pt = proj(wx, wz, wy) else { continue }
@@ -387,9 +412,25 @@ public final class ChaseReplayRenderer {
         }
     }
 
-    private func interpolate(_ frames: [ReplayFrame], timeSec: Double) -> ReplayFrame {
-        if timeSec <= frames[0].timeSec { return frames[0] }
-        if timeSec >= frames[frames.count - 1].timeSec { return frames[frames.count - 1] }
+    /// Catmull-Rom spline evaluation on scalar values (already unwrapped around p1)
+    private func catmullRom(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double, _ t: Double) -> Double {
+        let t2 = t * t, t3 = t2 * t
+        return 0.5 * (
+            (2.0 * p1) +
+            (-p0 + p2) * t +
+            (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+            (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+        )
+    }
+
+    private func interpolate(_ frames: [ReplayFrame], timeSec: Double, trackLen n: Double) -> (ReplayFrame, [Double], [Double]) {
+        func rawState(_ fr: ReplayFrame) -> (ReplayFrame, [Double], [Double]) {
+            let alongs = fr.cars.map { Double($0.seg) + Double($0.progress) / 256.0 }
+            let lines = fr.cars.map { Double($0.racingLine) }
+            return (fr, alongs, lines)
+        }
+        if timeSec <= frames[0].timeSec { return rawState(frames[0]) }
+        if timeSec >= frames[frames.count - 1].timeSec { return rawState(frames[frames.count - 1]) }
         var lo = 0, hi = frames.count - 1
         while lo + 1 < hi {
             let mid = (lo + hi) / 2
@@ -397,23 +438,51 @@ public final class ChaseReplayRenderer {
         }
         let a = frames[lo], b = frames[hi]
         let span = b.timeSec - a.timeSec
-        guard span > 1e-6 else { return a }
+        guard span > 1e-6 else { return rawState(a) }
         let t = ((timeSec - a.timeSec) / span).clamp(0.0, 1.0)
+
+        let p0f = frames[Swift.max(0, lo - 1)]
+        let p3f = frames[Swift.min(frames.count - 1, hi + 1)]
+        let dx12 = wrapped(b.playerX - a.playerX)
+        let dy12 = wrapped(b.playerY - a.playerY)
+        let dz12 = wrapped(b.playerZ - a.playerZ)
+        let dyaw12 = wrapped(b.playerYaw - a.playerYaw)
+
         var out = a
         out.timeSec = timeSec
-        out.playerX = a.playerX + wrapped(b.playerX - a.playerX) * t
-        out.playerY = a.playerY + wrapped(b.playerY - a.playerY) * t
-        out.playerZ = a.playerZ + wrapped(b.playerZ - a.playerZ) * t
-        out.playerYaw = (a.playerYaw + wrapped(b.playerYaw - a.playerYaw) * t).truncatingRemainder(dividingBy: 65536.0)
-        out.playerSpeedMph = Int((Double(a.playerSpeedMph) + Double(b.playerSpeedMph - a.playerSpeedMph) * t).rounded())
-        var cars = a.cars
-        for i in 0 ..< Swift.min(a.cars.count, b.cars.count) where a.cars[i].seg == b.cars[i].seg {
-            let pA = Double(a.cars[i].progress), pB = Double(b.cars[i].progress)
-            let lA = Double(a.cars[i].racingLine), lB = Double(b.cars[i].racingLine)
-            cars[i].progress = UInt8((pA + (pB - pA) * t).rounded().clamp(0, 255))
-            cars[i].racingLine = UInt8((lA + (lB - lA) * t).rounded().clamp(0, 255))
+        // Smooth Catmull-Rom for player trajectory & heading (falls back to linear on teleports/resets)
+        let useSpline = (dx12 * dx12 + dz12 * dz12) < (1500.0 * 1500.0) && lo > 0 && hi + 1 < frames.count
+        if useSpline {
+            out.playerX = a.playerX + catmullRom(wrapped(p0f.playerX - a.playerX), 0, dx12, wrapped(p3f.playerX - a.playerX), t)
+            out.playerY = a.playerY + catmullRom(wrapped(p0f.playerY - a.playerY), 0, dy12, wrapped(p3f.playerY - a.playerY), t)
+            out.playerZ = a.playerZ + catmullRom(wrapped(p0f.playerZ - a.playerZ), 0, dz12, wrapped(p3f.playerZ - a.playerZ), t)
+            out.playerYaw = wrapAngle(a.playerYaw + catmullRom(wrapped(p0f.playerYaw - a.playerYaw), 0, dyaw12, wrapped(p3f.playerYaw - a.playerYaw), t))
+        } else {
+            out.playerX = a.playerX + dx12 * t
+            out.playerY = a.playerY + dy12 * t
+            out.playerZ = a.playerZ + dz12 * t
+            out.playerYaw = wrapAngle(a.playerYaw + dyaw12 * t)
         }
-        out.cars = cars
-        return out
+        out.playerSpeedMph = Int((Double(a.playerSpeedMph) + Double(b.playerSpeedMph - a.playerSpeedMph) * t).rounded())
+
+        // Continuous unwrapped interpolation for ALL 20 AI cars across segment boundaries (including n-1 -> 0)
+        let count = Swift.min(a.cars.count, b.cars.count)
+        var alongs = [Double](repeating: 0.0, count: count)
+        var lines = [Double](repeating: 0.0, count: count)
+        for i in 0 ..< count {
+            let sA = Double(a.cars[i].seg) + Double(a.cars[i].progress) / 256.0
+            let sB = Double(b.cars[i].seg) + Double(b.cars[i].progress) / 256.0
+            let dS = wrapTrackDelta(sB - sA, n)
+            let dL = Double(b.cars[i].racingLine) - Double(a.cars[i].racingLine)
+            if abs(dS) < 12.0 {
+                let along = wrapTrack(sA + dS * t, n)
+                alongs[i] = along
+                lines[i] = Double(a.cars[i].racingLine) + dL * t
+            } else {
+                alongs[i] = sA
+                lines[i] = Double(a.cars[i].racingLine)
+            }
+        }
+        return (out, alongs, lines)
     }
 }

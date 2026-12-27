@@ -1,26 +1,25 @@
 import AppKit
 import RevsCore
 
-/// Custom canvas view displaying the rendered chase-camera frame buffer.
+/// Hardware-composited canvas view displaying the rendered chase-camera frame buffer.
 private final class ChaseCanvasView: NSView {
-    var cgImage: CGImage? {
-        didSet { needsDisplay = true }
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.contentsGravity = .resizeAspect
+        layer?.magnificationFilter = .linear
+        layer?.minificationFilter = .trilinear
     }
-    override var isFlipped: Bool { true }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setFillColor(.black)
-        ctx.fill(bounds)
-        guard let img = cgImage else { return }
-        let k = min(bounds.width / CGFloat(WIN_W), bounds.height / CGFloat(GAME_H))
-        let rw = CGFloat(WIN_W) * k, rh = CGFloat(GAME_H) * k
-        let r = CGRect(x: (bounds.width - rw) * 0.5, y: (bounds.height - rh) * 0.5, width: rw, height: rh)
-        ctx.saveGState()
-        ctx.interpolationQuality = .medium
-        ctx.translateBy(x: 0, y: r.maxY + r.minY)
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(img, in: r)
-        ctx.restoreGState()
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    var cgImage: CGImage? {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.contents = cgImage
+            CATransaction.commit()
+        }
     }
 }
 
@@ -196,11 +195,11 @@ final class ChaseReplayWindow: NSWindow, NSWindowDelegate {
             playButton.title = "Replay"
         }
         slider.doubleValue = currentTime
-        renderCurrent()
+        renderCurrent(dt: dt)
     }
 
-    private func renderCurrent() {
-        guard let f = renderer.render(replay: replay, timeSec: currentTime, camera: cameraMode, showRacingLine: showLine, buf: &buf) else { return }
+    private func renderCurrent(dt: Double = 0.0) {
+        guard let f = renderer.render(replay: replay, timeSec: currentTime, camera: cameraMode, showRacingLine: showLine, buf: &buf, dt: dt) else { return }
         canvas.cgImage = makeImage(buf, WIN_W, GAME_H)
         let gStr: String
         switch f.playerGear {

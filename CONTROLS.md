@@ -18,7 +18,7 @@ the picture. A button that is on is blue, and one that cannot be used now is dim
 | F6 | MAP | Track map on / off (also **M**) |
 | F7 | DEMO | Watch or stop the verified Hi-Res Track Demo with live commentary |
 | F8 | CONTROL | KEYS or JOYSTICK, on any screen while a controller is connected; remembered |
-| F9 | RETIRE | Retires from the race (in practice, back to the start); in the menus, RESTART |
+| F9 | RETIRE / END QUAL | Ends qualifying early straight to the race start (with your best lap kept); retires from a race (back to start in practice); in the menus, RESTART |
 | F10 | FULLSCRN | Full screen on / off (also **⌘F**) |
 | F11 | TRACKS | Back to the track menu (also **⌘T**) |
 | F12 | HI-RES | Hi-Res on / off, on any screen |
@@ -49,7 +49,7 @@ too; without SHIFT they are the function keys above.
 | Keyboard control | SHIFT+f1 | **F8**, or ⇧1 |
 | Joystick control | SHIFT+f2 | **F8**, or ⇧2 |
 | Volume down / up | SHIFT+f4 / SHIFT+f5 | ⇧4 / ⇧5 (or the Mac's own volume keys) |
-| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | ⇧6 / ⇧3 (defaults to off) |
+| Computer assisted steering (CAS) on / off | SHIFT+f6 / SHIFT+f3 | ⇧6 / ⇧3 (defaults ON for Keys, OFF for Controller) |
 | Retire from the race | SHIFT+f7 | **F9**, or ⇧7 |
 | Restart the game | SHIFT+→ | ⇧→ (or ⇧PgDn), **F9** in the menus, or **Game › Restart Game** |
 
@@ -58,8 +58,17 @@ too; without SHIFT they are the function keys above.
 CAS comes from the Superior Software release and Revs+. While you are steering, it adds steering
 of its own towards the edge of the track ahead on the side you are steering to, to help you
 round the bends: more at low speed and on tighter corners. It does nothing while you are not
-steering, or while the car faces backwards. A small mark under the 12 on the rev counter
-shows it is on. It starts off, as in Revs+.
+steering, or while the car faces backwards. A small mark under the 12 on the rev counter (the red
+**CAS** lamp to the right of the rev counter in Hi-Res) shows it is on.
+
+- **Keyboard (`KEYS`) — defaults ON:** Digital keys are strictly on/off with no analogue
+  feathering, so holding a smooth line through corners without help is much harder; CAS smooths
+  that out for keyboard driving.
+- **Controller (`JOYSTICK`) — defaults OFF:** The analogue thumbstick and progressive steering
+  curve give fine, continuous control from gentle straight-line trim to full lock, so leaving CAS
+  off keeps turn-in direct and prevents the assist from fighting your chosen line.
+
+Press **⇧6** (on) or **⇧3** (off) to override the default manually at any time during a session.
 
 ## Menus
 

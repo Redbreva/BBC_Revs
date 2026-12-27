@@ -18,7 +18,7 @@ You drive a Formula 3 car round six British and German circuits, practising on y
 
 ## This Edition
 
-Every routine of the original simulation comes from Mark Moxon’s annotated disassembly (`revs.bbcelite.com`), preserving the exact physics, track geometry, dashboard, and timing of the 1985 release. On top of that foundation, this macOS edition adds a **Hi-Res Formula 3 cockpit and track view**, realistic throttle-linked engine audio, a live **track map** (`M`), a three-level **self-driving tutorial** (`D`), a **red bevelled function-key strip**, and full DualSense / Xbox controller support.
+Every routine of the original simulation comes from Mark Moxon’s annotated disassembly (`revs.bbcelite.com`), preserving the exact physics, track geometry, dashboard, and timing of the 1985 release. On top of that foundation, this macOS edition adds a **Hi-Res Formula 3 cockpit and track view**, realistic throttle-linked engine audio, a live **track map** (`M`), a **Practice-only Optimal Racing Line** (`F5`/`C`/`R`), **verified Track Demos with live commentary** (`F7`), a **Chase-Camera Race Replay** (PoC), a **red bevelled function-key strip**, and full DualSense / Xbox controller support.
 
 ## The Game Data
 
@@ -57,17 +57,19 @@ Choose **2** for a Formula 3 championship. Enter the drivers’ names and pick a
 
 ## Computer Assisted Steering (CAS)
 
-CAS, from the later Superior Software release and Revs+, adds steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering. Press **F5** or **C** to toggle CAS; a mark under the 12 on the rev counter (the red lamp marked CAS, to the right of the rev counter, in Hi-Res) shows it is active.
+CAS (from the later Superior Software release and Revs+) adds gentle steering assistance towards the edge of the road ahead on the side you are steering to — helping most at low speed and on tighter corners. It does nothing while you are not steering, or while facing backwards. A mark under the 12 on the rev counter (the red lamp marked **CAS**, to the right of the rev counter, in Hi-Res) shows it is active.
 
-## The Self-Driving Tutorial
+- **Defaults automatically by input:**
+  - **Keyboard (`KEYS`) — defaults ON:** Digital keys are strictly on or off with no analogue feathering, so tapping left/right without assistance makes it hard to hold a smooth arc through corners. CAS smooths that out for keyboard drivers.
+  - **Controller (`JOYSTICK`) — defaults OFF:** An analogue thumbstick with the progressive steering curve gives fine, continuous control from gentle straight-line trim through full hairpin lock. Leaving CAS off keeps the car feeling direct and prevents the assist from pulling against your chosen line.
+- **Manual override:** Press **⇧6** to turn CAS **ON** or **⇧3** to turn CAS **OFF** at any time during a stint. Your choice stays active until you switch control mode (**F8**) or start a new session.
 
-Not sure where a bend goes or how fast it can be taken? On the track, press **F7** or **D** to let the game drive a racing line around the circuit:
+## Hi-Res Track Demo & Racing Line
 
-- **Novice:** brakes early and drives conservatively.
-- **Competent:** carries more speed into the corners.
-- **Pro:** pushes every bend to the car’s grip limit.
+Not sure where a bend goes or how fast it can be taken? Two Hi-Res aids help you learn any circuit:
 
-Press it again after Pro to take the wheel back. The self-driver does not know about other cars (best used in practice) and may occasionally run wide at the Nürburgring in Pro mode.
+- **Optimal Racing Line (Practice only):** Press **F5**, **C**, or **R** (or **Game › Racing Line (Practice)**) to cycle **Off → Conservative → Optimised**. The translucent tarmac ribbon is colour-coded **green** (throttle on), **amber** (lift / turn-in), and **red** (braking zone). Hidden during Qualifying and Races, and in Classic mode.
+- **Track Demo with Commentary:** Press **F7** (or **Game › Watch Track Demo (Hi-Res)**) to watch a verified hot lap on the current circuit with a separate live telemetry and commentary panel. Press **Escape** or **F7** again to stop.
 
 ## The Track Map
 
@@ -87,16 +89,16 @@ The black bars above and below the picture are the lines the original left unuse
 | **F2** | PAUSE | Pause or carry on (or **P**) |
 | **F3** | SOUND | Sound on or off |
 | **F4** | PIT STOP | Back to the pits, once stopped |
-| **F5** | CAS | Computer assisted steering (or **C**) |
+| **F5** | LINE | Optimal Racing Line in Hi-Res Practice (or **C** / **R**) |
 | **F6** | MAP | Track map (or **M**) |
-| **F7** | SELFDRIVE | Novice, Competent, Pro, off (or **D**) |
+| **F7** | DEMO | Watch / stop verified Hi-Res Track Demo with commentary |
 | **F8** | CONTROL | KEYS or JOYSTICK, on any screen |
-| **F9** | RETIRE | Retire from the race; RESTART in the menus |
+| **F9** | RETIRE / END QUAL | End qualifying straight to race, retire, or RESTART in menus |
 | **F10** | FULLSCRN | Full screen (or **⌘F**) |
 | **F11** | TRACKS | Back to the track menu (or **⌘T**) |
 | **F12** | HI-RES | BBC or Hi-Res view |
 
-The original reads its own function keys only with Shift held, and those still work: **⇧** and a digit stands for Shift and that BBC function key, such as **⇧0** for a pit stop. **⇧→** restarts the game.
+The original reads its own function keys only with Shift held, and those still work: **⇧** and a digit stands for Shift and that BBC function key, such as **⇧0** for a pit stop, or **⇧6** / **⇧3** to turn CAS on / off. **⇧→** restarts the game.
 
 # Controls & Game Controllers
 

@@ -11,6 +11,9 @@ final class HiResHUD {
     private static let bandH = 92
     private var cachedKey = ""
     private var overlay = [UInt8](repeating: 0, count: WIN_W * bandH * 4)
+    private static let captionH = 30
+    private var cachedCaptionKey = ""
+    private var captionOverlay = [UInt8](repeating: 0, count: WIN_W * captionH * 4)
 
     // Pre-created system fonts (crisp tabular digits for timers/positions)
     private let labelFont: CTFont = {
@@ -145,6 +148,65 @@ final class HiResHUD {
                         buf[i] = (UInt32(src[p]) << 16) | (UInt32(src[p + 1]) << 8) | UInt32(src[p + 2])
                     } else {
                         // Premultiplied RGBA over opaque RGB buffer
+                        let inv = 255 - a
+                        let dst = buf[i]
+                        let dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF
+                        let rr = Swift.min(255, UInt32(src[p]) + (dr * inv) / 255)
+                        let gg = Swift.min(255, UInt32(src[p + 1]) + (dg * inv) / 255)
+                        let bb = Swift.min(255, UInt32(src[p + 2]) + (db * inv) / 255)
+                        buf[i] = (rr << 16) | (gg << 8) | bb
+                    }
+                }
+            }
+        }
+    }
+
+    /// Crisp anti-aliased caption pill rendered directly below the Hi-Res starting-lights gantry
+    /// (matches the top HUD glass pills pixel-for-pixel).
+    func drawGantryCaption(_ buf: inout [UInt32], text: String, color: (CGFloat, CGFloat, CGFloat),
+                           borderColor: (CGFloat, CGFloat, CGFloat, CGFloat), topY: Int, clip: Clip) {
+        let key = "\(text)|\(color.0),\(color.1),\(color.2)"
+        if key != cachedCaptionKey {
+            cachedCaptionKey = key
+            for i in captionOverlay.indices { captionOverlay[i] = 0 }
+            let W = WIN_W, H = HiResHUD.captionH
+            let cs = CGColorSpaceCreateDeviceRGB()
+            if let ctx = captionOverlay.withUnsafeMutableBytes({ ptr -> CGContext? in
+                CGContext(data: ptr.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+                          space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            }) {
+                ctx.translateBy(x: 0, y: CGFloat(H))
+                ctx.scaleBy(x: 1, y: -1)
+                ctx.setShouldAntialias(true)
+                ctx.setAllowsAntialiasing(true)
+                ctx.setShouldSmoothFonts(false)
+                let tw = measureText(text, font: badgeFont)
+                let pw = tw + 26, ph = CGFloat(24)
+                let px = (CGFloat(W) - pw) / 2, py = CGFloat(2)
+                let rect = CGRect(x: px, y: py, width: pw, height: ph)
+                drawRoundBox(ctx, rect.offsetBy(dx: 0, dy: 2), radius: 7, fill: (0, 0, 0, 0.34), border: nil)
+                drawRoundBox(ctx, rect, radius: 7, fill: (0.06, 0.08, 0.11, 0.84), border: borderColor)
+                drawText(ctx, text, font: badgeFont, color: color, x: px + pw / 2, y: py + ph / 2, alignCenter: true)
+            }
+        }
+        let minY = Swift.max(topY, clip.1)
+        let maxY = Swift.min(topY + HiResHUD.captionH, clip.3)
+        let minX = Swift.max(0, clip.0)
+        let maxX = Swift.min(WIN_W, clip.2)
+        if minY >= maxY || minX >= maxX { return }
+        captionOverlay.withUnsafeBufferPointer { src in
+            for y in minY ..< maxY {
+                let sy = y - topY
+                let row = y * WIN_W
+                let sRow = sy * WIN_W * 4
+                for x in minX ..< maxX {
+                    let p = sRow + x * 4
+                    let a = UInt32(src[p + 3])
+                    if a == 0 { continue }
+                    let i = row + x
+                    if a == 255 {
+                        buf[i] = (UInt32(src[p]) << 16) | (UInt32(src[p + 1]) << 8) | UInt32(src[p + 2])
+                    } else {
                         let inv = 255 - a
                         let dst = buf[i]
                         let dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF

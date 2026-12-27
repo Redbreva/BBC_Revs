@@ -186,7 +186,7 @@ public final class HiResRenderer {
         if s.fence, let crash { crash.draw(&buf, g.m, s.serial, (159 - Double(s.horizon != 0 ? s.horizon : 60)) * uy, ux, uy, clip) }
         draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
         if cockpit != nil && !s.fence {
-            HiResRenderer.draw_starting_lights(&buf, g.m, mos_font, clip)
+            HiResRenderer.draw_starting_lights(&buf, g.m, mos_font, clip, hud: hud)
         }
         if s.fence, let crash { crash.shake(&buf, g.m, s.serial, PIC_H) }
         if let hud {
@@ -817,7 +817,7 @@ public final class HiResRenderer {
     /// Classic F3/F1 starting-lights gantry for Hi-Res mode, driven directly by the BBC's
     /// `raceStarted` / `raceStarting` countdown (which `ShowStartingLights` writes only to the
     /// Classic dashboard bitmap). Hidden outside a race start and once lights go out.
-    static func draw_starting_lights(_ buf: inout [UInt32], _ m: Mem, _ mos_font: [UInt8], _ clip: Clip) {
+    static func draw_starting_lights(_ buf: inout [UInt32], _ m: Mem, _ mos_font: [UInt8], _ clip: Clip, hud: HiResHUD? = nil) {
         let raceStarted = m[S.raceStarted]
         let rs = m[S.raceStarting]
         guard raceStarted & 0x80 != 0, rs != 0 else { return }
@@ -826,14 +826,16 @@ public final class HiResRenderer {
         let lampRGB: (UInt8, UInt8, UInt8)
         let coreRGB: (UInt8, UInt8, UInt8)
         let caption: String
-        let captionCol: UInt32
+        let captionCol: (CGFloat, CGFloat, CGFloat)
+        let borderCol: (CGFloat, CGFloat, CGFloat, CGFloat)
 
         if rs == 128 {
             litCount = 0
             lampRGB = (0, 0, 0)
             coreRGB = (0, 0, 0)
-            caption = "START ENGINE: T/Y"
-            captionCol = rgb(252, 224, 96)
+            caption = "START ENGINE: T / Y"
+            captionCol = (0.99, 0.88, 0.38)
+            borderCol = (0.99, 0.88, 0.38, 0.45)
         } else if rs >= 192 {
             // Progressive 1 -> 5 red lamps across 240 -> 192
             let elapsed = Swift.max(0, 240 - Int(rs))
@@ -841,19 +843,22 @@ public final class HiResRenderer {
             lampRGB = (248, 36, 26)
             coreRGB = (255, 168, 128)
             caption = "HOLD"
-            captionCol = rgb(255, 130, 120)
+            captionCol = (1.0, 0.50, 0.46)
+            borderCol = (1.0, 0.36, 0.30, 0.55)
         } else if rs >= 160 {
             litCount = 5
             lampRGB = (252, 184, 18)
             coreRGB = (255, 242, 152)
             caption = "GET SET"
-            captionCol = rgb(255, 226, 108)
+            captionCol = (1.0, 0.86, 0.36)
+            borderCol = (1.0, 0.78, 0.20, 0.55)
         } else {
             litCount = 5
             lampRGB = (30, 228, 76)
             coreRGB = (182, 255, 198)
             caption = "GO!"
-            captionCol = rgb(138, 255, 162)
+            captionCol = (0.50, 1.0, 0.62)
+            borderCol = (0.28, 0.92, 0.44, 0.60)
         }
 
         let gw = 318, gh = 62
@@ -895,20 +900,25 @@ public final class HiResRenderer {
             }
         }
 
-        // Crisp translucent caption pill beneath the gantry
-        let scale = 2
-        let textW = caption.utf8.count * 8 * scale
-        let pillPadX = 12, pillH = 24
-        let pillW = textW + pillPadX * 2
-        let pillX = (WIN_W - pillW) / 2
-        let pillY = gy + gh + 8
-        fill_round_rect_alpha(&buf, pillX, pillY, pillW, pillH, 6, 14, 16, 22, 195, clip)
-        let tx = pillX + pillPadX
-        let ty = pillY + (pillH - 8 * scale) / 2
-        var curX = tx
-        for b in caption.utf8 {
-            draw_char_scaled(&buf, mos_font, b, curX, ty, scale, captionCol, clip)
-            curX += 8 * scale
+        // Crisp modern caption pill beneath the gantry (matches top HUD bar)
+        if let hud {
+            hud.drawGantryCaption(&buf, text: caption, color: captionCol, borderColor: borderCol, topY: gy + gh + 6, clip: clip)
+        } else {
+            let scale = 2
+            let textW = caption.utf8.count * 8 * scale
+            let pillPadX = 12, pillH = 24
+            let pillW = textW + pillPadX * 2
+            let pillX = (WIN_W - pillW) / 2
+            let pillY = gy + gh + 8
+            fill_round_rect_alpha(&buf, pillX, pillY, pillW, pillH, 6, 14, 16, 22, 195, clip)
+            let tx = pillX + pillPadX
+            let ty = pillY + (pillH - 8 * scale) / 2
+            let colU32 = rgb(UInt8(captionCol.0 * 255), UInt8(captionCol.1 * 255), UInt8(captionCol.2 * 255))
+            var curX = tx
+            for b in caption.utf8 {
+                draw_char_scaled(&buf, mos_font, b, curX, ty, scale, colU32, clip)
+                curX += 8 * scale
+            }
         }
     }
 

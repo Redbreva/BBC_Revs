@@ -124,6 +124,8 @@ public final class HiResRenderer {
     let scenery: SceneryArt?
     /// The fence, when the car runs into it (nil with the first pictures: a plain brown)
     let crash: CrashArt?
+    /// Crisp CoreGraphics/CoreText top HUD bar (nil with first_art: uses raw BBC bitmap text)
+    let hud: HiResHUD?
     private var outside = [UInt32](repeating: 0, count: WIN_W * PIC_H)
     private var outside_serial = -1
     private var roadBounds = [(Int, Int)](repeating: (WIN_W, -1), count: PIC_H)
@@ -143,6 +145,7 @@ public final class HiResRenderer {
         cockpit = first_art ? nil : CockpitArt()
         scenery = first_art ? nil : SceneryArt()
         crash = first_art ? nil : CrashArt()
+        hud = first_art ? nil : HiResHUD()
         ux = Double(WIN_W) / VIEW_W
         uy = Double(PIC_H) / VIEW_H
         dash_base = RgbaImage.resource("dash_base").scaled_bilinear(WIN_W, PIC_H)
@@ -186,7 +189,11 @@ public final class HiResRenderer {
             HiResRenderer.draw_starting_lights(&buf, g.m, mos_font, clip)
         }
         if s.fence, let crash { crash.shake(&buf, g.m, s.serial, PIC_H) }
-        HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip, edged: scenery != nil)
+        if let hud {
+            hud.draw(&buf, s, g.m, clip)
+        } else {
+            HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip, edged: scenery != nil)
+        }
     }
 
     private func draw_outside(_ g: GameState, _ s: Scene, _ buf: inout [UInt32], _ clip: Clip) {

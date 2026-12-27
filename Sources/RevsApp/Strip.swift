@@ -12,6 +12,7 @@ enum Strip {
         var lineMode: RacingLineMode = .off
         var lineAvailable = false
         var demoActive = false
+        var qualifying = false
         /// A controller is connected, and is chosen (F8)
         var controller = false, joystick = false
         var full = false, hires = false
@@ -35,7 +36,8 @@ enum Strip {
             toggle(6, "MAP", s.map, enabled: track),
             key(7, "DEMO", s.demoActive ? "STOP" : "WATCH", on: s.demoActive, enabled: s.hires || s.demoActive),
             key(8, "CONTROL", s.joystick ? "JOYSTICK" : "KEYS", on: s.joystick, enabled: s.controller),
-            key(9, s.place == .menu ? "RESTART" : "RETIRE", enabled: game),
+            key(9, s.place == .menu ? "RESTART" : s.qualifying ? "END QUAL" : "RETIRE",
+                s.place != .menu && s.qualifying ? "TO RACE" : "", enabled: game),
             key(10, "FULLSCRN", on: s.full),
             key(11, "TRACKS", enabled: game),
             toggle(12, "HI-RES", s.hires),

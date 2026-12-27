@@ -409,12 +409,16 @@ final class Game {
                 shared.hiresActive = hiresMode
             }
             let hires_menu = hiresMode && !on_track
-            if hiresMode && on_track {
-                hires_renderer.render(g, mos_font, &winBuf)
-            } else {
-                render_to_window(g, snap, teletext_font, &bmp, &ttBuf, &winBuf)
+            let qualyHere = on_track && !RaceReplay.isRacing(g) && !RacingLine.isPractice(g.m)
+            let fastFinishingQualy = g.finishing && qualyHere
+            if !fastFinishingQualy || snap.frame_num % 120 == 0 {
+                if hiresMode && on_track {
+                    hires_renderer.render(g, mos_font, &winBuf)
+                } else {
+                    render_to_window(g, snap, teletext_font, &bmp, &ttBuf, &winBuf)
+                }
+                if showMap && on_track { track_map.draw(&winBuf, g.m, others: !g.finishing) }
             }
-            if showMap && on_track { track_map.draw(&winBuf, g.m, others: !g.finishing) }
 
             let (raw, clicks, mouse) = takeInput()
             var (pressedAll, held) = (raw.pressed, raw.held)
@@ -463,6 +467,7 @@ final class Game {
                 s.lineMode = lineMode
                 s.lineAvailable = hiresMode && practiceHere
                 s.demoActive = demoPlayer != nil
+                s.qualifying = qualyHere
                 s.map = showMap
                 return Strip.buttons(s)
             }
@@ -507,8 +512,10 @@ final class Game {
                 default: break
                 }
             }
-            showStrip(strip(), mouse)
-            publish(winBuf, hires_menu ? menu.picture(g, track) : nil)
+            if !fastFinishingQualy || snap.frame_num % 120 == 0 {
+                showStrip(strip(), mouse)
+                publish(winBuf, hires_menu ? menu.picture(g, track) : nil)
+            }
 
             if let limit = maxFrames, snap.frame_num >= limit { return false }
 
@@ -623,10 +630,14 @@ final class Game {
                 }
             }
 
-            let now = CFAbsoluteTimeGetCurrent()
-            if next_tick > now { Thread.sleep(forTimeInterval: next_tick - now) }
-            next_tick += framePeriod
-            if next_tick + framePeriod * 4 < CFAbsoluteTimeGetCurrent() { next_tick = CFAbsoluteTimeGetCurrent() + framePeriod }
+            if fastFinishingQualy {
+                next_tick = CFAbsoluteTimeGetCurrent() + framePeriod
+            } else {
+                let now = CFAbsoluteTimeGetCurrent()
+                if next_tick > now { Thread.sleep(forTimeInterval: next_tick - now) }
+                next_tick += framePeriod
+                if next_tick + framePeriod * 4 < CFAbsoluteTimeGetCurrent() { next_tick = CFAbsoluteTimeGetCurrent() + framePeriod }
+            }
             return true
         }
         run_revs(track, data, on_frame)

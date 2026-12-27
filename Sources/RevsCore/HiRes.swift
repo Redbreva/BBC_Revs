@@ -182,6 +182,9 @@ public final class HiResRenderer {
         }
         if s.fence, let crash { crash.draw(&buf, g.m, s.serial, (159 - Double(s.horizon != 0 ? s.horizon : 60)) * uy, ux, uy, clip) }
         draw_dashboard(&buf, ux, uy, s, g.m, mos_font, clip)
+        if cockpit != nil && !s.fence {
+            HiResRenderer.draw_starting_lights(&buf, g.m, mos_font, clip)
+        }
         if s.fence, let crash { crash.shake(&buf, g.m, s.serial, PIC_H) }
         HiResRenderer.draw_text(&buf, ux, uy, s, mos_font, clip, edged: scenery != nil)
     }
@@ -804,6 +807,104 @@ public final class HiResRenderer {
         }
     }
 
+    /// Classic F3/F1 starting-lights gantry for Hi-Res mode, driven directly by the BBC's
+    /// `raceStarted` / `raceStarting` countdown (which `ShowStartingLights` writes only to the
+    /// Classic dashboard bitmap). Hidden outside a race start and once lights go out.
+    static func draw_starting_lights(_ buf: inout [UInt32], _ m: Mem, _ mos_font: [UInt8], _ clip: Clip) {
+        let raceStarted = m[S.raceStarted]
+        let rs = m[S.raceStarting]
+        guard raceStarted & 0x80 != 0, rs != 0 else { return }
+
+        let litCount: Int
+        let lampRGB: (UInt8, UInt8, UInt8)
+        let coreRGB: (UInt8, UInt8, UInt8)
+        let caption: String
+        let captionCol: UInt32
+
+        if rs == 128 {
+            litCount = 0
+            lampRGB = (0, 0, 0)
+            coreRGB = (0, 0, 0)
+            caption = "START ENGINE: T/Y"
+            captionCol = rgb(252, 224, 96)
+        } else if rs >= 192 {
+            // Progressive 1 -> 5 red lamps across 240 -> 192
+            let elapsed = Swift.max(0, 240 - Int(rs))
+            litCount = Swift.min(5, Swift.max(1, (elapsed * 5) / 48 + 1))
+            lampRGB = (248, 36, 26)
+            coreRGB = (255, 168, 128)
+            caption = "HOLD"
+            captionCol = rgb(255, 130, 120)
+        } else if rs >= 160 {
+            litCount = 5
+            lampRGB = (252, 184, 18)
+            coreRGB = (255, 242, 152)
+            caption = "GET SET"
+            captionCol = rgb(255, 226, 108)
+        } else {
+            litCount = 5
+            lampRGB = (30, 228, 76)
+            coreRGB = (182, 255, 198)
+            caption = "GO!"
+            captionCol = rgb(138, 255, 162)
+        }
+
+        let gw = 318, gh = 62
+        let gx = (WIN_W - gw) / 2
+        let gy = 66
+
+        // Soft drop shadow
+        fill_round_rect_alpha(&buf, gx + 2, gy + 5, gw, gh, 12, 0, 0, 0, 115, clip)
+        // Outer metallic bevel border
+        fill_round_rect_alpha(&buf, gx, gy, gw, gh, 11, 78, 84, 94, 245, clip)
+        // Inner dark graphite gantry body
+        fill_round_rect_alpha(&buf, gx + 2, gy + 2, gw - 4, gh - 4, 9, 24, 26, 30, 248, clip)
+        // Subtle top highlight stripe along housing
+        fill_round_rect_alpha(&buf, gx + 10, gy + 3, gw - 20, 3, 2, 130, 138, 150, 90, clip)
+
+        // Five circular lamp housings
+        let pitch = 56
+        let cy = gy + gh / 2
+        let startCX = WIN_W / 2 - 2 * pitch
+        for i in 0 ..< 5 {
+            let cx = startCX + i * pitch
+            // Dark rubber surround bezel
+            fill_circle_aa(&buf, Double(cx), Double(cy), 22.0, 12, 13, 16, 1.0, clip)
+            fill_circle_aa(&buf, Double(cx), Double(cy), 20.0, 46, 50, 56, 1.0, clip)
+            if i < litCount {
+                // Soft outer bloom halo
+                draw_radial_glow(&buf, Double(cx), Double(cy), 34.0, lampRGB.0, lampRGB.1, lampRGB.2, 0.42, clip)
+                // Main lit lens
+                fill_circle_aa(&buf, Double(cx), Double(cy), 17.5, lampRGB.0, lampRGB.1, lampRGB.2, 1.0, clip)
+                // Hot inner core
+                draw_radial_glow(&buf, Double(cx), Double(cy - 1), 13.0, coreRGB.0, coreRGB.1, coreRGB.2, 0.85, clip)
+                // Top-left glass specular glint
+                fill_circle_aa(&buf, Double(cx) - 5.5, Double(cy) - 6.0, 3.6, 255, 255, 255, 0.52, clip)
+            } else {
+                // Unlit smoked glass lens
+                fill_circle_aa(&buf, Double(cx), Double(cy), 17.5, 32, 34, 38, 1.0, clip)
+                fill_circle_aa(&buf, Double(cx), Double(cy), 14.0, 22, 24, 28, 0.8, clip)
+                fill_circle_aa(&buf, Double(cx) - 5.5, Double(cy) - 6.0, 3.2, 145, 152, 164, 0.28, clip)
+            }
+        }
+
+        // Crisp translucent caption pill beneath the gantry
+        let scale = 2
+        let textW = caption.utf8.count * 8 * scale
+        let pillPadX = 12, pillH = 24
+        let pillW = textW + pillPadX * 2
+        let pillX = (WIN_W - pillW) / 2
+        let pillY = gy + gh + 8
+        fill_round_rect_alpha(&buf, pillX, pillY, pillW, pillH, 6, 14, 16, 22, 195, clip)
+        let tx = pillX + pillPadX
+        let ty = pillY + (pillH - 8 * scale) / 2
+        var curX = tx
+        for b in caption.utf8 {
+            draw_char_scaled(&buf, mos_font, b, curX, ty, scale, captionCol, clip)
+            curX += 8 * scale
+        }
+    }
+
     static func draw_text(_ buf: inout [UInt32], _ ux: Double, _ uy: Double, _ s: Scene, _ mos_font: [UInt8], _ clip: Clip, edged: Bool = false) {
         let rows = Array(Set(s.text.keys.map { $0.y })).sorted()
         let col_rgb = rgb_arr(TEXT_COL)
@@ -857,6 +958,80 @@ func fill_circle(_ buf: inout [UInt32], _ cx: Int, _ cy: Int, _ r: Int, _ col: U
         for dx in -r ... r where dx * dx + dy * dy <= r2 {
             let px = cx + dx
             if px >= clip.0 && px < clip.2 { buf[row + px] = col }
+        }
+    }
+}
+
+private func fill_circle_aa(_ buf: inout [UInt32], _ cx: Double, _ cy: Double, _ r: Double, _ cr: UInt8, _ cg: UInt8, _ cb: UInt8, _ opacity: Double, _ clip: Clip) {
+    let y0 = Swift.max(clip.1, Int((cy - r - 1.5).rounded(.down)))
+    let y1 = Swift.min(clip.3 - 1, Int((cy + r + 1.5).rounded(.up)))
+    let x0 = Swift.max(clip.0, Int((cx - r - 1.5).rounded(.down)))
+    let x1 = Swift.min(clip.2 - 1, Int((cx + r + 1.5).rounded(.up)))
+    if y0 > y1 || x0 > x1 { return }
+    for py in y0 ... y1 {
+        let dy = Double(py) + 0.5 - cy
+        let dy2 = dy * dy
+        let row = py * WIN_W
+        for px in x0 ... x1 {
+            let dx = Double(px) + 0.5 - cx
+            let dist = (dx * dx + dy2).squareRoot()
+            let cov = (r + 0.5 - dist).clamp(0.0, 1.0) * opacity
+            if cov <= 0 { continue }
+            let a = UInt8((cov * 255.0).rounded().clamp(0.0, 255.0))
+            if a == 0 { continue }
+            let i = row + px
+            buf[i] = a == 255 ? rgb(cr, cg, cb) : blend_rgba(buf[i], cr, cg, cb, a)
+        }
+    }
+}
+
+private func draw_radial_glow(_ buf: inout [UInt32], _ cx: Double, _ cy: Double, _ r: Double, _ cr: UInt8, _ cg: UInt8, _ cb: UInt8, _ peak: Double, _ clip: Clip) {
+    let y0 = Swift.max(clip.1, Int((cy - r).rounded(.down)))
+    let y1 = Swift.min(clip.3 - 1, Int((cy + r).rounded(.up)))
+    let x0 = Swift.max(clip.0, Int((cx - r).rounded(.down)))
+    let x1 = Swift.min(clip.2 - 1, Int((cx + r).rounded(.up)))
+    if y0 > y1 || x0 > x1 { return }
+    let invR = 1.0 / r
+    for py in y0 ... y1 {
+        let dy = Double(py) + 0.5 - cy
+        let dy2 = dy * dy
+        let row = py * WIN_W
+        for px in x0 ... x1 {
+            let dx = Double(px) + 0.5 - cx
+            let t = (dx * dx + dy2).squareRoot() * invR
+            if t >= 1.0 { continue }
+            let fall = (1.0 - t)
+            let a = UInt8((fall * fall * peak * 255.0).rounded().clamp(0.0, 255.0))
+            if a == 0 { continue }
+            let i = row + px
+            buf[i] = blend_rgba(buf[i], cr, cg, cb, a)
+        }
+    }
+}
+
+private func fill_round_rect_alpha(_ buf: inout [UInt32], _ x: Int, _ y: Int, _ w: Int, _ h: Int, _ radius: Int, _ cr: UInt8, _ cg: UInt8, _ cb: UInt8, _ alpha: UInt8, _ clip: Clip) {
+    let x0 = Swift.max(x, clip.0), y0 = Swift.max(y, clip.1)
+    let x1 = Swift.min(x + w, clip.2), y1 = Swift.min(y + h, clip.3)
+    if x0 >= x1 || y0 >= y1 { return }
+    let r = Double(Swift.min(radius, Swift.min(w, h) / 2))
+    let lx = Double(x) + r, rx = Double(x + w) - r
+    let ty = Double(y) + r, by = Double(y + h) - r
+    for py in y0 ..< y1 {
+        let fy = Double(py) + 0.5
+        let dy: Double = fy < ty ? ty - fy : (fy > by ? fy - by : 0.0)
+        let row = py * WIN_W
+        for px in x0 ..< x1 {
+            let fx = Double(px) + 0.5
+            let dx: Double = fx < lx ? lx - fx : (fx > rx ? fx - rx : 0.0)
+            var a = alpha
+            if dx > 0 && dy > 0 {
+                let cov = (r + 0.5 - (dx * dx + dy * dy).squareRoot()).clamp(0.0, 1.0)
+                if cov <= 0 { continue }
+                a = UInt8((Double(alpha) * cov).rounded())
+            }
+            if a == 0 { continue }
+            let i = row + px
+            buf[i] = a == 255 ? rgb(cr, cg, cb) : blend_rgba(buf[i], cr, cg, cb, a)
         }
     }
 }

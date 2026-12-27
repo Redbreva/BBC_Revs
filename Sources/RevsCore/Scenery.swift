@@ -356,13 +356,17 @@ final class SceneryArt {
         if dist > 5000 || round >= dist { return }
         let far = Swift.min(v.line(y, dist + round), v.horizon), near = Swift.min(v.line(y, dist - round), v.horizon)
         let y0 = (159 - far) * v.uy, y1 = (159 - near) * v.uy
-        if y1 - y0 < 1 { return }
+        guard y0.isFinite, y1.isFinite, y1 - y0 >= 1 else { return }
+        let sy0 = Swift.max(Int(y0), v.clip.1), sy1 = Swift.min(Int(y1.rounded(.up)), v.clip.3)
+        guard sy0 < sy1 else { return }
         let mid = (159 - Swift.min(v.line(y, dist), v.horizon)) * v.uy
-        for yy in Swift.max(Int(y0), v.clip.1) ..< Swift.min(Int(y1.rounded(.up)), v.clip.3) {
+        for yy in sy0 ..< sy1 {
             let c = Double(yy) + 0.5, t = c < mid ? (mid - c) / Swift.max(mid - y0, 0.5) : (c - mid) / Swift.max(y1 - mid, 0.5)
             if t >= 1 { continue }
             let half = round * (1 - t * t).squareRoot() / dist * SceneryArt.PIXELS * v.ux, x = across * v.ux
-            for xx in Swift.max(Int(x - half), v.clip.0) ..< Swift.max(Swift.min(Int(x + half), v.clip.2), Swift.max(Int(x - half), v.clip.0)) {
+            let sx0 = Swift.max(Int(x - half), v.clip.0), sx1 = Swift.min(Int(x + half), v.clip.2)
+            if sx0 >= sx1 { continue }
+            for xx in sx0 ..< sx1 {
                 let e = (Double(xx) + 0.5 - x) / Swift.max(half, 1), k = Int(256 - 92 * (1 - t * t) * (1 - e * e))
                 let d = buf[yy * WIN_W + xx]
                 buf[yy * WIN_W + xx] = UInt32((Int(d >> 16 & 255) * k) >> 8) << 16 | UInt32((Int(d >> 8 & 255) * k) >> 8) << 8 | UInt32((Int(d & 255) * k) >> 8)

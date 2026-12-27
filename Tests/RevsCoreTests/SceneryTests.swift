@@ -171,4 +171,39 @@ final class SceneryTests: XCTestCase {
         XCTAssertTrue(mix.silent)
         XCTAssertTrue(mix.next(48000) == (0, 0))
     }
+
+    /// Regression test for crash in SceneryArt.shadow when a tree's shadow projects entirely below
+    /// or above the clipped viewport (e.g. during a steep camera pitch/crash).
+    func testTreeShadowClippedOffScreen() throws {
+        let data = try load(.Silverstone)
+        _ = data
+        guard let c = Circuit.all.values.first(where: { !$0.trees.isEmpty }),
+              let tree = c.trees.first else {
+            throw XCTSkip("no circuit tree")
+        }
+        let art = SceneryArt()
+        var buf = [UInt32](repeating: 0, count: WIN_W * WIN_H)
+        let clip: Clip = (0, 0, WIN_W, GAME_H)
+        // Put eye ~200 units away looking straight at the tree, testing extreme vertical offsets
+        for dy in [-600.0, -400.0, -250.0, 250.0, 400.0, 600.0] {
+            var eye = Eye()
+            eye.x = tree.x
+            eye.z = tree.z - 220
+            eye.y = tree.y + dy
+            eye.yaw = 0
+            eye.pitch = dy < 0 ? 110 : -110
+            let v = SceneryArt.View(eye, 60, Double(WIN_W) / 320.0, Double(GAME_H) / 208.0, clip)
+            art.drawWithExtras(&buf, v, c, Double(WIN_W) / 320.0, Double(GAME_H) / 208.0, clip, extras: [])
+        }
+        // Also test normal SceneryArt.draw with a sharply pitched scene view right by the tree
+        var scene = Scene()
+        scene.eye.x = tree.x
+        scene.eye.z = tree.z - 220
+        scene.eye.y = tree.y - 300
+        scene.eye.yaw = 0
+        scene.eye.pitch = 100
+        scene.horizon = 1
+        let m = Mem()
+        art.draw(&buf, scene, m, c, Double(WIN_W) / 320.0, Double(GAME_H) / 208.0, clip) { _, _ in }
+    }
 }

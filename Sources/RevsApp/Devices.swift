@@ -122,39 +122,22 @@ final class Pad {
     private static let SHIFT: UInt8 = 1, F1: UInt8 = 114, F2: UInt8 = 115, SPACE: UInt8 = 99, KEY_T: UInt8 = 36
     /// How long a gear-change press is held (50 Hz frames)
     private static let GEAR_FRAMES: UInt32 = 12
-    /// Custom smooth steering response curve (stick deflection -> effective wheel angle,
-    /// inverted through Revs' built-in square law `wheel = 15.75 * adc^2`).
-    /// Ultra-gentle off centre for holding a straight line, smoothly ramping to full lock at 100%.
-    private static let STEER_CURVE: [(x: Float, w: Float)] = [
-        (0.05, 0.00),
-        (0.10, 0.02),
-        (0.15, 0.03),
-        (0.20, 0.06),
-        (0.25, 0.14),
-        (0.30, 0.28),
-        (0.35, 0.60),
-        (0.40, 1.00),
-        (0.60, 3.60),
-        (0.80, 8.50),
-        (1.00, 15.75),
-    ]
+    /// Continuous, infinitely smooth steering response curve (deadzone 5%, thumbstick deflection
+    /// -> effective wheel angle in degrees, inverted through Revs' built-in square law
+    /// `wheel = 15.75 * adc^2`).
+    /// Replaces the old piecewise smoothstep table whose alternating slopes caused a sudden
+    /// "switch flip" around 40–65% stick deflection. Gives calm straight-line trim through ~35%,
+    /// progressive cornering precision across 40–75% (~0.5° to 5.0°), and full 15.75° lock at 100%.
+    private static let DEADZONE: Float = 0.05
+    private static let MAX_WHEEL_DEG: Float = 15.75
 
     private static func shapeSteer(_ raw: Float) -> Float {
         let clamped = Swift.min(Swift.max(raw, -1), 1)
         let mag = abs(clamped)
-        guard mag > STEER_CURVE[0].x else { return 0 }
-        var wheel: Float = 15.75
-        for i in 0 ..< STEER_CURVE.count - 1 {
-            let p0 = STEER_CURVE[i], p1 = STEER_CURVE[i + 1]
-            if mag <= p1.x {
-                let u = (mag - p0.x) / (p1.x - p0.x)
-                // Smoothstep blend eliminates sharp slope corners between control points
-                let s = u * u * (3 - 2 * u)
-                wheel = p0.w + (p1.w - p0.w) * (0.4 * u + 0.6 * s)
-                break
-            }
-        }
-        let adc = (wheel / 15.75).squareRoot()
+        guard mag > DEADZONE else { return 0 }
+        let u = (mag - DEADZONE) / (1.0 - DEADZONE)
+        let wheel = Swift.min(MAX_WHEEL_DEG, 2.60 * powf(u, 2.2) + 13.15 * powf(u, 4.2))
+        let adc = (wheel / MAX_WHEEL_DEG).squareRoot()
         return clamped < 0 ? -adc : adc
     }
 

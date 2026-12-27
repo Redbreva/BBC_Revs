@@ -332,6 +332,8 @@ final class Game {
         var suppress_enter_in_buffer = false
         var activeReplay: RaceReplay?
         var replayElapsed = 0
+        var lastOnTrack = false
+        var lastControlWasJoystick: Bool? = nil
         let demoPlayer = demo.map { DemoPlayer($0) }
         if demoPlayer == nil {
             menu.driver.wings = Self.loadWings(for: track)
@@ -593,6 +595,14 @@ final class Game {
                     if !evs.isEmpty { shared.demoEvents.append(contentsOf: evs) }
                 }
             } else {
+                let joystickNow = reading != nil
+                if on_track && (!lastOnTrack || lastControlWasJoystick != joystickNow) {
+                    // Default CAS ON for keyboard, OFF for analogue controller/joystick.
+                    // Manual toggles (SHIFT+6 / SHIFT+3) remain respected until control mode or session changes.
+                    g.m[Sym.configAssist] = joystickNow ? 0x00 : 0x80
+                }
+                lastOnTrack = on_track
+                lastControlWasJoystick = joystickNow
                 let pad_keys = pad.update(reading, g, h, on_track)
                 if !hires_menu { h.keys_down.formUnion(pad_keys) }
             }

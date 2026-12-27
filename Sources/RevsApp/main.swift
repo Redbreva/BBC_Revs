@@ -161,6 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var displayLink: CADisplayLink?
     private var shownSerial = -1
     private var demoPanel: DemoCommentaryPanel?
+    private var replayWindow: ChaseReplayWindow?
+    private var replayMenuItem: NSMenuItem?
+    private var replayButton: NSButton?
     private var lineMenuItems: [RacingLineMode: NSMenuItem] = [:]
     private var lineSubmenuItem: NSMenuItem?
     private var stopDemoItem: NSMenuItem?
@@ -321,6 +324,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         demoItem.submenu = demoMenu
         gameMenu.addItem(demoItem)
 
+        let repItem = NSMenuItem(title: "Watch Last Race Replay (Chase Cam)", action: #selector(menuWatchReplay), keyEquivalent: "")
+        repItem.target = self
+        repItem.isEnabled = false
+        replayMenuItem = repItem
+        gameMenu.addItem(repItem)
+
         gameMenu.addItem(.separator())
         gameMenu.addItem(withTitle: "Show Game Data in Finder", action: #selector(menuData), keyEquivalent: "")
         gameItem.submenu = gameMenu
@@ -357,6 +366,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func menuStopDemo() {
         shared.with { shared.demoStopRequest = true }
+    }
+    @objc func menuWatchReplay() {
+        guard let rep = shared.with({ shared.lastRaceReplay }), !rep.isEmpty else { return }
+        replayButton?.isHidden = true
+        let w = ChaseReplayWindow(replay: rep)
+        replayWindow = w
+        w.makeKeyAndOrderFront(nil)
+    }
+    private func showReplayOfferButton() {
+        guard let cv = window.contentView else { return }
+        if replayButton == nil {
+            let b = NSButton(title: "▶ Watch Race Replay (Chase Cam)", target: self, action: #selector(menuWatchReplay))
+            b.bezelStyle = .rounded
+            b.translatesAutoresizingMaskIntoConstraints = false
+            cv.addSubview(b)
+            NSLayoutConstraint.activate([
+                b.trailingAnchor.constraint(equalTo: cv.trailingAnchor, constant: -16),
+                b.topAnchor.constraint(equalTo: cv.topAnchor, constant: 14),
+            ])
+            replayButton = b
+        }
+        replayButton?.isHidden = false
     }
     @objc func menuData() {
         let d = GameData.findDataDir() ?? GameData.userDataDir
@@ -404,13 +435,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
-        let (serial, lineMode, lineAvail, demoActive, demoTel, demoEvs) = shared.with { () -> (Int, RacingLineMode, Bool, Bool, DemoTelemetry?, [DemoCommentaryEvent]) in
+        let (serial, lineMode, lineAvail, demoActive, demoTel, demoEvs, hasReplay, offerReplay) = shared.with { () -> (Int, RacingLineMode, Bool, Bool, DemoTelemetry?, [DemoCommentaryEvent], Bool, Bool) in
             shared.controller = r != nil
             shared.joystick = r != nil && controllerSession.isJoystickActive
             shared.pad = shared.joystick ? r : nil
             let evs = shared.demoEvents
             shared.demoEvents.removeAll()
-            return (shared.frameSerial, shared.racingLineMode, shared.racingLineAvailable, shared.demoActive, shared.demoTelemetry, evs)
+            let offer = shared.replayReadyOffer
+            shared.replayReadyOffer = false
+            return (shared.frameSerial, shared.racingLineMode, shared.racingLineAvailable, shared.demoActive, shared.demoTelemetry, evs, shared.lastRaceReplay != nil, offer)
+        }
+        replayMenuItem?.isEnabled = hasReplay
+        if offerReplay {
+            bannerText = "RACE COMPLETE — REPLAY READY"
+            bannerTimer = 6.0
+            bannerAccent = .systemGreen
+            showReplayOfferButton()
+            bannerChanged = true
         }
         if lineMode != lastLineModeShown || lineAvail != lastLineAvailShown {
             lastLineModeShown = lineMode

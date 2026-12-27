@@ -154,6 +154,14 @@ final class SceneryArt {
         var road: [(dist: Double, line: Double, across: Double, top: Double)] = []
         let horizon: Double
 
+        init(_ eye: Eye, _ horizon: Double, _ ux: Double, _ uy: Double, _ clip: Clip) {
+            self.eye = eye
+            self.ux = ux; self.uy = uy; self.clip = clip
+            self.horizon = horizon
+            let a = eye.yaw * Double.pi / 32768
+            sinY = sin(a); cosY = cos(a)
+        }
+
         init(_ s: Scene, _ c: Circuit, _ ux: Double, _ uy: Double, _ clip: Clip) {
             eye = s.eye
             self.ux = ux; self.uy = uy; self.clip = clip
@@ -245,6 +253,42 @@ final class SceneryArt {
             own.append(Item(dist: d) { buf in objects(&buf, part) })
         }
         items += own
+        items.sort { $0.dist > $1.dist }
+        for i in items { i.draw(&buf) }
+    }
+
+    /// Draws the circuit's trees, grandstands, pits and arbitrary extra depth-sorted items
+    /// (such as chase-cam replay cars) from any camera View.
+    func drawWithExtras(_ buf: inout [UInt32], _ v: View, _ c: Circuit, _ ux: Double, _ uy: Double, _ clip: Clip,
+                        extras: [(dist: Double, draw: (inout [UInt32]) -> Void)]) {
+        var items: [Item] = []
+        items.reserveCapacity(extras.count + 80)
+        for t in c.trees {
+            let dx = wrapped(t.x - v.eye.x), dz = wrapped(t.z - v.eye.z)
+            if abs(dx) > SceneryArt.FAR || abs(dz) > SceneryArt.FAR || dx * v.sinY + dz * v.cosY < -200 { continue }
+            let p = v.polar(t.x, t.z)
+            if p.dist > SceneryArt.FAR || p.dist < 80 { continue }
+            let art = trees[t.kind & 3]
+            let h = t.tall / p.dist * SceneryArt.PIXELS, w = h / art.aspect
+            if p.across + w / 2 < 0 || p.across - w / 2 > 320 { continue }
+            items.append(Item(dist: p.dist) { [self] buf in
+                let base = v.line(t.y, p.dist)
+                if base < -40 || base > 210 { return }
+                shadow(&buf, v, t.y, p.dist, p.across, 0.40 * h / SceneryArt.PIXELS * p.dist)
+                billboard(&buf, art, (p.across - w / 2) * ux, (159 - base) * uy - h * ux, w * ux, h * ux,
+                          bottom: .infinity, p.dist, clip)
+            })
+        }
+        for t in c.stands {
+            let dx = wrapped(t.x - v.eye.x), dz = wrapped(t.z - v.eye.z)
+            if abs(dx) > SceneryArt.FAR || abs(dz) > SceneryArt.FAR || dx * v.sinY + dz * v.cosY < -400 { continue }
+            let p = v.polar(t.x, t.z)
+            if p.dist > SceneryArt.FAR || p.dist < 100 { continue }
+            let reach = atan2(14 * Circuit.METRE, Swift.max(p.dist - 14 * Circuit.METRE, 1)) * SceneryArt.PIXELS
+            if p.across + reach < 0 || p.across - reach > 320 { continue }
+            items.append(Item(dist: p.dist) { [self] buf in stand(&buf, v, t, p.dist) })
+        }
+        for e in extras { items.append(Item(dist: e.dist, draw: e.draw)) }
         items.sort { $0.dist > $1.dist }
         for i in items { i.draw(&buf) }
     }

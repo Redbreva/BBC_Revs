@@ -32,6 +32,9 @@ final class Shared {
     var demoActive = false
     var demoTelemetry: DemoTelemetry?
     var demoEvents: [DemoCommentaryEvent] = []
+    /// Last completed race replay (held in memory for chase-cam PoC playback)
+    var lastRaceReplay: RaceReplay?
+    var replayReadyOffer = false
     /// The controller is driving on the track, so losing it should pause the game
     var padDriving = false
     var paused = false
@@ -327,6 +330,8 @@ final class Game {
         var was_waiting = false
         var suppress_enter_space = false
         var suppress_enter_in_buffer = false
+        var activeReplay: RaceReplay?
+        var replayElapsed = 0
         let demoPlayer = demo.map { DemoPlayer($0) }
         if demoPlayer == nil {
             menu.driver.wings = Self.loadWings(for: track)
@@ -357,6 +362,12 @@ final class Game {
             shared.currentTrackName = "\(track)"
         }
         defer {
+            if let r = activeReplay, r.frames.count >= 50 {
+                shared.with {
+                    shared.lastRaceReplay = r
+                    shared.replayReadyOffer = true
+                }
+            }
             shared.with {
                 shared.padDriving = false; shared.paused = false
                 shared.racingLineAvailable = false
@@ -577,6 +588,24 @@ final class Game {
             } else {
                 let pad_keys = pad.update(reading, g, h, on_track)
                 if !hires_menu { h.keys_down.formUnion(pad_keys) }
+            }
+            if demoPlayer == nil {
+                let racingNow = on_track && RaceReplay.isRacing(g)
+                if racingNow {
+                    if activeReplay == nil {
+                        activeReplay = RaceReplay(track: track, totalLaps: RaceReplay.totalLaps(g))
+                        replayElapsed = 0
+                    }
+                    activeReplay?.recordFrame(g, elapsedFrame: replayElapsed)
+                    replayElapsed += 1
+                } else if let r = activeReplay, !on_track, r.frames.count >= 50 {
+                    // Race finished and returned to tables/menus: publish replay immediately
+                    shared.with {
+                        shared.lastRaceReplay = r
+                        shared.replayReadyOffer = true
+                    }
+                    activeReplay = nil
+                }
             }
             if demoPlayer == nil {
                 if on_track {

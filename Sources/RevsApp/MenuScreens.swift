@@ -167,16 +167,17 @@ final class MenuScreens {
 
     func blank() -> CGImage { make("menu_back") {} }
 
-    func tracks(_ chosen: Int, hover: Int?, go: Bool) -> CGImage {
+    /// demo: it is to choose a demo to watch, not where to race
+    func tracks(_ chosen: Int, demo: Bool = false, hover: Int?, go: Bool) -> CGImage {
         make("menu_back") {
-            head("SELECT TRACK", "")
+            head(demo ? "WATCH A DEMO" : "SELECT TRACK", "")
             rightPicture("menu_track_\(Loader.TRACKS[chosen])")
             for (i, t) in Loader.TRACKS.enumerated() {
                 let r = Self.row(i, 6), on = i == chosen
                 option(r, i + 1, Self.trackName(t), Self.trackPlace(t), on, hover == i)
                 outline(t, CGRect(x: 386, y: r.minY + 11, width: 52, height: 60), on ? white : Self.c(150, 178, 235))
             }
-            foot("1-6, ARROWS, MOUSE OR D-PAD TO CHOOSE", "TO RACE", go)
+            foot("1-6, ARROWS, MOUSE OR D-PAD TO CHOOSE", demo ? "TO WATCH" : "TO RACE", go)
         }
     }
 

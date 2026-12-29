@@ -1,6 +1,11 @@
-# Acornsoft Revs (macOS Native Edition) — v3.8
+# Acornsoft Revs (for macOS and the web) — v3.9
 
-A native macOS version of **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. Built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts the app asks before fetching them (see [The game data](#the-game-data)).
+There are two versions, made from the same source:
+
+- **macOS:** a native app. [Download it](https://github.com/Redbreva/BBC_Revs/releases/latest) (Apple silicon), or build it yourself.
+- **Web:** the same game in a browser, on a Mac, Windows or Linux computer. You build it yourself: see [Web/README.md](Web/README.md).
+
+This is **Geoff Crammond's *Revs***, the 1985 Acornsoft Formula 3 simulation for the BBC Micro, with the five extra circuits of **Revs+**. The Mac app is built in Swift with Apple's own **AppKit**, **AVFoundation** and **GameController**: no third-party code, an app of about 17 MB. The original game's files can't be included (they are Acornsoft's copyright), so the first time it starts, either version asks before fetching them (see [The game data](#the-game-data)).
 
 This is not a re-imagining. Every one of the original's 231 6502 routines was transliterated, routine by routine, from Mark Moxon's fully documented disassembly ([revs.bbcelite.com](https://revs.bbcelite.com/)) and proved against the original code, working on the same 64K memory map. The dashboard, the track, the cars and the text are the original's own bytes. On top of that, and switchable at any time with `F12`, is a **Hi-Res view**: a title screen, menus and pits rendered in Blender, a 1980s Formula 3 cockpit, a graded sky, the road, cars and signs redrawn at the window's resolution, trees and grandstands beside the track, and realistic engine sounds, all drawn from the game's own state.
 
@@ -38,7 +43,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.8** | Modern Hi-Res HUD, starting lights gantry, Qualifying countdown & fast F9, smooth controller steering, automatic CAS defaults, per-track wings & chase-cam Race Replay PoC (this code) | `Revs-v3.8-macOS-arm64.dmg` / `.zip` |
+| **v3.9** | Choose which demo to watch from the title screen; keys that can't be used are grey (this code) | `Revs-v3.9-macOS-arm64.dmg` / `.zip` |
+| **v3.8** | Modern Hi-Res HUD, starting lights gantry, Qualifying countdown & fast F9, smooth controller steering, automatic CAS defaults, per-track wings & chase-cam Race Replay PoC | `Revs-v3.8-macOS-arm64.dmg` / `.zip` |
 | **v3.7** | Practice racing line, Hi-Res track demos with commentary, live speedometer, wrapped gear digits & gentler controller steering | `Revs-v3.7-macOS-arm64.dmg` / `.zip` |
 | **v3.6** | Solid cars and a proper crash in Hi-Res | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
 | **v3.5** | Clearer key-strip lettering | `Revs-v3.5-macOS-arm64.dmg` / `.zip` |
@@ -56,7 +62,16 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.8
+## What's New in v3.9
+
+- **Choose a demo from the title screen**: `F7` (**DEMO WATCH**) now works there in Hi-Res. It opens the track list under the heading WATCH A DEMO: choose a circuit with `1` to `6`, the arrows, the mouse or a controller, then `Space`, a click or the controller's button plays its demo. `Esc` goes back to the ordinary track list, and `F1` races instead.
+- **`F7` works on the track list too**, and plays the demo of the circuit that is lit. On both screens the key was lit before, but did nothing.
+- **Keys that can't be used are grey**: `F2` (PAUSE), `F4` (PIT STOP) and `F9` (RETIRE) while a demo drives or during PLEASE WAIT, and `F4` and `F9` while the game is paused. They were lit, but did nothing.
+- **A web version**: the same game can now be built to play in a browser (see [Web/README.md](Web/README.md)).
+
+The driving is unchanged.
+
+## What Was New in v3.8
 
 - **Modern Hi-Res top HUD**: replaces the blocky BBC bitmap header text with crisp translucent glass pills and tabular-monospaced numerals across Practice (`LAP`, `PRACTICE`, `BEST`), Qualifying (`LAP`, live `QUALY M:SS` countdown, `BEST`), and Race (`POS`, `LAP`, ahead/behind drivers), plus matching alert banners (`PLEASE WAIT`, `TIME UP`, `FINAL LAP`). Classic mode keeps the original bitmap text.
 - **Qualifying countdown timer & instant `F9` finish**: shows exact remaining Qualifying time (amber `< 1:00`, red `< 0:15`, `TIME UP` when expired) with a subtle `F9 TO RACE` badge once a lap is set. Pressing **F9** (labelled **END QUAL / TO RACE** in Qualifying) fast-forwards the AI grid calculation so you go straight to the race menus with your best lap preserved.
@@ -208,6 +223,7 @@ The Python version, with the tools that proved every routine against the origina
 |---|---|
 | `Sources/RevsCore/` | The game, its Hi-Res view, the data installer and the scripted trace (file by file in [AGENTS.md](AGENTS.md)) |
 | `Sources/RevsApp/` | The Mac app: window, keys, controllers, the icon and `--snapshot` |
+| `Web/` | The web version: what joins the same source to a browser page (see its [README](Web/README.md)) |
 | `Tests/RevsCoreTests/` | The trace tests (the proof), the menu and scenery tests, and the data-installer tests |
 | `Blender/` | The models behind the Hi-Res screens, ready to open: the helmet, the car, its cockpit, the REVS lettering, the flag, the six circuits, and the trees, grandstand and pits beside the track |
 | `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/`, `tools/scenery_art/` | The scripts that build and render them |

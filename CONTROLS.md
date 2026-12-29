@@ -16,12 +16,14 @@ the picture. A button that is on is blue, and one that cannot be used now is dim
 | F4 | PIT STOP | Back to the pits, once the car has stopped |
 | F5 | LINE | Practice-only Optimal Racing Line: OFF / CONS / OPT (Hi-Res only; also **C** or **R**) |
 | F6 | MAP | Track map on / off (also **M**) |
-| F7 | DEMO | Watch or stop the verified Hi-Res Track Demo with live commentary |
+| F7 | DEMO | Watch or stop the verified Hi-Res Track Demo with live commentary (Hi-Res only). On the title screen it asks which track first; on the track list it plays the one that is lit |
 | F8 | CONTROL | KEYS or JOYSTICK, on any screen while a controller is connected; remembered |
 | F9 | RETIRE / END QUAL | Ends qualifying early straight to the race start (with your best lap kept); retires from a race (back to start in practice); in the menus, RESTART |
 | F10 | FULLSCRN | Full screen on / off (also **⌘F**) |
 | F11 | TRACKS | Back to the track menu (also **⌘T**) |
 | F12 | HI-RES | Hi-Res on / off, on any screen |
+
+A grey button can't be used at the moment: PAUSE, PIT STOP and RETIRE, for one, while a demo drives or during PLEASE WAIT.
 
 ## Driving
 

@@ -158,8 +158,8 @@ final class HiResMenu {
 
     func titlePicture() -> CGImage { show("title") { screens.title() } }
 
-    func tracksPicture(_ chosen: Int) -> CGImage {
-        show("tracks \(chosen) \(String(describing: hover))") { screens.tracks(chosen, hover: hoverOption, go: hover == .go) }
+    func tracksPicture(_ chosen: Int, demo: Bool = false) -> CGImage {
+        show("tracks \(chosen) \(demo) \(String(describing: hover))") { screens.tracks(chosen, demo: demo, hover: hoverOption, go: hover == .go) }
     }
 
     func picture(_ g: GameState, _ track: Track) -> CGImage {

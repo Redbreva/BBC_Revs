@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: macOS Native Edition — Version 3.8
+subtitle: macOS Native Edition — Version 3.9
 cover: ../10_hires_race.png
 cover_alt: Racing in Hi-Res on Silverstone
 palette: 7A1010 C62828 FBE3E3
@@ -69,7 +69,7 @@ CAS (from the later Superior Software release and Revs+) adds gentle steering as
 Not sure where a bend goes or how fast it can be taken? Two Hi-Res aids help you learn any circuit:
 
 - **Optimal Racing Line (Practice only):** Press **F5**, **C**, or **R** (or **Game › Racing Line (Practice)**) to cycle **Off → Conservative → Optimised**. The translucent tarmac ribbon is colour-coded **green** (throttle on), **amber** (lift / turn-in), and **red** (braking zone). Hidden during Qualifying and Races, and in Classic mode.
-- **Track Demo with Commentary:** Press **F7** (or **Game › Watch Track Demo (Hi-Res)**) to watch a verified hot lap on the current circuit with a separate live telemetry and commentary panel. Press **Escape** or **F7** again to stop.
+- **Track Demo with Commentary:** Press **F7** (or **Game › Watch Track Demo (Hi-Res)**) to watch a verified hot lap on the current circuit with a separate live telemetry and commentary panel. On the title screen, **F7** first asks which circuit to watch; on the track list it plays the one that is lit. Press **Escape** or **F7** again to stop.
 
 ## The Track Map
 

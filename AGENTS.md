@@ -14,6 +14,8 @@ It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.9` | F7 on the title screen and track list (`Game.choosingDemo`, WATCH A DEMO), strip keys grey when they can't be used, and the web version (`Web/`); `RevsCore` unchanged |
+| `v3.8` | Hi-Res HUD, starting lights, Qualifying countdown and F9, smoother steering, CAS defaults by input, wings per track, and the Race Replay |
 | `v3.7` | Hi-Res only: Practice-only racing line (`RacingLine.swift`, Conservative & Optimised with throttle/lift/brake zones), verified track demos with live commentary (`DemoPlayer.swift`, `DemoCommentaryPanel.swift`), live 0–180 MPH speedometer (`speedo_face.png`), spherically wrapped gear knob digits, and gentler controller steering (`Pad.shapeSteer`). 6502 physics and Classic untouched |
 | `v3.6` | Hi-Res only: solid cars (`SolidCars.swift`) and a proper crash (`Crash.swift`); nothing shown or heard racing round during PLEASE WAIT. Classic keeps the BBC's rules |
 | `v3.5` | The key strip drawn with the series' shared lettering (BBCGameKit); the game unchanged |
@@ -56,6 +58,7 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsApp/` | The app: window, keys, controller, audio, menus, `--snapshot`, `--icon`, `--trace`. `HiResMenu.swift` turns keys, mouse and controller into menu events; `MenuScreens.swift` draws the Hi-Res title, menus and pits. `--menus <dir>` and `--playtest` check them. `--views <png> <track> <first> <step>` draws twelve views round a circuit and times them; `--race-sound <wav> <first frame> <frames>` records the scripted race and lists the cars heard; `--survey <dir>` runs `TrackSurvey`. `Strip.swift` is the strip the player sees: F1 to F12, laid out as in the other games |
 | `Blender/` | The finished models, textures packed, for opening by hand |
 | `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/`, `tools/scenery_art/` | The scripts behind them; `render.sh` in each. `cockpit_art` writes `Resources/cockpit_*`, `car_*`, `gear_*` and `assets/icon_car.png`; `Blender/Cockpit.blend` may have been edited by hand, and `cockpit3d.py` replaces every `ck …` object in it. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg`. `scenery_art` renders `Blender/Scenery.blend` to `Resources/tree_*`, `stand_*`, `pits_*` and `roof.png`, and `place.py` writes `scenery.json`, repeating `screen_art/track3d.py`'s layout so that both agree: change them together |
+| `Web/` | The web version (28 December 2026): the same source compiled to WebAssembly by BBCGameKit's web tools (`~/Developer/BBCGameKit/Web`), built to `~/Developer/Builds/Revs-Web`. `game.sh` edits a copy of some Mac files as it takes them, by matching their text, so after changing `Game.swift`, `main.swift`, `Snapshot.swift`, `MenuScreens.swift` or the files it names in `RevsCore`, build it again and run its test. `look.js` repeats the installer's addresses and hashes: change both together |
 | `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game), `SceneryTests` (the scenery's geometry and the other cars' revs against the game's own figures, the crash, and the wait after the player's time is up), `SolidCarsTests` (the other cars kept out of the player's in Hi-Res, and not in Classic) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `CONTROLS.md` | Every key and controller button |
@@ -103,7 +106,7 @@ map and key strip pictures.
 ./run_tests.sh                  # swift test -c release
 ./bundle_app.sh                 # Revs.app, ad hoc signed
 open ~/Developer/Builds/BBC_Revs/Revs.app
-./package_release.sh 3.6        # dist/Revs-v3.6-macOS-arm64.dmg, .zip, SHA256SUMS-v3.6.txt
+./package_release.sh 3.9        # dist/Revs-v3.9-macOS-arm64.dmg, .zip, SHA256SUMS-v3.9.txt
 ```
 
 * **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced

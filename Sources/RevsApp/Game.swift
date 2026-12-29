@@ -226,12 +226,17 @@ final class Game {
         strip = Strip.look(btns, hover: mouse.flatMap { RevsCore.KeyStrip.button_at($0.0, $0.1, btns.count) })
     }
 
-    /// The strip in the loader; true when F1 (PLAY) was pressed
+    /// F7 on the title screen: the track menu is there to choose which demo to watch
+    private var choosingDemo = false
+
+    /// The strip in the loader; true when F1 (PLAY) was pressed. F7 asks for the demo of `track`, or without one for the menu to choose it from
     private func loaderStrip(_ place: Strip.Place, _ raw: MenuRaw, _ clicks: [(Float, Float)],
-                             _ mouse: (Float, Float)?) -> Bool {
+                             _ mouse: (Float, Float)?, _ track: Track? = nil) -> Bool {
         var play = false
         for n in Strip.pressed(raw.pressed, shift: raw.shift, clicks, Strip.buttons(stripState(place))) {
-            if !pressAnywhere(n), n == 1 { play = true }
+            if pressAnywhere(n) { continue }
+            if n == 1 { play = true }
+            if n == 7 { if let track { shared.with { shared.demoRequestTrack = track } } else { choosingDemo = true } }
         }
         showStrip(Strip.buttons(stripState(place)), mouse)
         return play
@@ -242,6 +247,7 @@ final class Game {
         var frames: UInt64 = 0
         var next = CFAbsoluteTimeGetCurrent()
         _ = takeInput()
+        choosingDemo = false
 
         // 1. The PLUSCRN title screen, up to 150 frames or until a key is pressed
         Loader.loading_screen(scr, data.pluscrn)
@@ -257,6 +263,7 @@ final class Game {
             frames += 1
             if let limit = maxFrames, frames >= limit { return (.Silverstone, frames) }
             if play || keys.contains(where: { $0.function == nil }) || e.confirm { break }
+            if choosingDemo || shared.with({ shared.demoRequestTrack != nil }) { break }      // taken up below
             if hiresMode && raw.clicks.contains(where: { $0.y < MenuScreens.H }) { break }
             if !hiresMode { shown += 1 }
             next += framePeriod
@@ -270,7 +277,7 @@ final class Game {
         let last = (Loader.TRACKS.firstIndex(of: lastTrack) ?? 4) + 1
         while true {
             let (raw, clicks, mouse) = takeInput()
-            let play = loaderStrip(.tracks, raw, clicks, mouse)
+            let play = loaderStrip(.tracks, raw, clicks, mouse, Loader.TRACKS[(chosen ?? last) - 1])
             var keyboard = raw
             if !hiresMode { // The BBC's menu takes 1 to 6, SPACE and Return; and the controller
                 keyboard.pressed = raw.pressed.filter { Key.numbers[$0.0] != nil || [.Space, .Enter, .NumPadEnter].contains($0.0) }
@@ -278,6 +285,8 @@ final class Game {
                 keyboard.mouse = nil
             }
             let e = menu.events(keyboard, nil, tracks: true)
+            let escape = raw.pressed.contains { $0.0 == .Escape }
+            if e.back || escape || play || !hiresMode { choosingDemo = false }        // demos are only in Hi-Res
             let was = chosen
             var go = e.confirm || e.next || play
             let now = chosen ?? (hiresMode ? last : 0)
@@ -299,7 +308,7 @@ final class Game {
                 Loader.choose(w, n)
                 render_teletext_to_window(w.scr, data.teletext_font, &tt, &win)
             }
-            publish(win, hiresMode ? menu.tracksPicture((chosen ?? last) - 1) : nil)
+            publish(win, hiresMode ? menu.tracksPicture((chosen ?? last) - 1, demo: choosingDemo) : nil)
             frames += 1
             if let limit = maxFrames, frames >= limit {
                 return (chosen.map { Loader.TRACKS[$0 - 1] } ?? .Silverstone, frames)
@@ -310,6 +319,7 @@ final class Game {
                     Thread.sleep(forTimeInterval: framePeriod)
                 }
                 lastTrack = Loader.TRACKS[n - 1]
+                if choosingDemo { pendingDemo = DemoPlayer.load(track: lastTrack) }
                 return (lastTrack, frames)
             }
             next += framePeriod
@@ -470,6 +480,7 @@ final class Game {
                 s.lineAvailable = hiresMode && practiceHere
                 s.demoActive = demoPlayer != nil
                 s.qualifying = qualyHere
+                s.finishing = g.finishing
                 s.map = showMap
                 return Strip.buttons(s)
             }

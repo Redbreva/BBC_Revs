@@ -13,6 +13,8 @@ enum Strip {
         var lineAvailable = false
         var demoActive = false
         var qualifying = false
+        /// PLEASE WAIT: the race is being finished without the player
+        var finishing = false
         /// A controller is connected, and is chosen (F8)
         var controller = false, joystick = false
         var full = false, hires = false
@@ -21,6 +23,8 @@ enum Strip {
     /// The twelve buttons: number n is at n - 1
     static func buttons(_ s: State) -> [StripButton] {
         let track = s.place == .track, game = track || s.place == .menu
+        // A demo drives itself, a race finishes by itself, and paused, the game looks for nothing but the key to go on
+        let driving = track && !s.demoActive && !s.finishing, going = driving && !s.paused
         func key(_ n: Int, _ title: String, _ status: String = "", on: Bool = false, enabled: Bool = true) -> StripButton {
             StripButton(key_cap: "F\(n)", label1: title, label2: status, enabled: enabled, active_on: on && enabled)
         }
@@ -29,15 +33,15 @@ enum Strip {
         }
         return [
             key(1, !track ? "PLAY" : s.paused ? "RESUME" : "PLAYING", on: track && !s.paused),
-            key(2, "PAUSE", s.paused ? "ON" : "", on: s.paused, enabled: track),
+            key(2, "PAUSE", s.paused ? "ON" : "", on: s.paused, enabled: driving),
             key(3, "SOUND", s.sound ? "ON" : "OFF"),
-            key(4, "PIT STOP", enabled: track),
+            key(4, "PIT STOP", enabled: going),
             key(5, "LINE", s.lineMode.shortLabel, on: s.lineMode != .off, enabled: s.lineAvailable),
             toggle(6, "MAP", s.map, enabled: track),
             key(7, "DEMO", s.demoActive ? "STOP" : "WATCH", on: s.demoActive, enabled: s.hires || s.demoActive),
             key(8, "CONTROL", s.joystick ? "JOYSTICK" : "KEYS", on: s.joystick, enabled: s.controller),
             key(9, s.place == .menu ? "RESTART" : s.qualifying ? "END QUAL" : "RETIRE",
-                s.place != .menu && s.qualifying ? "TO RACE" : "", enabled: game),
+                s.place != .menu && s.qualifying ? "TO RACE" : "", enabled: track ? going : game && !s.demoActive),
             key(10, "FULLSCRN", on: s.full),
             key(11, "TRACKS", enabled: game),
             toggle(12, "HI-RES", s.hires),

@@ -14,6 +14,7 @@ It is **not a re-imagining**. The history, newest first:
 
 | Tag | What |
 |---|---|
+| `v3.10` | Controller rumble (`RoadFeel.swift`, `Rumble.swift`); it only reads the game's memory, so the game and the trace are unchanged |
 | `v3.9` | F7 on the title screen and track list (`Game.choosingDemo`, WATCH A DEMO), strip keys grey when they can't be used, and the web version (`Web/`); `RevsCore` unchanged |
 | `v3.8` | Hi-Res HUD, starting lights, Qualifying countdown and F9, smoother steering, CAS defaults by input, wings per track, and the Race Replay |
 | `v3.7` | Hi-Res only: Practice-only racing line (`RacingLine.swift`, Conservative & Optimised with throttle/lift/brake zones), verified track demos with live commentary (`DemoPlayer.swift`, `DemoCommentaryPanel.swift`), live 0–180 MPH speedometer (`speedo_face.png`), spherically wrapped gear knob digits, and gentler controller steering (`Pad.shapeSteer`). 6502 physics and Classic untouched |
@@ -48,6 +49,7 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Sources/RevsCore/Rivals.swift` | The other cars' engines, heard in Hi-Res races: `RivalEars` works out the three nearest from the game's memory (their speeds are the game's; the gears are this app's guess, as the game gives them none), `RivalMix` makes the stereo sound |
 | `Sources/RevsCore/Crash.swift` | Running into the fence in Hi-Res: a catch fence dragged by the car, dust, and the driver's head shaken, over what the game last saw. When and for how long are the game's own (`irqCounter`, 156 to 255: two seconds). `HiResRenderer(first_art: true)` still draws the first, plain brown one |
 | `Sources/RevsCore/SolidCars.swift` | Cars that cannot be driven through, in Hi-Res only (Mark, 24 December 2026): `Extras.solid_cars`, which the app sets from the Hi-Res switch, and which `set_all` leaves alone, so Classic and the trace keep the BBC's rules. Called once a pass, after `MoveCars`; it moves the other cars, shares out the speed, and gives the BBC's own spin and push off the track for a hard knock. Drivers coming up fast also steer round the player |
+| `Sources/RevsCore/RoadFeel.swift` | What a controller lets the driver feel: `RoadFeel.frame` works out, once a frame, a steady rumble (grass, slipping tyres) and knocks (the fence, and the game's own thud, sound 4) from the game's memory and the sounds it asked for. It only reads: the game and the trace know nothing of it. `Sources/RevsApp/Rumble.swift` plays it on the Mac, `PadRumble` in `Web/Join.swift` in a browser |
 | `Sources/RevsCore/TrackSurvey.swift` | Walks each circuit with the game's own `GetTrackSegment` and writes down every segment, for `tools/scenery_art/place.py` |
 | `Sources/RevsCore/CarArt.swift` | The pictures rendered from the 3D car: the cockpit, the wheel (every 6°, turned the rest of the way), the other drivers' cars |
 | `Sources/RevsCore/Menu.swift` | What the game's menus are asking (`g.menu`, noted by the routines; not part of the BBC's memory) and `MenuDriver`, which answers with the BBC's own keys and typed characters |
@@ -59,7 +61,7 @@ Game behaviour comes from the 6502 code. If you find yourself inventing it, stop
 | `Blender/` | The finished models, textures packed, for opening by hand |
 | `tools/title_art/`, `tools/screen_art/`, `tools/cockpit_art/`, `tools/scenery_art/` | The scripts behind them; `render.sh` in each. `cockpit_art` writes `Resources/cockpit_*`, `car_*`, `gear_*` and `assets/icon_car.png`; `Blender/Cockpit.blend` may have been edited by hand, and `cockpit3d.py` replaces every `ck …` object in it. `screen_art/bake.py` writes `Resources/menu_*.jpg` and `wing_*.jpg`. `scenery_art` renders `Blender/Scenery.blend` to `Resources/tree_*`, `stand_*`, `pits_*` and `roof.png`, and `place.py` writes `scenery.json`, repeating `screen_art/track3d.py`'s layout so that both agree: change them together |
 | `Web/` | The web version (28 December 2026): the same source compiled to WebAssembly by BBCGameKit's web tools (`~/Developer/BBCGameKit/Web`), built to `~/Developer/Builds/Revs-Web`. `game.sh` edits a copy of some Mac files as it takes them, by matching their text, so after changing `Game.swift`, `main.swift`, `Snapshot.swift`, `MenuScreens.swift` or the files it names in `RevsCore`, build it again and run its test. `look.js` repeats the installer's addresses and hashes: change both together |
-| `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game), `SceneryTests` (the scenery's geometry and the other cars' revs against the game's own figures, the crash, and the wait after the player's time is up), `SolidCarsTests` (the other cars kept out of the player's in Hi-Res, and not in Classic) and `InstallTests` (the data installer, offline) |
+| `Tests/RevsCoreTests/` | `TraceTests` (the proof), `MenuTests` (the menu driver against the game), `SceneryTests` (the scenery's geometry and the other cars' revs against the game's own figures, the crash, and the wait after the player's time is up), `SolidCarsTests` (the other cars kept out of the player's in Hi-Res, and not in Classic), `RoadFeelTests` (the rumble; `REVS_FEEL=1` prints every moment felt) and `InstallTests` (the data installer, offline) |
 | `bundle_app.sh`, `package_release.sh`, `run_tests.sh` | Build `Revs.app`; build the release `.dmg`/`.zip`; run the tests. All build output goes to `~/Developer/Builds/BBC_Revs/` (section 4) |
 | `CONTROLS.md` | Every key and controller button |
 | `docs/` | The README gallery (`00`-`11` PNGs) and `guide/` (the user guide's source) |
@@ -106,7 +108,7 @@ map and key strip pictures.
 ./run_tests.sh                  # swift test -c release
 ./bundle_app.sh                 # Revs.app, ad hoc signed
 open ~/Developer/Builds/BBC_Revs/Revs.app
-./package_release.sh 3.9        # dist/Revs-v3.9-macOS-arm64.dmg, .zip, SHA256SUMS-v3.9.txt
+./package_release.sh 3.10       # dist/Revs-v3.10-macOS-arm64.dmg, .zip, SHA256SUMS-v3.10.txt
 ```
 
 * **Nothing is built inside the repo** (Mark, 4 December 2026). The repo is in the iCloud-synced

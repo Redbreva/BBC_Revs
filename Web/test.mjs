@@ -25,7 +25,12 @@ export default {
   // x is how far the wheel has been held to the right. The mouse only works the strip and the Hi-Res menus.
   begin: TRACK, stepRight: 50, stickRight: 50, mouse: false, stickAlone: true, padKey: false, padStarts: false, padPause: false,
   hiRes: ['hiresMode', 'b:1'], titlePages: false, numberKeys: [],
-  steady: TRACK, keysSteady: true, rumbles: false,
+  steady: TRACK, keysSteady: true,
+  // Into first gear and off at the first bend, all here: the game waits for each picture to be shown, and the shared test shows none
+  drawAll: true,
+  rumble: TRACK + ` pad.buttons[7].value = 1; R.go(30);
+    for (let i = 0; i < 8 && R.s(9) !== 1; i++) { const b = R.s(9) > 1 ? 4 : 5; pad.buttons[b].value = 1; R.go(5); pad.buttons[b].value = 0; R.go(5); } R.engine();
+    for (let i = 0; i < 100 && !window.rumbles; i++) R.go(50);`,
   pause: F2, loud: TRACK, noise: [1, 115],
   // The BBC's track menu, where a click does nothing
   goHome: async ({ js }) => js(R + 'R.track(); if (R.s(5) === 0) R.tap(111); R.tap(103); R.go(60)'),
@@ -75,10 +80,23 @@ export default {
     // Kept
     await js("webGame.game.game_key(103, 1, 0)"); await run('R.go(10); R.g.game_key(103, 0, 0)'); await open(); await run('R.go(20); R.menus()'); check('the wings are there after a reload', (await is(16)) === w1, String(await is(16)));
     check('Command and F belong to the game', (await js("(() => { const f = document.documentElement.requestFullscreen; let n = 0; document.documentElement.requestFullscreen = async () => { n++; }; const e = new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', metaKey: true, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); document.documentElement.requestFullscreen = f; return e.defaultPrevented && n === 1; })()")));
+    // The rumble: every tyre slip, bump and stretch of grass in half a minute of full throttle with no steering
+    await js(`window.felt = []; window.pad = { index: 0, connected: true, mapping: 'standard', id: 'Test', axes: [0,0,0,0], buttons: Array.from({ length: 17 }, () => ({ value: 0 })),
+      vibrationActuator: { playEffect: async (kind, e) => { felt.push([kind, Math.round(e.duration)]); } } }; navigator.getGamepads = () => [window.pad]`);
+    await run('R.go(10); R.track(); R.engine()'); check('a controller chooses JOYSTICK', (await is(18)) === 1);
+    const ride = await run(`const out = []; pad.buttons[7].value = 1; R.go(30); pad.buttons[5].value = 1; R.go(5); pad.buttons[5].value = 0;
+      for (let i = 0; i < 2500; i++) { const n = felt.length; R.go(1); out.push([R.s(25), R.s(26), felt.length - n, felt.length > n ? felt.at(-1)[1] : 0]); } pad.buttons[7].value = 0; return out;`);
+    const hum = ride.filter(r => r[0] > 0), knocks = ride.at(-1)[1] - ride[0][1]; check('the grass and the tyres are felt', hum.length > 50 && hum.some(r => r[0] > 0.4), hum.length + ' frames, up to ' + Math.max(...ride.map(r => r[0])).toFixed(2));
+    check('and knocks', knocks > 0 && ride.some(r => r[3] > 170 && r[3] !== 250), String(knocks));
+    { let left = 0, gaps = 0; for (const r of ride) { left = Math.max(left - 20, r[2] ? r[3] : 0); if (r[0] > 0 && left <= 0) gaps++; } check('with no gaps in the steady rumble', gaps === 0, String(gaps)); }
+    const quiet = await run('R.track(); R.engine(); if (!R.s(6)) R.tap(35); R.go(20); const p = R.s(6); felt.length = 0; R.go(200); const n = felt.length; R.tap(35); return [p, n]'); check('nothing is felt while it is paused', quiet[0] === 1 && quiet[1] === 0, quiet.join());
+    await js('navigator.getGamepads = () => []'); await run('R.go(30); if (R.s(6)) R.tap(35); R.go(10)');
     await run('R.track(); R.engine()'); await js('window.testHold = false');
   },
-  // Every frame of the forty minutes: driving, badly, on all the circuits, in races and in demos.
-  keepGoing: `if (i % 3600 === 0) { ${R} const n = i / 3600; if (R.s(13)) { R.tap(98); R.go(40); } if (R.s(17) !== 20) { R.tap(103); R.go(40); }
+  // Every frame of the forty minutes: driving, badly, on all the circuits, in races and in demos, with the keys and the controller by turns.
+  keepGoing: `if (i === 0) navigator.getGamepads = () => [window.pad]; if (i % 3600 === 0) press(100);
+    pad.buttons[7].value = i % 700 < 640 ? 1 : 0; pad.axes[0] = i % 400 < 60 ? 0.5 : 0; pad.buttons[5].value = i % 200 < 10 && g.test_state(9) < 1 ? 1 : 0;
+    if (i % 3600 === 0) { ${R} const n = i / 3600; if (R.s(13)) { R.tap(98); R.go(40); } if (R.s(17) !== 20) { R.tap(103); R.go(40); }
       R.tap([18, 19, 20, 21, 23, 22][n % 6]); R.menus(n % 3 === 1 ? 19 : 0); if (n % 5 === 4) R.tap(98); else { R.engine(); g.game_key(1, 1, 0); R.go(40); R.tap(12); } soak.games++; }
     if (i % 700 === 0) { g.game_key(1, 1, 0); } if (i % 700 === 640) g.game_key(1, 0, 0);
     if (i % 400 === 200) press(12); if (i % 900 === 800) press(48);

@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var bannerText: String?
     private var bannerTimer: Double = 0
     private var bannerAccent: NSColor = .systemOrange
+    private let rumble = PadRumble()
 
     init(track: Track?, demo: DemoRecording?, frames: UInt64?, sound: Bool) {
         options = (track, demo, frames, sound)
@@ -263,6 +264,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidResignActive(_ notification: Notification) { shared.with { shared.held.removeAll() } }
     func windowDidEnterFullScreen(_ notification: Notification) { shared.with { shared.fullScreen = true } }
     func windowDidExitFullScreen(_ notification: Notification) { shared.with { shared.fullScreen = false } }
+    /// Nothing calls tick while the window can't be seen, so the steady rumble would go on
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if !window.occlusionState.contains(.visible) { rumble.play(hum: 0, knock: nil) }
+    }
 
     private func buildMenu() {
         let main = NSMenu()
@@ -445,6 +450,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             shared.replayReadyOffer = false
             return (shared.frameSerial, shared.racingLineMode, shared.racingLineAvailable, shared.demoActive, shared.demoTelemetry, evs, shared.lastRaceReplay != nil, offer)
         }
+        let (hum, knock) = shared.with { () -> (Float, RoadFeel.Knock?) in
+            defer { shared.knock = nil }
+            return (shared.hum, shared.knock)
+        }
+        rumble.play(hum: hum, knock: knock)
         replayMenuItem?.isEnabled = hasReplay
         if offerReplay {
             bannerText = "RACE COMPLETE — REPLAY READY"

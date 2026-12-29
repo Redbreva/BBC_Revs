@@ -1,4 +1,4 @@
-# Acornsoft Revs (for macOS and the web) — v3.9
+# Acornsoft Revs (for macOS and the web) — v3.10
 
 There are two versions, made from the same source:
 
@@ -43,7 +43,8 @@ This is not a re-imagining. Every one of the original's 231 6502 routines was tr
 
 | Release | What | Files |
 |---|---|---|
-| **v3.9** | Choose which demo to watch from the title screen; keys that can't be used are grey (this code) | `Revs-v3.9-macOS-arm64.dmg` / `.zip` |
+| **v3.10** | Controller rumble (this code) | `Revs-v3.10-macOS-arm64.dmg` / `.zip` |
+| **v3.9** | Choose which demo to watch from the title screen; keys that can't be used are grey | `Revs-v3.9-macOS-arm64.dmg` / `.zip` |
 | **v3.8** | Modern Hi-Res HUD, starting lights gantry, Qualifying countdown & fast F9, smooth controller steering, automatic CAS defaults, per-track wings & chase-cam Race Replay PoC | `Revs-v3.8-macOS-arm64.dmg` / `.zip` |
 | **v3.7** | Practice racing line, Hi-Res track demos with commentary, live speedometer, wrapped gear digits & gentler controller steering | `Revs-v3.7-macOS-arm64.dmg` / `.zip` |
 | **v3.6** | Solid cars and a proper crash in Hi-Res | `Revs-v3.6-macOS-arm64.dmg` / `.zip` |
@@ -62,7 +63,13 @@ All are on the [Releases](../../releases) page. The app is ad hoc signed, not no
 
 The original game's files are not in this repository or the app: the game is copyright Acornsoft, and the fonts come from Acorn's MOS ROM and the SAA5050 teletext chip. The first time the app starts it asks before fetching them (about 85 KB) from Mark Moxon's Revs repository and jsbeeb on GitHub. Each source is pinned to one commit and every file is checked against its SHA-256 before anything is written, so the game always runs on exactly the bytes it was proved against. The ten files (39 KB) are kept in `~/Library/Application Support/Acornsoft Revs/Data/` (**Game › Show Game Data in Finder**), shared with the v2.10 Rust app.
 
-## What's New in v3.9
+## What's New in v3.10
+
+- **Controller rumble** while you drive with JOYSTICK: steady while the tyres slip or run on grass, a knock when you touch another car, hit a bump or spin, and the hardest when you hit the fence.
+
+It follows what the game already works out, so the driving is unchanged.
+
+## What Was New in v3.9
 
 - **Choose a demo from the title screen**: `F7` (**DEMO WATCH**) now works there in Hi-Res. It opens the track list under the heading WATCH A DEMO: choose a circuit with `1` to `6`, the arrows, the mouse or a controller, then `Space`, a click or the controller's button plays its demo. `Esc` goes back to the ordinary track list, and `F1` races instead.
 - **`F7` works on the track list too**, and plays the demo of the circuit that is lit. On both screens the key was lit before, but did nothing.
@@ -181,7 +188,7 @@ Every key and controller button is listed in [`CONTROLS.md`](CONTROLS.md).
 - **The BBC's own shifted keys** work too: `⇧` and a digit stands for SHIFT and that function key (`⇧6` / `⇧3` turn CAS on / off) · `⇧→` restarts the game
 - **Menus**: `1` to `6` to choose · `Space` or `Return` to continue · type names and numbers, `Return` to finish, `⌫` to rub out
 - **Hi-Res menus**: also `↑` `↓` and the mouse to choose · in the pits `↑` `↓` pick a wing, `←` `→`, the sliders or digits set it
-- **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · D-pad or left stick to choose in the menus and set the wings · `Triangle` / `Y` starter · `Options` / `Menu` Space
+- **Controllers**: left stick steers · `R2` / `RT` throttle, `L2` / `LT` brake · `R1` / `RB` or `Circle` / `B` gear up · `L1` / `LB` or `Square` / `X` gear down · `Cross` / `A` the fire button (continue in the menus) · D-pad or left stick to choose in the menus and set the wings · `Triangle` / `Y` starter · `Options` / `Menu` Space · rumble for grass, slipping tyres, bumps, other cars and the fence
 
 ## Getting Started
 

@@ -3,6 +3,30 @@ import BBCController
 import BBCFrame
 import RevsCore
 
+/// The Mac's rumble. A browser can only be asked for one of a set length, each taking over from the last, so the steady one is asked for
+/// again before it has run out, and waits for a knock to end.
+final class PadRumble {
+    private(set) var hum: Float = 0, knocks = 0
+    private var due = 0.0
+
+    func play(hum: Float, knock: RoadFeel.Knock?) {
+        self.hum = hum
+        let now = WebClock.now
+        if let f = knock?.force {
+            sharedControllerMonitor.playRumble(impactIntensity: f.strength, impactSharpness: f.sharpness, continuousIntensity: f.strength * 0.85,
+                                               continuousSharpness: f.sharpness, duration: f.seconds)
+            knocks += 1
+            due = now + f.seconds
+        }
+        guard hum > 0, now >= due || now < due - 1, let motors = sharedControllerMonitor.haptics else { return }
+        due = now + 0.1
+        let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: hum),
+                                                                             CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.2)],
+                                  relativeTime: 0, duration: 0.25)
+        if let pattern = try? CHHapticPattern(events: [event], parameters: []) { try? motors.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate) }
+    }
+}
+
 /// What the Mac's AppDelegate keeps between frames, and how it starts. The rest of it, from main.swift, is the class AppDelegate made from
 /// this one.
 class Player {
@@ -17,6 +41,7 @@ class Player {
         didSet { UserDefaults.standard.set(controlChosen, forKey: "revs.controlChosen") }
     }
     var hadController = false, lastTickTime = 0.0
+    let rumble = PadRumble()
     var bannerText: String?, bannerTimer = 0.0, bannerAccent: NSColor = .systemOrange
     /// The last race again, while it is being watched, and the button that offers it
     var replay: RaceReplayScreen?, replayButton = CGRect.zero
@@ -186,7 +211,8 @@ extension AppDelegate: PaintedGame {
 
     /// 1 the speed, 2 which track, 4 the title or the tracks, driving, or a menu, 7 how far it has turned, 8 the engine, 9 the gear, 10 the map, 11 the racing
     /// line, 12 the sound, 13 a demo, 14 a race to watch, 15 watching it, 16 the wings, 17 which menu, 18 the best controls, 19 CAS, 20 frames
-    /// drawn, 21 the wheel, 22 where the replay is, 23 the lap, 24 the strip's buttons that can be used, F1 the lowest bit.
+    /// drawn, 21 the wheel, 22 where the replay is, 23 the lap, 24 the strip's buttons that can be used, F1 the lowest bit, 25 the steady
+    /// rumble, 26 the knocks so far.
     func testState(_ which: Int32) -> Double {
         let m = game.memory
         switch which {
@@ -222,6 +248,8 @@ extension AppDelegate: PaintedGame {
         case 22: return replay?.time ?? 0
         case 23: return shared.demoTelemetry?.progress ?? 0
         case 24: return Double(shared.strip.keys.enumerated().reduce(0) { $0 | ($1.element.state == .dim ? 0 : 1 << $1.offset) })
+        case 25: return Double(rumble.hum)
+        case 26: return Double(rumble.knocks)
         default: return 0
         }
     }

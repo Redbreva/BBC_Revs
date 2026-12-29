@@ -40,6 +40,8 @@ final class Shared {
     var paused = false
     /// Set to pause the game (the controller has gone)
     var autoPause = false
+    /// The rumble: what the driver feels, while the controller is driving
+    var hum: Float = 0, knock: RoadFeel.Knock?
     var frame = [UInt32](repeating: 0, count: WIN_W * WIN_H)
     var frameSerial = 0
     /// The key strip under the picture
@@ -365,6 +367,7 @@ final class Game {
         let track_map = TrackMap(true_start: true)
         let hires_renderer = HiResRenderer()
         let ears = RivalEars()
+        var feel = RoadFeel()
         var next_tick = CFAbsoluteTimeGetCurrent() + framePeriod
         var change_track = false
         let maxFrames = self.maxFrames
@@ -382,6 +385,7 @@ final class Game {
             }
             shared.with {
                 shared.padDriving = false; shared.paused = false
+                shared.hum = 0; shared.knock = nil
                 shared.racingLineAvailable = false
                 if demoPlayer != nil {
                     shared.demoActive = false
@@ -395,6 +399,7 @@ final class Game {
         let on_frame: FrameCallback = { [self] g, h, snap in
             memory = g.m
             let on_track = snap.end_ula_ctrl & 0x02 == 0
+            let knock = feel.frame(g, h.sound_log)
             if let au = audio {
                 let events = h.sound_log
                 h.sound_log.removeAll()
@@ -464,6 +469,9 @@ final class Game {
             shared.with {
                 shared.paused = paused_now
                 shared.padDriving = on_track && !paused_now && joystick_mode && demoPlayer == nil
+                let felt = shared.padDriving && !g.finishing
+                shared.hum = felt ? feel.hum : 0
+                shared.knock = felt ? knock ?? shared.knock : nil
                 if shared.autoPause { pause_frames = 100 }
                 shared.autoPause = false
             }

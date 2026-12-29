@@ -1,6 +1,6 @@
 ---
 title: Revs
-subtitle: macOS Native Edition — Version 3.9
+subtitle: macOS Native Edition — Version 3.10
 cover: ../10_hires_race.png
 cover_alt: Racing in Hi-Res on Silverstone
 palette: 7A1010 C62828 FBE3E3
@@ -133,6 +133,8 @@ A connected controller acts as the BBC’s analogue joystick using the original�
 | Triangle / Y | Start the engine |
 | Options / Menu | Space |
 | D-pad, or left stick | In the menus: choose, and set the wings in the pits |
+
+The controller rumbles, if it can: steadily while the tyres slip or run on grass, with a knock when you touch another car, hit a bump or spin, and hardest when you hit the fence. It does so only while you drive with the controller, not with KEYS or while a demo drives.
 
 # Display, Audio & Saves
 

@@ -127,6 +127,10 @@ the choice is remembered. With KEYS the controller does nothing.
 The original changes up a gear on the fire button only at full throttle, and down otherwise;
 R1 and L1 do that for you.
 
+The controller rumbles, if it can: steadily while the tyres slip or run on grass, with a knock when
+you touch another car, hit a bump or spin, and hardest when you hit the fence. It does so only while
+you drive with the controller, not with KEYS or while a demo drives.
+
 ## Hi-Res view (F12)
 
 **F12** switches between the original BBC picture and Hi-Res on any
